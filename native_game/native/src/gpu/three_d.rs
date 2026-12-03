@@ -50,8 +50,59 @@ struct Frame {
     pad: [u32; 2],
 }
 
+// MKDS_COUCH_V12_ZOOM
+// One small persistent setting file in the existing couch data folder. It is not a game save.
+pub(crate) mod camera_zoom {
+    use std::{fs, path::PathBuf, sync::{Mutex, OnceLock}};
+    static VALUES: OnceLock<Mutex<[u32;2]>> = OnceLock::new();
+    // MKDS_COUCH_V141_ZOOM: solo extended range; multiplayer unchanged.
+    pub(crate) fn minimum(multiplayer:bool)->u32 {
+        if multiplayer {70} else {40}
+    }
+    fn path() -> Option<PathBuf> {
+        std::env::var_os("MKDS_COUCH_DATA").map(PathBuf::from).map(|p|p.join("camera-zoom.txt"))
+    }
+    fn values() -> &'static Mutex<[u32;2]> {
+        VALUES.get_or_init(|| {
+            let mut v=[85u32,100u32];
+            if let Some(p)=path() {
+                if let Ok(text)=fs::read_to_string(p) {
+                    for (i,key) in ["solo=","multi="].into_iter().enumerate() {
+                        if let Some(n)=text.lines().find_map(|l|l.trim().strip_prefix(key)?.trim().parse::<u32>().ok()) {
+                            v[i]=n.clamp(minimum(i!=0),100);
+                        }
+                    }
+                }
+            }
+            eprintln!("[couch-camera] solo={}%, multiplayer={}%",v[0],v[1]);
+            Mutex::new(v)
+        })
+    }
+    pub(crate) fn current(multiplayer:bool)->u32 {
+        values().lock().unwrap()[usize::from(multiplayer)]
+    }
+    pub(crate) fn set(multiplayer:bool,percent:u32)->Result<(),String> {
+        let mut v=values().lock().unwrap();
+        let mut next=*v;
+        next[usize::from(multiplayer)]=percent.clamp(minimum(multiplayer),100);
+        if next==*v {return Ok(());}
+        if let Some(p)=path() {
+            let parent=p.parent().ok_or("Missing camera settings folder")?;
+            fs::create_dir_all(parent).map_err(|e|e.to_string())?;
+            let tmp=p.with_extension("tmp");
+            fs::write(&tmp,format!("solo={}\nmulti={}\n",next[0],next[1])).map_err(|e|e.to_string())?;
+            fs::rename(&tmp,&p).map_err(|e|e.to_string())?;
+        }
+        *v=next;
+        eprintln!("[couch-camera] solo={}%, multiplayer={}%",v[0],v[1]);
+        Ok(())
+    }
+}
+
 pub struct Renderer3d {
     scale: u32,
+    // 100 preserves the original GPU projection exactly.
+    race_zoom: u32,
     /// Widescreen: extra columns (DS pixels, a multiple of 8) drawn on each side of the 256-pixel screen.
     margin: u32,
     target: wgpu::Texture,
@@ -119,6 +170,7 @@ impl Renderer3d {
             });
         Renderer3d {
             scale,
+            race_zoom: 100,
             margin,
             target,
             pipeline,
@@ -155,6 +207,9 @@ impl Renderer3d {
     pub fn margin(&self) -> u32 {
         self.margin
     }
+    pub(crate) fn set_race_zoom(&mut self, percent:u32) {
+        self.race_zoom=percent.clamp(camera_zoom::minimum(false),100);
+    }
     /// Renders `snap`'s 3D frame; the returned texture stays valid until the next call.
     pub fn render(&mut self, gpu: &Gpu, snap: &RenderSnapshot) -> &wgpu::Texture {
         self.render_frame(gpu, snap, None)
@@ -183,7 +238,7 @@ impl Renderer3d {
                 epoch += 1;
             }
             previous_mask = mask;
-            let screen = project(p, snap.viewport, self.margin as f64);
+            let screen = project(p, snap.viewport, self.margin as f64, self.race_zoom as f64 / 100.0);
             if screen.len() < 3 {
                 continue;
             }
@@ -369,7 +424,11 @@ impl Renderer3d {
 
 /// Deliberately the reference's combined near/w test, not a full GPU clip volume:
 /// it does not clip the far plane, and intersections use z+w even for w failures.
-fn project(p: &Polygon, viewport: [u8; 4], margin: f64) -> Vec<[f64; 9]> {
+fn project(p: &Polygon, viewport: [u8; 4], margin: f64, zoom: f64) -> Vec<[f64; 9]> {
+    // Normal DS orthographic transforms have w=1 in 20.12 fixed point. Preserve
+    // those polygons (screen-space graphics) as well as the separate 2D engines.
+    // This is a conservative heuristic, not a reconstruction of the original camera.
+    let zoom=if p.verts.iter().all(|v|v.clip[3]==4096) {1.0} else {zoom};
     let verts: Vec<[f64; 9]> = p
         .verts
         .iter()
@@ -406,8 +465,8 @@ fn project(p: &Polygon, viewport: [u8; 4], margin: f64) -> Vec<[f64; 9]> {
         .map(|v: [f64; 9]| {
             let iw = 1.0 / v[3];
             [
-                margin + x1 + (v[0] / v[3] + 1.0) * 0.5 * (x2 - x1 + 1.0),
-                191.0 - (y1 + (v[1] / v[3] + 1.0) * 0.5 * (y2 - y1 + 1.0)),
+                margin + x1 + (v[0] / v[3] * zoom + 1.0) * 0.5 * (x2 - x1 + 1.0),
+                191.0 - (y1 + (v[1] / v[3] * zoom + 1.0) * 0.5 * (y2 - y1 + 1.0)),
                 (v[2] / v[3] + 1.0) * 0.5,
                 iw,
                 v[4] * iw,
@@ -425,6 +484,21 @@ mod tests {
     use super::*;
     use recomp::gx::Vertex as GxVertex;
     const ATTR: u32 = (31 << 16) | (3 << 6);
+    #[test]
+    fn camera_zoom_preserves_depth_and_orthographic_geometry() {
+        let mut p=triangle(0,0x7fff,ATTR);
+        let vp=[0,0,255,191];
+        assert_eq!(project(&p,vp,40.0,1.0),project(&p,vp,40.0,0.70));
+        for v in &mut p.verts {v.clip[3]=8192;}
+        let normal=project(&p,vp,40.0,1.0);
+        let wide=project(&p,vp,40.0,0.85);
+        assert_eq!(normal.len(),wide.len());
+        for (a,b) in normal.iter().zip(wide.iter()) {
+            assert!((b[0]-(168.0+(a[0]-168.0)*0.85)).abs()<1e-9);
+            assert!((b[1]-(95.0+(a[1]-95.0)*0.85)).abs()<1e-9);
+            assert_eq!(a[2..],b[2..]);
+        }
+    }
     fn snapshot() -> RenderSnapshot {
         RenderSnapshot {
             io: vec![0; 0x2000],

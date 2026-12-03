@@ -37,6 +37,7 @@ pub struct IdleAction {
 
 pub struct Machine<'a> {
     pub hw: ds_mem::Bus,
+    pub rear_view: crate::rear_view::RearView, // MKDS_COUCH_V14_REAR
     disp: &'a Dispatcher,
     hooks: HashMap<u32, Hook>,
     /// Functions that run normally, then call a host hook on return (see [`AfterHook`]).
@@ -128,6 +129,7 @@ impl<'a> Machine<'a> {
             hw,
             disp,
             hooks: HashMap::new(),
+            rear_view: Default::default(),
             after: HashMap::new(),
             cp15: HashMap::new(),
             unhandled: HashMap::new(),
@@ -551,6 +553,7 @@ impl Machine<'_> {
     /// X = 10, Y = 11) and the stylus position in screen pixels (`None` = pen up). Sets the key registers,
     /// the pen pin the ARM7 polls, and the touch controller's coordinates (via the screen calibration).
     pub fn set_input(&mut self, buttons: u16, touch: Option<(u8, u8)>) {
+        let buttons = self.rear_view.input(&self.hw, buttons);
         let input = crate::input::HostInput {
             buttons,
             pen_down: touch.is_some(),

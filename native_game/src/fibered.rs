@@ -437,7 +437,38 @@ impl Mem for GuestBus {
 }
 
 impl GuestBus {
+    // MKDS_COUCH_V14_REAR: scope guest camera inputs to update and render calls.
+    // The generator excludes all three entries from direct Rust calls.
     fn call_inner(&mut self, c: &mut Cpu, target: u32, ret: u32) -> u32 {
+        use crate::rear_view::{UPDATE,DRAW,MATRIX,VISIBILITY_TRANSFORM}; // MKDS_COUCH_V15_VISIBILITY
+        match target & !1 {
+            UPDATE => {
+                {let m=self.m();m.rear_view.begin_update(&m.hw);}
+                let pc=self.call_inner_original(c,target,ret);
+                {let m=self.m();m.rear_view.end_update(&mut m.hw,pc==ret);}
+                pc
+            }
+            VISIBILITY_TRANSFORM => {
+                let planes={let m=self.m();m.rear_view.visibility_planes(&mut m.hw,ret)};
+                let pc=self.call_inner_original(c,target,ret);
+                if let Some(planes)=planes {planes.restore(&mut self.m().hw);}
+                pc
+            }
+            MATRIX => {
+                let cam=c.r[0];
+                {let m=self.m();m.rear_view.matrix(&mut m.hw,cam,ret);}
+                self.call_inner_original(c,target,ret)
+            }
+            DRAW => {
+                {let m=self.m();m.rear_view.begin_draw(&mut m.hw);}
+                let pc=self.call_inner_original(c,target,ret);
+                {let m=self.m();m.rear_view.end_draw(&mut m.hw);}
+                pc
+            }
+            _ => self.call_inner_original(c,target,ret),
+        }
+    }
+    fn call_inner_original(&mut self, c: &mut Cpu, target: u32, ret: u32) -> u32 {
         let sp = c.r[13];
         // a host after-hook (mod script events): run the function, then the hook on a normal return
         if let Some(mut h) = self.g().s().machine.take_after(target) {

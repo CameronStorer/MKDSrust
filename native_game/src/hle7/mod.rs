@@ -36,6 +36,11 @@ pub mod spi;
 pub mod trace;
 
 mod clock;
+mod wireless;
+// MKDS_COUCH_V13
+pub use wireless::{couch_set_slot, couch_parent_open, couch_guest_joined, couch_set_count, couch_scan_stage};
+pub(crate) use wireless::local_mac as couch_mac;
+mod couch_mic;
 use crate::ds_mem::Bus;
 use crate::peripherals::Peripherals;
 use crate::rt::Mem;
@@ -139,6 +144,8 @@ pub struct Router {
     /// The event-driven ARM7 sound driver (`MKDS_HW_SND=native`, Block 5.2b); once it has taken over, every
     /// tag is claimed and words without a native service go to the ARM7's own (lifted) PXI callbacks.
     pub snd: Option<snd::Snd>,
+    wireless: Option<wireless::Wireless>,
+    couch_mic: Option<couch_mic::Mic>,
 }
 
 impl Default for Router {
@@ -163,6 +170,8 @@ impl Router {
             log: None,
             own_periph: None,
             snd: None,
+            wireless: None,
+            couch_mic: None,
         }
     }
 
@@ -172,6 +181,10 @@ impl Router {
     pub fn from_env(hw: &mut Bus) -> Option<Router> {
         (native_selected() || snd::native_selected()).then(|| {
             let mut r = Router::new();
+            if std::env::var("MKDS_LOCAL_WM").as_deref() == Ok("1") {
+                r.wireless = Some(wireless::Wireless::default());
+                eprintln!("[local-wm] experimental offline WM service enabled");
+            }
             if snd::native_selected() {
                 r.snd = Some(snd::Snd::new());
                 if !snd::cpu_boot_selected() {
@@ -188,6 +201,9 @@ impl Router {
             }
             if let Some(l) = var("MKDS_HLE7_LATENCY").and_then(|v| v.parse().ok()) {
                 r.latency = l;
+            }
+            if std::env::var("MKDS_COUCH_NATIVE").as_deref()==Ok("1") && std::env::var("MKDS_COUCH_MIC").as_deref()!=Ok("0") {
+                r.couch_mic=Some(couch_mic::Mic::default());r.claimed|=1<<tag::MIC;
             }
             r.install(hw);
             r
@@ -266,6 +282,11 @@ impl Router {
             }
         }
         spi::touch_alarms(self, hw, p);
+        if let Some(m)=self.couch_mic.as_mut(){let count=m.tick(hw);for _ in 0..count{self.reply(pack(tag::MIC,0x0300_d100,false));}}
+        if let Some(wm) = self.wireless.as_mut() { wm.poll_discovery(hw); }
+        while let Some(w) = self.wireless.as_mut().and_then(|wm| wm.take_due(hw.cycles)) {
+            self.reply(w);
+        }
         self.deliver(hw);
     }
 
@@ -315,10 +336,13 @@ impl Router {
                 // needs the bank handshake acknowledged (success = the command echoed).
                 self.reply(pack(tag::WVR, data, false));
             }
+            tag::MIC if self.couch_mic.is_some() => {
+                if !err {if let Some(answer)=self.couch_mic.as_mut().unwrap().receive(hw,data){self.reply(pack(tag::MIC,answer,false));}}
+            }
             tag::WM => {
-                // No wireless manager: what the ARM7's PXI layer does for a tag nobody registered.
                 if !err {
-                    self.reply(w | 0x20);
+                    let handled = self.wireless.as_mut().is_some_and(|wm| wm.receive(hw, data));
+                    if !handled { self.reply(w | 0x20); }
                 }
             }
             _ => self.forward(hw, w),

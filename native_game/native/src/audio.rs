@@ -95,10 +95,43 @@ impl Queue {
     }
 }
 
+// MKDS_COUCH_V09_SFX: one CPAL stream, independent bounded queues.
+use std::sync::atomic::{AtomicU32, Ordering};
+static HOST_RATE: AtomicU32 = AtomicU32::new(0);
+static MASTER_GAIN: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
+static GUEST_QUEUE: Mutex<[Option<Arc<Mutex<Queue>>>;3]> = Mutex::new([const { None };3]); // MKDS_COUCH_V10
+
+pub(crate) fn set_master_gain(gain: f32) {
+    MASTER_GAIN.store(gain.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+}
+
+// Host has its own gain; guest contains only effects and follows the same master gain.
+// Preserve host volume during silence. Limit only peaks that would clip, preserving stereo balance.
+fn mix_couch(host: [i16; 2], guest: [i32; 2], gain: f32) -> [i16; 2] {
+    let sum: [f32;2] = std::array::from_fn(|i| host[i] as f32 + guest[i] as f32 * gain.clamp(0.0,1.0));
+    let peak = sum[0].abs().max(sum[1].abs());
+    if peak <= 32768.0 { return sum.map(|v| v.round().clamp(-32768.0,32767.0) as i16); }
+    let limiter = 32767.0 / peak;
+    sum.map(|v| (v*limiter).round().clamp(-32768.0,32767.0) as i16)
+}
+
 pub struct Output {
     shared: Arc<Mutex<Queue>>,
-    _stream: cpal::Stream,
+    _stream: Option<cpal::Stream>,
     rate: u32,
+    guest: Option<usize>,
+}
+
+impl Drop for Output {
+    fn drop(&mut self) {
+        if let Some(i)=self.guest {
+            if let Ok(mut q) = GUEST_QUEUE.lock() {
+                if q[i].as_ref().is_some_and(|p| Arc::ptr_eq(p, &self.shared)) { q[i] = None; }
+            }
+        } else if crate::couch_native::enabled() {
+            HOST_RATE.store(0, Ordering::Release);
+        }
+    }
 }
 
 impl Output {
@@ -126,13 +159,32 @@ impl Output {
         stream
             .play()
             .map_err(|e| format!("Cannot play audio: {e}"))?;
+        if crate::couch_native::enabled() {
+            HOST_RATE.store(config.sample_rate, Ordering::Release);
+            eprintln!("[couch-audio] shared output {} Hz", config.sample_rate);
+        }
         Ok(Self {
             shared,
-            _stream: stream,
+            _stream: Some(stream),
             rate: config.sample_rate,
+            guest: None,
         })
     }
 
+    pub fn guest(slot:usize) -> Result<Self, String> {
+        let i=slot.checked_sub(1).filter(|i|*i<3).ok_or("Invalid guest slot")?;
+        let rate = HOST_RATE.load(Ordering::Acquire);
+        if rate == 0 { return Err("host output is not available".into()); }
+        let shared = Arc::new(Mutex::new(Queue::new(rate)));
+        GUEST_QUEUE.lock().map_err(|_| "Guest audio queue lock failed")?[i] = Some(shared.clone());
+        eprintln!("[couch-audio] J{} attached: race SFX only at {rate} Hz",slot+1);
+        Ok(Self { shared, _stream: None, rate, guest: Some(i) })
+    }
+
+    pub fn discard(&self)->Result<(),String>{
+        let mut q=self.shared.lock().map_err(|_|"Audio queue lock failed")?;
+        q.frames.clear();q.pos=0.0;q.primed=false;Ok(())
+    }
     /// Configure the machine to this rate before producing audio for this output.
     pub fn rate(&self) -> u32 {
         self.rate
@@ -168,6 +220,8 @@ where
     let errors = shared.clone();
     let channels = config.channels as usize;
     let step = 1.0; // The host configures the SPU to Output::rate().
+    let couch = crate::couch_native::enabled();
+    if couch { eprintln!("[couch-audio] single music source; guest SFX queue"); }
     device.build_output_stream(
         config,
         move |data: &mut [T], _| {
@@ -175,8 +229,20 @@ where
                 data.fill(T::EQUILIBRIUM);
                 return;
             };
+            let guests = if couch && crate::couch_native::active() {
+                GUEST_QUEUE.try_lock().ok().map(|g|g.clone()).unwrap_or_default()
+            } else { Default::default() };
+            // Never make host audio wait for a guest producer. Limit once after summing.
+            let mut queues:Vec<_>=guests.iter().flatten().filter_map(|g|g.try_lock().ok()).collect();
+            let gain = f32::from_bits(MASTER_GAIN.load(Ordering::Relaxed));
             for output in data.chunks_mut(channels) {
-                let sample = q.next(step);
+                let host = q.next(step);
+                let mut other=[0i32;2];
+                for g in &mut queues {
+                    let a=g.next(step);
+                    if g.primed {other[0]+=i32::from(a[0]);other[1]+=i32::from(a[1]);}
+                }
+                let sample=mix_couch(host,other,gain);
                 for (c, slot) in output.iter_mut().enumerate() {
                     let value = if channels == 1 {
                         ((sample[0] as i32 + sample[1] as i32) / 2) as i16
@@ -300,5 +366,17 @@ mod tests {
         q.push(sine(q.frames_for_ms(MAX_MS) + 500, 440.0));
         assert_eq!(q.frames.len(), q.frames_for_ms(TRIM_MS));
         assert_eq!(q.dropped as usize, q.frames_for_ms(MAX_MS) + 500 - q.frames_for_ms(TRIM_MS));
+    }
+}
+
+#[cfg(test)]
+mod couch_v09_tests {
+    use super::*;
+    #[test]
+    fn mix_is_bounded_and_keeps_guest_audible() {
+        assert_eq!(mix_couch([0,0],[10000,-10000],1.0),[10000,-10000]);
+        assert_eq!(mix_couch([123,-456],[0,0],1.0),[123,-456]);
+        assert_eq!(mix_couch([123,-456],[30000,30000],0.0),[123,-456]);
+        assert_eq!(mix_couch([30000,-30000],[30000,-30000],1.0),[32767,-32767]);
     }
 }

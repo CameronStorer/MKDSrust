@@ -18,3 +18,17 @@ pub fn configure(backup: &mut recomp::peripherals::Backup, default_id: Option<&s
     let import = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("save.sav");
     backup.attach_save(path, Some(&import)).map_err(|e| format!("Cannot load save: {e}"))
 }
+
+pub fn configure_couch_guest(backup: &mut recomp::peripherals::Backup, id: &str, slot:usize) -> Result<(), String> {
+    if id.len()!=40 || !id.bytes().all(|b|b.is_ascii_hexdigit()) { return Err("Invalid guest save ID".into()); }
+    let root = std::env::var_os("MKDS_COUCH_DATA").map(std::path::PathBuf::from).ok_or("Missing couch data path")?;
+    let dir = root.join(format!("players/J{}/saves",slot+1)); // MKDS_COUCH_V10
+    std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
+    let path=dir.join(format!("{}.sav",id.to_ascii_lowercase()));
+    // New players start from a private copy of the already initialized J2 profile.
+    let seed=root.join("players/J2/saves").join(format!("{}.sav",id.to_ascii_lowercase()));
+    if slot>1 && !path.exists() && seed.is_file() {
+        std::fs::copy(&seed,&path).map_err(|e|format!("Cannot seed J{} save: {e}",slot+1))?;
+    }
+    backup.attach_save(path,None).map_err(|e|format!("Cannot load J{} save: {e}",slot+1))
+}

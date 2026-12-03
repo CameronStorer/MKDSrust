@@ -63,7 +63,7 @@ pub mod fs;
 /// Functions mod scripts can hook as events (`Machine::hook_after`): AMCE revision 0 entries. Native-timing
 /// builds never call them directly, so every call passes the dispatcher and its hooks.
 /// - 0x020F8A04 `item_roulette_select`: the item an item box gives.
-pub const EVENT_ENTRIES: &[u32] = &[0x020F_8A04];
+pub const EVENT_ENTRIES: &[u32] = &[0x020F_8A04, crate::rear_view::UPDATE, crate::rear_view::DRAW, crate::rear_view::MATRIX, crate::rear_view::VISIBILITY_TRANSFORM]; // MKDS_COUCH_V15_VISIBILITY // MKDS_COUCH_V14_REAR
 
 pub static NATIVE: &[Native] = &[
     // Math pilot: opt in with MKDS_NATIVES=all; never installed by VERIFIED.

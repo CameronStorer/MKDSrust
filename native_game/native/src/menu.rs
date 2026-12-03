@@ -45,8 +45,20 @@ pub struct Menu {
     widescreen_mod: bool,
 }
 const PAUSE: [&str; 3] = ["Resume", "Settings (F10)", "Quit game"];
+// MKDS_COUCH_V10
+const COUCH_PAUSE:[&str;4]=["Resume","Settings (F10)","Return to solo / Retour au solo","Quit game"];
+const COUNT:[&str;4]=["2 players / joueurs","3 players / joueurs","4 players / joueurs","Cancel / Annuler"];
 
 impl Menu {
+    fn choices(&self)->&'static [&'static str] {
+        if crate::couch_native::selecting() {&COUNT}
+        else if crate::couch_native::active() || (crate::couch_native::enabled() && recomp::hle7::couch_parent_open()) {&COUCH_PAUSE}
+        else {&PAUSE}
+    }
+    fn cancel_pause(&mut self) {
+        if crate::couch_native::selecting() {crate::couch_native::request_exit();}
+        self.pause=false;
+    }
     pub fn new(window: &Window, gpu: &Gpu, format: wgpu::TextureFormat, display: &Display) -> Self {
         let ctx = egui::Context::default();
         ctx.set_visuals(egui::Visuals::dark());
@@ -116,14 +128,14 @@ impl Menu {
             } else if self.open {
                 self.open = false;
             } else {
-                self.pause = false;
+                self.cancel_pause();
             }
             return;
         }
         if self.pause && !self.open {
             match event.physical_key {
-                PhysicalKey::Code(KeyCode::ArrowUp) => self.pause_choice = (self.pause_choice + PAUSE.len() - 1) % PAUSE.len(),
-                PhysicalKey::Code(KeyCode::ArrowDown | KeyCode::Tab) => self.pause_choice = (self.pause_choice + 1) % PAUSE.len(),
+                PhysicalKey::Code(KeyCode::ArrowUp) => self.pause_choice = (self.pause_choice + self.choices().len() - 1) % self.choices().len(),
+                PhysicalKey::Code(KeyCode::ArrowDown | KeyCode::Tab) => self.pause_choice = (self.pause_choice + 1) % self.choices().len(),
                 PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space) => self.choose(self.pause_choice),
                 _ => {}
             }
@@ -150,10 +162,10 @@ impl Menu {
         let screen = ctx.content_rect();
         ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::new("pause dim")))
             .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(150));
-        egui::Window::new("MKDSrust • Paused").anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        egui::Window::new(if crate::couch_native::selecting(){"Multijoueur local - Nombre de joueurs"}else{"MKDSrust • Paused"}).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .resizable(false).collapsible(false).show(ctx, |ui| {
             ui.vertical_centered(|ui| {
-                for (i, label) in PAUSE.iter().enumerate() {
+                for (i, label) in self.choices().iter().enumerate() {
                     let button = egui::Button::new(egui::RichText::new(*label).size(18.0)).min_size(egui::vec2(220.0, 36.0)).selected(i == self.pause_choice);
                     let r = ui.add(button);
                     if r.hovered() { self.pause_choice = i; }
@@ -161,11 +173,32 @@ impl Menu {
                 }
                 ui.add_space(4.0);
                 ui.small("Esc / B: resume   Arrows + Enter / A: choose");
+                // MKDS_COUCH_V12_ZOOM: direct adjustment from the couch, no mouse needed.
+                if !crate::couch_native::selecting() {
+                    ui.separator();
+                    let multi=crate::couch_native::active();
+                    let mut percent=crate::gpu::three_d::camera_zoom::current(multi);
+                    ui.label(if multi {"Camera multiplayer / Camera multijoueur"} else {"Camera solo"});
+                    // MKDS_COUCH_V141_ZOOM
+                    let minimum=crate::gpu::three_d::camera_zoom::minimum(multi);
+                    if ui.add(egui::Slider::new(&mut percent,minimum..=100).suffix(" %")).changed() {
+                        self.set_camera_zoom(multi,percent);
+                    }
+                    ui.small("D-pad left/right: zoom -/+ (5%) | 100%: original");
+                    if !self.status.is_empty() {ui.small(&self.status);}
+                }
             });
         });
     }
     /// A pause menu entry: 0 Resume, 1 Settings (the F10 menu), 2 Quit.
     fn choose(&mut self, choice: usize) {
+        if crate::couch_native::selecting() {
+            if choice<3 {crate::couch_native::choose_players(choice+2);}else{crate::couch_native::request_exit();}
+            self.pause=false;return;
+        }
+        if self.choices().len()==4 && choice==2 {
+            crate::couch_native::request_exit();self.pause=false;self.open=false;return;
+        }
         match choice {
             0 => self.pause = false,
             1 => { self.open = true; self.cancel_capture(); }
@@ -173,17 +206,43 @@ impl Menu {
         }
     }
     /// Controller in the pause menu: up/down choose, A (South) confirms, B (East) or Start resumes.
+    // MKDS_COUCH_V11: every participating controller may navigate/resume a common pause.
+    // The player-count picker remains under J1 control.
+    fn pause_pressed(&self)->Vec<usize> {
+        let d=self.settings.deadzone as f32 / 100.0;
+        let mut pressed=self.pads.pressed(d);
+        if crate::couch_native::active() && !crate::couch_native::selecting() {
+            for slot in 1..crate::couch_native::players().min(4) {
+                pressed.extend(Pads::for_player(slot).pressed(d));
+            }
+        }
+        pressed.sort_unstable();pressed.dedup();pressed
+    }
+    fn set_camera_zoom(&mut self,multi:bool,percent:u32) {
+        if let Err(e)=crate::gpu::three_d::camera_zoom::set(multi,percent) {
+            self.status=format!("Camera setting not saved: {e}");
+        }
+    }
     fn pause_pad(&mut self) {
-        let pressed = self.pads.pressed(self.settings.deadzone as f32 / 100.0);
+        let pressed = self.pause_pressed();
         let new: Vec<usize> = pressed.iter().copied().filter(|b| !self.pad_held.contains(b)).collect();
         self.pad_held = pressed;
         if !self.pause || self.open {
             return;
         }
         let is = |name: &str| new.iter().any(|&b| controls::PAD[b] == name);
-        if is("DPadUp") || is("StickUp") { self.pause_choice = (self.pause_choice + PAUSE.len() - 1) % PAUSE.len(); }
-        if is("DPadDown") || is("StickDown") { self.pause_choice = (self.pause_choice + 1) % PAUSE.len(); }
-        if is("South") { self.choose(self.pause_choice); } else if is("East") || is("Start") { self.pause = false; }
+        if !crate::couch_native::selecting() {
+            let multi=crate::couch_native::active();
+            let old=crate::gpu::three_d::camera_zoom::current(multi);
+            if is("DPadLeft") || is("StickLeft") {
+                self.set_camera_zoom(multi,old.saturating_sub(5));
+            } else if is("DPadRight") || is("StickRight") {
+                self.set_camera_zoom(multi,old.saturating_add(5));
+            }
+        }
+        if is("DPadUp") || is("StickUp") { self.pause_choice = (self.pause_choice + self.choices().len() - 1) % self.choices().len(); }
+        if is("DPadDown") || is("StickDown") { self.pause_choice = (self.pause_choice + 1) % self.choices().len(); }
+        if is("South") { self.choose(self.pause_choice); } else if is("East") || is("Start") { self.cancel_pause(); }
     }
     fn next(&mut self, pad: bool, action: usize) {
         self.capture = if self.wizard && action < 11 {
@@ -200,9 +259,16 @@ impl Menu {
             self.frames = 0;
             self.fps_start = Instant::now();
         }
+        if crate::couch_native::selecting() && !self.pause {
+            self.pause=true;self.open=false;self.pause_choice=0;
+            self.pads.poll();self.pad_held=self.pads.pressed(self.settings.deadzone as f32 / 100.0);
+        }
+        self.pause_choice=self.pause_choice.min(self.choices().len()-1);
         if link.pause_request.swap(false, Ordering::AcqRel) && !self.pause && !self.open {
             self.pause = true;
             self.pause_choice = 0;
+            // Do not immediately resume on the same Start press which opened the pause.
+            self.pads.poll();self.pad_held=self.pause_pressed();
         }
         if self.open || self.pause || self.pause_was {
             self.pads.poll();
@@ -514,6 +580,7 @@ impl Menu {
         window: &Window,
         view: &wgpu::TextureView,
         encoder: &mut wgpu::CommandEncoder,
+        target_size: [u32;2],
     ) {
         let Some(output) = self.output.take() else {
             return;
@@ -528,9 +595,8 @@ impl Menu {
             }
         }
         let jobs = self.ctx.tessellate(output.shapes, output.pixels_per_point);
-        let size = window.inner_size();
         let screen = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: [size.width.max(1), size.height.max(1)],
+            size_in_pixels: target_size,
             pixels_per_point: output.pixels_per_point,
         };
         let buffers =

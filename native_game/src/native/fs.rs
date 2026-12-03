@@ -18,7 +18,7 @@
 //! The destination is written through the bus, so overlay code loaded this way bumps the code
 //! watch (`ds_mem::Bus::code_epoch`) exactly like a card DMA: the slice ends ("code written") and the
 //! session re-verifies residency before dispatching the new code.
-use std::sync::{Arc, Mutex, OnceLock};
+use std::{cell::RefCell, sync::{Arc, OnceLock}};
 
 use super::{enter, ret, Native};
 use crate::rt::{self, Cpu};
@@ -31,14 +31,28 @@ pub fn enabled() -> bool {
 
 /// The ROM the native reads come from: the card's image, attached by [`crate::card::Card::new`]
 /// while [`enabled`]. Natives only see the guest bus, so the image is kept here.
-static ROM: Mutex<Option<Arc<[u8]>>> = Mutex::new(None);
+// MKDS_COUCH_V09_SFX: each emulation thread owns its virtual ROM.
+thread_local! {
+    static ROM: RefCell<Option<Arc<[u8]>>> = const { RefCell::new(None) };
+}
 
 pub fn attach_rom(rom: &[u8]) {
-    *ROM.lock().unwrap() = Some(Arc::from(rom));
+    ROM.with(|r| *r.borrow_mut() = Some(Arc::from(rom)));
 }
 
 fn rom() -> Option<Arc<[u8]>> {
-    ROM.lock().unwrap().clone()
+    ROM.with(|r| r.borrow().clone())
+}
+
+#[cfg(test)]
+#[test]
+fn couch_cards_are_thread_local() {
+    attach_rom(&[1,2,3]);
+    std::thread::spawn(|| {
+        attach_rom(&[4,5,6]);
+        assert_eq!(rom().unwrap().as_ref(), &[4,5,6]);
+    }).join().unwrap();
+    assert_eq!(rom().unwrap().as_ref(), &[1,2,3]);
 }
 
 /// The byte the card delivers for ROM offset `o` (`card::Card` command 0xB7): offsets below 0x8000

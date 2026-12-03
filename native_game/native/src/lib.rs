@@ -1,5 +1,8 @@
 //! Native host for the locally generated game. Call `run` with the generated lift table.
+// MKDS_COUCH_NATIVE_V08
+mod couch_native;
 mod audio;
+mod guest_sfx;
 mod menu;
 pub mod saves;
 pub mod assets;
@@ -424,7 +427,15 @@ fn run_internal(
         icon: window::banner_icon(rom),
     };
     // The window needs the main thread; the game runs on a second one and meets it through `HostLink`.
-    window::run(&title, display, move |link| emulate(rom, image, table, signatures, table7, &options, Some(link), bindings))?
+    if couch_native::enabled() && (!display.widescreen_mod || options.software_renderer == Some(true)) {
+        return Err("Native couch mode requires GPU renderer and the Widescreen mod".into());
+    }
+    window::run(&title, display, move |link, slot| {
+        recomp::hle7::couch_set_slot(slot as u8);
+        // MKDS_COUCH_V09: guest audio goes to the host's mixer.
+        let player_options = options.clone();
+        emulate(rom, image, table, signatures, table7, &player_options, Some(link), bindings.clone())
+    })?
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -442,9 +453,23 @@ fn emulate(
         .collect();
     let dispatcher = Dispatcher::with_loaded(table, &resident);
     dispatcher.set_natives(recomp::native::selected());
-    let mut session = Session::new(rom, image, &dispatcher)?;
+    let slot = window.as_ref().map_or(0, |w| w.slot);
+    // MKDS_COUCH_V09_SFX: never touch the shared assets or J1's ROM.
+    let guest_rom = if couch_native::enabled() && slot != 0 && !options.mute && !options.headless {
+        match guest_sfx::silence_music(rom) {
+            Ok(card) => Some(card),
+            Err(e) => { eprintln!("[couch-audio] {e}; J2 audio remains muted"); None }
+        }
+    } else { None };
+    let guest_sfx_ready = guest_rom.is_some();
+    let mut session = Session::new(guest_rom.as_deref().unwrap_or(rom), image, &dispatcher)?;
+    drop(guest_rom);
     let save_id = options.save_rom_sha1.clone().unwrap_or_else(|| mkds_builder::rom::sha1(rom));
-    saves::configure(&mut session.machine.arm7.as_mut().unwrap().s.periph.backup, Some(&save_id), options.input_script.is_some() || options.input_log.is_some())?;
+    if slot == 0 {
+        saves::configure(&mut session.machine.arm7.as_mut().unwrap().s.periph.backup, Some(&save_id), options.input_script.is_some() || options.input_log.is_some())?;
+    } else {
+        saves::configure_couch_guest(&mut session.machine.arm7.as_mut().unwrap().s.periph.backup, &save_id, slot)?;
+    }
     // Headless `--stats` prints a per-stage cost profile; the clock is only read when asked for.
     session.machine.profile_time = options.headless && options.stats;
     if let Some(table7) = table7 {
@@ -478,9 +503,14 @@ fn emulate(
         signatures.len()
     );
     let bindings = Rc::new(bindings);
-    let pads = Rc::new(RefCell::new(if window.is_some() { pad::Pads::new() } else { pad::Pads::none() }));
+    let pads = Rc::new(RefCell::new(if window.is_some() { pad::Pads::for_player(slot) } else { pad::Pads::none() }));
     let sound = if options.mute || options.headless {
         None
+    } else if couch_native::enabled() && slot != 0 {
+        if !guest_sfx_ready { None } else { match audio::Output::guest(slot) {
+            Ok(out) => Some(out),
+            Err(e) => { eprintln!("[couch-audio] guest unavailable: {e}"); None }
+        } }
     } else {
         Some(audio::Output::new()?)
     };
@@ -513,12 +543,21 @@ fn emulate(
     // the Track-style map overlay's tap (see `arrange::WholeCourseTap`), also held through the guest's idle polls
     let injected_touch: Rc<std::cell::Cell<Option<(u8, u8)>>> = Rc::new(std::cell::Cell::new(None));
     let mut whole_course = arrange::WholeCourseTap::default();
+    let mut map_gameplay = options.race.is_some();
+    // MKDS_COUCH_V14_REAR: keep title demos and diagnostic flat mode unchanged.
+    let rear_view_allowed = std::env::var("MKDS_COUCH_REAR_VIEW").as_deref()!=Ok("0") && std::env::var_os("MKDS_FLAT").is_none();
+    // MKDS_COUCH_V15_VISIBILITY: independent from the rear camera toggle.
+    let visibility_allowed=std::env::var("MKDS_COUCH_VISIBILITY").as_deref()!=Ok("0") && std::env::var_os("MKDS_FLAT").is_none();
+    let mut last_input_scene = arrange::Scene::Other;
+    let mut join = couch_native::JoinAssistant::new(slot);
+    let auto_input = Rc::new(std::cell::Cell::new(if join.replaying(){Some((0u16,None::<(u8,u8)>))}else{None})); // MKDS_COUCH_V11
     let widescreen_mod = options.mods.iter().any(|m| m == "widescreen");
     if let Some(window) = &window {
         let w = Arc::clone(window);
         let live_input = scripted.is_none();
         let held = Rc::clone(&script_input);
         let idle_touch = Rc::clone(&injected_touch);
+        let auto_input = Rc::clone(&auto_input);
         let bindings = Rc::clone(&bindings);
         let pads = Rc::clone(&pads);
         let mut last_poll = Instant::now();
@@ -529,9 +568,9 @@ fn emulate(
             last_poll = Instant::now();
             let mut pads = pads.borrow_mut();
             pads.poll();
-            w.pause_key(bindings.quit(&w, &pads));
-            let quit = !w.is_open();
-            let (buttons, touch) = if live_input { input(&w, &bindings, &pads) } else { (0, None) };
+            w.pause_key((slot == 0 || auto_input.get().is_none()) && bindings.quit(&w, &pads));
+            let quit = !w.is_open() || couch_native::exit_requested(); // MKDS_COUCH_V10
+            let (buttons, touch) = if live_input { auto_input.get().unwrap_or_else(|| input(&w, &bindings, &pads)) } else { (0, None) };
             let touch = touch.or(idle_touch.get());
             Some(recomp::machine::IdleAction {
                 quit,
@@ -603,19 +642,38 @@ fn emulate(
                 if let Some(w) = window.as_ref() {
                     let mut pads = pads.borrow_mut();
                     pads.poll();
-                    w.pause_key(bindings.quit(w, &pads));
+                    w.pause_key((slot == 0 || auto_input.get().is_none()) && bindings.quit(w, &pads));
                     // The pause menu (Esc): the game waits here; the pacing below absorbs the gap afterwards.
-                    while w.paused() && w.is_open() {
+                    while w.paused() && w.is_open() && !couch_native::exit_requested() {
                         std::thread::sleep(Duration::from_millis(10));
                     }
-                    if !w.is_open() {
+                    if !w.is_open() || couch_native::exit_requested() {
                         break;
                     }
                     if scripted.is_none() {
-                        let (buttons, touch) = input(w, &bindings, &pads);
+                        let raw = input(w, &bindings, &pads);
+                        // MKDS_COUCH_V13: the automatic join is driven by the current scene and scan result.
+                        let (buttons, touch) = join.sample(session.frame_number(), raw, arrange::Scene::of(arrange::phase(&session.machine.hw.main)));
+                        auto_input.set(join.replaying().then_some((buttons, touch)));
                         // Widescreen mod, map overlay in Track style: keep the game's whole-course map on screen.
-                        let wanted = widescreen_mod && w.preferences.lock().unwrap().as_ref().is_some_and(|(s, _)| track_overlay_shown(s));
-                        let tap = whole_course.frame(&session.machine.hw.main, wanted, touch);
+                        let wanted = widescreen_mod && (couch_native::shared_map() || w.preferences.lock().unwrap().as_ref().is_some_and(|(s, _)| track_overlay_shown(s)));
+                        let scene = arrange::Scene::of(arrange::phase(&session.machine.hw.main));
+                        match scene {
+                            arrange::Scene::Title => map_gameplay = options.race.is_some(),
+                            arrange::Scene::Select => map_gameplay = true,
+                            _ => {},
+                        }
+                        let actual_race = map_gameplay || couch_native::active();
+                        session.machine.rear_view.set_enabled(rear_view_allowed && actual_race && scene == arrange::Scene::Race);
+                        session.machine.rear_view.set_visibility(visibility_allowed && actual_race && scene==arrange::Scene::Race, w.visibility_view.load(Ordering::Acquire));
+                        let wanted = wanted && actual_race && scene == arrange::Scene::Race;
+                        if scene != last_input_scene && slot == 0 && scene == arrange::Scene::Race && !actual_race {
+                            eprintln!("[couch-demo] title/demo race: automatic map touches disabled");
+                        }
+                        last_input_scene = scene;
+                        // Drop pending synthetic touches as soon as the scene changes.
+                        if !wanted { whole_course = arrange::WholeCourseTap::default(); }
+                        let tap = if wanted { whole_course.frame(&session.machine.hw.main, true, touch) } else { None };
                         injected_touch.set(tap);
                         session.machine.set_input(buttons, touch.or(tap));
                     }
@@ -719,8 +777,14 @@ fn emulate(
                 let samples = session.machine.take_audio();
                 if let Some(sound) = &sound {
                     let gain = window.as_ref().and_then(|w| w.preferences.lock().unwrap().as_ref().map(|(s,_)| if s.mute { 0.0 } else { s.volume as f32 / 100.0 })).unwrap_or(1.0);
+                    let gain = if couch_native::enabled() {
+                        if slot == 0 { audio::set_master_gain(gain); gain } else { 1.0 }
+                    } else { gain };
                     let samples = if gain == 1.0 { samples } else { samples.into_iter().map(|p| p.map(|x| (x as f32 * gain) as i16)).collect() };
-                    sound.push(samples)?;
+                    if slot != 0 && couch_native::enabled() && arrange::Scene::of(arrange::phase(&session.machine.hw.main)) != arrange::Scene::Race {
+                        // Guests run the original audio engine but discard menu/results SFX.
+                        sound.discard()?;
+                    } else { sound.push(samples)?; }
                 }
                 if let Some(w) = window.as_ref() {
                     let frame = session.frame_number();
@@ -908,6 +972,7 @@ thread_local! {
 
 /// `controls.txt` keys (`controls::KEYS` indexes) for the DS buttons (bit order A B Select Start Right Left Up Down
 /// R L X Y) and for Quit.
+#[derive(Clone)]
 struct Bindings {
     buttons: [Vec<usize>; 12],
     quit_keys: Vec<usize>,
@@ -932,11 +997,14 @@ impl From<&Controls> for Bindings {
 
 impl Bindings {
     fn quit(&self, window: &HostLink, pads: &pad::Pads) -> bool {
-        if !window.focused() { return false; }
+        if !window.focused() || (window.slot != 0 && !couch_native::active()) { return false; }
         let live = window.preferences.lock().unwrap();
         let keys = live.as_ref().map_or(&self.quit_keys, |(_,c)| &c.keys[controls::QUIT]);
         let buttons = live.as_ref().map_or(&self.quit_pad, |(_,c)| &c.pad[controls::QUIT]);
-        window.any_down(keys) || pads.any_down_at(buttons, live.as_ref().map_or(0.5, |(s,_)| s.deadzone as f32 / 100.0))
+        let deadzone=live.as_ref().map_or(0.5, |(s,_)| s.deadzone as f32 / 100.0);
+        let couch_r3=couch_native::enabled() && controls::PAD.iter().position(|&b|b=="RightStick").is_some_and(|i|pads.any_down_at(&[i],deadzone));
+        let couch_start=couch_native::active() && window.racing() && controls::PAD.iter().position(|&b|b=="Start").is_some_and(|i|pads.any_down_at(&[i],deadzone));
+        window.any_down(keys) || pads.any_down_at(buttons,deadzone) || couch_r3 || couch_start
     }
 }
 
@@ -988,6 +1056,8 @@ fn input(window: &HostLink, bindings: &Bindings, pads: &pad::Pads) -> (u16, Opti
     if window.guard_input(buttons != 0 || window.touch().is_some()) {
         return (0, None); // the button that closed the pause menu is still held
     }
+    // During couch races, Start opens the common host pause menu, not a local DS pause.
+    let buttons=if couch_native::active() && window.racing(){buttons & !(1u16<<3)}else{buttons};
     (buttons, window.touch())
 }
 

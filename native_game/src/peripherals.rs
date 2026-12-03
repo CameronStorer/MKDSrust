@@ -42,7 +42,10 @@ pub fn synthetic_firmware() -> Vec<u8> {
     f[0x20..0x22].copy_from_slice(&((USER_SETTINGS_OFFSET >> 3) as u16).to_le_bytes());
     // console type 0x20 = original DS; MAC address 00:09:BF:00:00:01
     f[0x1D] = 0x20;
-    f[0x36..0x3C].copy_from_slice(&[0x00, 0x09, 0xBF, 0x00, 0x00, 0x01]);
+    // MKDS_COUCH_V13: one consistent firmware/WM MAC per virtual console.
+    if std::env::var("MKDS_COUCH_NATIVE").as_deref()==Ok("1") {
+        f[0x36..0x3C].copy_from_slice(&crate::hle7::couch_mac());
+    } else {f[0x36..0x3C].copy_from_slice(&[0x00, 0x09, 0xBF, 0x00, 0x00, 0x01]);}
     for (i, counter) in [(0usize, 0u16), (1, 1)] {
         let at = USER_SETTINGS_OFFSET + 0x100 * i;
         let mut b = [0u8; 0x100];

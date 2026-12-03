@@ -190,9 +190,12 @@ struct InputState {
 
 /// What the emulation thread and the window share.
 pub struct HostLink {
+    pub(crate) slot: usize,
     input: Mutex<InputState>,
     pub(crate) preferences: Mutex<Option<(mkds_builder::settings::Settings, controls::Controls)>>,
     pub(crate) menu_open: AtomicBool,
+    // MKDS_COUCH_V15_VISIBILITY: actual renderer zoom and overscan in one atomic.
+    pub(crate) visibility_view: AtomicU32,
     /// Frames not yet shown, oldest first.
     frames: Mutex<VecDeque<Frame>>,
     closed: AtomicBool,
@@ -211,11 +214,14 @@ pub struct HostLink {
 }
 
 impl HostLink {
-    fn new() -> Arc<HostLink> {
+    fn new() -> Arc<HostLink> { Self::new_slot(0) }
+    fn new_slot(slot: usize) -> Arc<HostLink> {
         Arc::new(HostLink {
+            slot,
             input: Mutex::new(InputState::default()),
             preferences: Mutex::new(None),
             menu_open: AtomicBool::new(false),
+            visibility_view: AtomicU32::new(0),
             frames: Mutex::new(VecDeque::new()),
             closed: AtomicBool::new(false),
             finished: AtomicBool::new(false),
@@ -235,6 +241,8 @@ impl HostLink {
 
     /// False once the player closed the window.
     pub(crate) fn close(&self) { self.closed.store(true, Ordering::Release); self.wake(); }
+
+    pub(crate) fn finished(&self) -> bool { self.finished.load(Ordering::Acquire) }
 
     pub fn is_open(&self) -> bool {
         !self.closed.load(Ordering::Acquire)
@@ -274,6 +282,9 @@ impl HostLink {
         self.phase.store(phase, Ordering::Release);
     }
 
+    pub(crate) fn racing(&self)->bool {
+        crate::arrange::Scene::of(self.phase.load(Ordering::Acquire))==crate::arrange::Scene::Race
+    }
     /// The Quit binding's state this poll: a new press asks the window for the pause menu.
     pub fn pause_key(&self, held: bool) {
         if held && !self.quit_held.swap(held, Ordering::AcqRel) {
@@ -378,14 +389,17 @@ impl Display {
 /// Highest scale `Auto` picks: beyond 4x the GPU cost grows faster than the screens get sharper.
 const AUTO_MAX: u32 = 4;
 
-pub fn run<T: Send>(title: &str, display: Display, emulation: impl FnOnce(Arc<HostLink>) -> T + Send) -> Result<T, String> {
+pub fn run<T: Send + std::fmt::Debug>(title: &str, display: Display, emulation: impl Fn(Arc<HostLink>, usize) -> T + Send + Sync) -> Result<T, String> {
     let event_loop = EventLoop::<()>::with_user_event().build().map_err(|e| format!("Cannot start the window system: {e}"))?;
     let link = HostLink::new();
     let controls = display.controls_path.as_ref().map(|p| controls::Controls::load_or_create(p)).transpose()?.unwrap_or_default();
     *link.preferences.lock().unwrap() = Some((display.settings.clone(), controls));
     *link.proxy.lock().unwrap() = Some(event_loop.create_proxy());
+    let guest: Arc<Mutex<Vec<Arc<HostLink>>>> = Arc::new(Mutex::new(Vec::new())); // MKDS_COUCH_V10
+    let emulation = &emulation;
     std::thread::scope(|scope| {
         let worker_link = Arc::clone(&link);
+        let worker_guests=Arc::clone(&guest);
         let worker = std::thread::Builder::new()
             .name("emulation".into())
             .spawn_scoped(scope, move || {
@@ -397,13 +411,101 @@ pub fn run<T: Send>(title: &str, display: Display, emulation: impl FnOnce(Arc<Ho
                     }
                 }
                 let done = Done(worker_link);
-                emulation(Arc::clone(&done.0))
+                loop {
+                    let result=emulation(Arc::clone(&done.0),0);
+                    if !crate::couch_native::exit_requested() || !done.0.is_open(){break result;}
+                    let guard=loop {
+                        let g=worker_guests.lock().unwrap();
+                        if g.is_empty() && !crate::couch_native::active(){break g;}
+                        drop(g);
+                        if !done.0.is_open(){break worker_guests.lock().unwrap();}
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    };
+                    if !done.0.is_open(){break result;}
+                    done.0.frames.lock().unwrap().clear();
+                    done.0.phase.store(crate::arrange::UNKNOWN,Ordering::Release);
+                    done.0.paused.store(false,Ordering::Release);
+                    done.0.menu_open.store(false,Ordering::Release);
+                    done.0.pause_request.store(false,Ordering::Release);
+                    done.0.input_guard.store(true,Ordering::Release);
+                    done.0.quit_held.store(true,Ordering::Release);
+                    {let mut input=done.0.input.lock().unwrap();input.held.clear();input.touch=None;}
+                    crate::couch_native::finish_exit();
+                    drop(guard);
+                    done.0.wake();
+                    eprintln!("[couch] returned to solo; restarting host game in the same window");
+                }
             })
             .map_err(|e| format!("Cannot start the emulation thread: {e}"))?;
-        let mut app = App { link: Arc::clone(&link), title: title.to_owned(), display, window: None, gfx: None, error: None, cursor: None, mouse_down: false };
+        if crate::couch_native::enabled() {
+            let pad_host=Arc::clone(&link);
+            scope.spawn(move || crate::pad::shared_poll(&pad_host));
+            let host=Arc::clone(&link);
+            let guests=Arc::clone(&guest);
+            scope.spawn(move || {
+                let mut armed=true;
+                while host.is_open() && !host.finished() {
+                    let open=recomp::hle7::couch_parent_open();
+                    if !open { armed=true; }
+                    let count=crate::couch_native::players();
+                    if open && armed && !crate::couch_native::exit_requested() && (2..=4).contains(&count) {
+                        armed=false;
+                        let children:Vec<_>=(1..count).map(|slot|{
+                            let child=HostLink::new_slot(slot);
+                            *child.preferences.lock().unwrap()=host.preferences.lock().unwrap().clone();
+                            *child.proxy.lock().unwrap()=host.proxy.lock().unwrap().clone();
+                            child.input.lock().unwrap().focused=host.input.lock().unwrap().focused;
+                            child
+                        }).collect();
+                        {
+                            let mut shared=guests.lock().unwrap();
+                            if !host.is_open() || host.finished() || crate::couch_native::exit_requested() || !recomp::hle7::couch_parent_open(){continue;}
+                            crate::couch_native::set_active(true);
+                            *shared=children.clone();
+                        }
+                        host.wake();
+                        std::thread::scope(|workers| {
+                            for child in &children {
+                                let child=Arc::clone(child);
+                                workers.spawn(move || {
+                                    let slot=child.slot;
+                                    eprintln!("[couch] native J{} started; one window / shared GPU",slot+1);
+                                    let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||emulation(Arc::clone(&child),slot)));
+                                    match result {Ok(r)=>eprintln!("[couch] J{} ended: {r:?}",slot+1),Err(_)=>eprintln!("[couch] J{} panicked",slot+1)}
+                                    child.finish();child.close();
+                                });
+                            }
+                            let mut closed_since=None;
+                            loop {
+                                if !host.is_open() || host.finished() || crate::couch_native::exit_requested(){break;}
+                                if !recomp::hle7::couch_parent_open() {
+                                    let since=closed_since.get_or_insert_with(std::time::Instant::now);
+                                    if since.elapsed()>=std::time::Duration::from_secs(3){break;}
+                                } else {
+                                    closed_since=None;
+                                    if children.iter().any(|c|c.finished()) {crate::couch_native::request_exit();break;}
+                                }
+                                std::thread::sleep(std::time::Duration::from_millis(20));
+                            }
+                            for child in &children {child.close();}
+                        });
+                        {
+                            let mut shared=guests.lock().unwrap();
+                            shared.clear();
+                            crate::couch_native::reset_choice();
+                            crate::couch_native::set_active(false);
+                        }
+                        host.wake();
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+            });
+        }
+        let mut app = App { link: Arc::clone(&link), guest:Arc::clone(&guest), title: title.to_owned(), display, window: None, gfx: None, error: None, cursor: None, mouse_down: false };
         // A panic in the window must still stop the game thread (the scope waits for it) before it is reported.
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| event_loop.run_app(&mut app)));
         link.closed.store(true, Ordering::Release);
+        for child in guest.lock().unwrap().iter() { child.close(); }
         let ran = match ran {
             Ok(r) => r,
             Err(panic) => {
@@ -438,6 +540,7 @@ pub fn run<T: Send>(title: &str, display: Display, emulation: impl FnOnce(Arc<Ho
 
 struct App {
     link: Arc<HostLink>,
+    guest: Arc<Mutex<Vec<Arc<HostLink>>>>,
     title: String,
     display: Display,
     window: Option<Arc<Window>>,
@@ -450,6 +553,17 @@ struct App {
 impl App {
     fn update_touch(&self) {
         let enabled = !self.link.menu_open.load(Ordering::Acquire) && self.link.preferences.lock().unwrap().as_ref().is_none_or(|(s,_)| s.touch_mouse);
+        let children=self.guest.lock().unwrap().clone();
+        if !children.is_empty() {
+            let pos=if self.mouse_down && enabled { self.cursor } else { None };
+            let touch=|slot:usize|match (&self.gfx,pos) {
+                (Some(g),Some(c))=>g.split.as_ref().and_then(|s|s.get(slot)).and_then(|v|v.touch(c.x,c.y)),
+                _=>None,
+            };
+            self.link.input.lock().unwrap().touch=touch(0);
+            for child in &children {child.input.lock().unwrap().touch=touch(child.slot);}
+            return;
+        }
         let touch = match (self.mouse_down && enabled, self.cursor, &self.gfx) {
             (true, Some(c), Some(g)) if g.combined_active() => crate::arrange::touch(&g.shown, c.x as f32, c.y as f32)
                 .or_else(|| overlay_touch(&g.display, &g.layout, g.scale, c.x, c.y)),
@@ -558,6 +672,12 @@ impl ApplicationHandler for App {
                 self.link.closed.store(true, Ordering::Release);
             }
             WindowEvent::Focused(focused) => {
+                for child in self.guest.lock().unwrap().iter() {
+                    let mut input=child.input.lock().unwrap();
+                    input.focused=focused;
+                    if !focused {input.held.clear();input.touch=None;}
+                }
+                if !focused {self.mouse_down=false;}
                 let mut s = self.link.input.lock().unwrap();
                 s.focused = focused;
                 if !focused {
@@ -618,18 +738,41 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::RedrawRequested => {
+                let guests=self.guest.lock().unwrap().clone();
+                let focused=self.link.input.lock().unwrap().focused;
+                let guest_frames:Vec<_>=guests.iter().map(|child|{
+                    child.input.lock().unwrap().focused=focused;
+                    let mut q=child.frames.lock().unwrap();let f=q.pop_back();q.clear();(&**child,f)
+                }).collect();
+                // MKDS_COUCH_V11: guest pause requests feed the one window/host menu.
+                let was_paused=self.link.paused();
+                for child in &guests {
+                    if child.pause_request.swap(false,Ordering::AcqRel) && !was_paused && !self.link.menu_open.load(Ordering::Acquire) {
+                        self.link.pause_request.store(true,Ordering::Release);
+                    }
+                }
                 let (frame, more) = {
                     let mut q = self.link.frames.lock().unwrap();
                     let f = q.pop_front();
                     (f, !q.is_empty())
                 };
                 if let Some(g) = &mut self.gfx {
-                    if let Err(e) = g.draw(frame, &self.link) {
+                    if let Err(e) = g.draw(frame, &self.link, guest_frames) {
                         self.error = Some(e);
                         self.link.closed.store(true, Ordering::Release);
                         event_loop.exit();
                         return;
                     }
+                }
+                for child in &guests {
+                    let paused=self.link.paused();
+                    if was_paused && !paused {
+                        child.input_guard.store(true,Ordering::Release);
+                        child.quit_held.store(true,Ordering::Release);
+                        child.pause_request.store(false,Ordering::Release);
+                    }
+                    child.menu_open.store(self.link.menu_open.load(Ordering::Acquire),Ordering::Release);
+                    child.paused.store(paused,Ordering::Release);
                 }
                 // The pause menu stops the frames; keep drawing it (and the F10 menu over it).
                 let paused = self.gfx.as_ref().is_some_and(|g| g.menu.pause);
@@ -863,6 +1006,7 @@ struct Presenter {
     scene: Option<crate::arrange::Scene>,
     since: std::time::Instant,
     a_top: bool,
+    split: Option<Vec<SplitView>>,
 }
 
 impl Presenter {
@@ -967,7 +1111,7 @@ impl Presenter {
         Ok(Presenter {
             window, gpu, surface, config, screens, bind, bind_layout, sampler, pipeline, layout,
             rgba: vec![0; (W * H * 4) as usize], gpu_path: None, scale, display, showing_gpu: false, compute_ok, menu,
-            pieces: None, shown: Vec::new(), from: Vec::new(), scene: None, since: std::time::Instant::now(), a_top: true,
+            pieces: None, shown: Vec::new(), from: Vec::new(), scene: None, since: std::time::Instant::now(), a_top: true, split: None,
         })
     }
 
@@ -1049,9 +1193,16 @@ impl Presenter {
         })
     }
 
-    fn draw(&mut self, frame: Option<Frame>, link: &HostLink) -> Result<(), String> {
+    fn draw(&mut self, frame: Option<Frame>, link: &HostLink, guests: Vec<(&HostLink,Option<Frame>)>) -> Result<(), String> {
         self.menu.prepare(&self.window, link, frame.is_some());
         self.apply_settings();
+        let size=self.window.inner_size();
+        if size.width==0 || size.height==0 { return Ok(()); }
+        if (size.width,size.height)!=(self.config.width,self.config.height) { self.resize(size); }
+        if !guests.is_empty() {
+            return self.draw_split(frame,link,guests);
+        }
+        if self.split.take().is_some() { self.gpu_path=None; self.scene=None; self.shown.clear(); }
         let frame = match frame {
             // Adapters without compute keep the complete software renderer.
             Some(Frame::Gpu(f)) if !self.compute_ok => Some(Frame::Pixels(f.snap.screens())),
@@ -1084,6 +1235,14 @@ impl Presenter {
             // Only while the race clock runs: the course flyover's name banner and the like stay whole.
             let racing = link.phase.load(Ordering::Acquire) & crate::arrange::RACING != 0;
             compositor.set_hud_spread(scene == crate::arrange::Scene::Race && racing && self.display.settings.hud_to_edges);
+            // MKDS_COUCH_V12_ZOOM: solo race only; leave menus/results unchanged.
+            let zoom=if scene==crate::arrange::Scene::Race {
+                crate::gpu::three_d::camera_zoom::current(false)
+            } else {100};
+            renderer.set_race_zoom(zoom);
+            link.visibility_view.store(if scene==crate::arrange::Scene::Race {
+                zoom | (renderer.margin()<<8)
+            } else {0},Ordering::Release);
             let layer = renderer.render(&self.gpu, &f.snap);
             let start = std::time::Instant::now();
             compositor.render_raw(&self.gpu, &f.snap, layer);
@@ -1116,6 +1275,10 @@ impl Presenter {
             }
             other => return Err(format!("Display failed: {other:?}")),
         };
+        let target_size=[surface_texture.texture.width(),surface_texture.texture.height()];
+        if target_size != [self.config.width,self.config.height] {
+            drop(surface_texture); self.resize(self.window.inner_size()); self.window.request_redraw(); return Ok(());
+        }
         let view = surface_texture.texture.create_view(&Default::default());
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         {
@@ -1147,7 +1310,7 @@ impl Presenter {
                 }
             }
         }
-        self.menu.paint(&self.gpu, &self.window, &view, &mut encoder);
+        self.menu.paint(&self.gpu, &self.window, &view, &mut encoder,target_size);
         self.gpu.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();
         self.gpu.queue.present(surface_texture);
@@ -1331,5 +1494,181 @@ mod tests {
         assert_eq!(side.touch(960.0 + 480.0, 180.0 + 360.0), Some((128, 96)));
         assert_eq!(side.touch(480.0, 540.0), None, "left is the top screen");
         assert_eq!(Layout::fit(3840, 2160, false).auto_scale(), AUTO_MAX);
+    }
+}
+
+/// Per-player GPU state. Each player owns renderer, compositor and uniforms; neither owns a window.
+struct SplitView {
+    renderer: Renderer3d,
+    compositor: Compositor,
+    pieces: crate::gpu::pieces::PiecesPass,
+    // Separate uniforms: two draws in one render pass must not overwrite each other's buffer.
+    map_pieces: crate::gpu::pieces::PiecesPass,
+    shown: Vec<crate::arrange::Piece>,
+    scene:crate::arrange::Scene,
+    rect:[u32;4],
+    a_top:bool,
+    ready:bool,
+}
+impl SplitView {
+    fn new(gpu:&Gpu,format:wgpu::TextureFormat,margin:u32,scale:u32)->Self {
+        let renderer=Renderer3d::new_wide(gpu,scale,margin);
+        let mut compositor=Compositor::new_wide(gpu,scale,margin);
+        compositor.set_combined(gpu,true);
+        Self { renderer,compositor,pieces:crate::gpu::pieces::PiecesPass::new(gpu,format),map_pieces:crate::gpu::pieces::PiecesPass::new(gpu,format),shown:Vec::new(),scene:crate::arrange::Scene::Other,rect:[0;4],a_top:true,ready:false }
+    }
+    fn prepare(&mut self,gpu:&Gpu,display:&Display,frame:Option<Frame>,link:&HostLink,rect:[u32;4]) {
+        self.rect=rect;
+        let [x,y,w,h]=rect;
+        let scene=crate::arrange::Scene::of(link.phase.load(Ordering::Acquire));
+        if let Some(Frame::Gpu(f))=frame {
+            self.a_top=f.snap.a_top();
+            self.scene=scene;
+            let margin=self.compositor.margin();
+            let mut overlay=if scene==crate::arrange::Scene::Race && !crate::couch_native::shared_map() { map_overlay(display,margin,true,self.compositor.scale()) } else { None };
+            // Keep the map inside the exact visible width, not the padded GPU texture.
+            if let Some((r,_,_))=overlay.as_mut() {
+                let visible=(192.0*w as f64/h.max(1) as f64).max(256.0);
+                let pad=((256.0+2.0*margin as f64-visible)/2.0).max(0.0).ceil() as u32*self.compositor.scale(); // output pixels
+                r[0]=r[0].saturating_sub(pad);
+            }
+            self.compositor.set_overlay(overlay);
+            let zoom=if scene==crate::arrange::Scene::Race {
+                crate::gpu::three_d::camera_zoom::current(true)
+            } else {100};
+            self.renderer.set_race_zoom(zoom);
+            link.visibility_view.store(if scene==crate::arrange::Scene::Race {
+                zoom | (self.renderer.margin()<<8)
+            } else {0},Ordering::Release);
+            let layer=self.renderer.render(gpu,&f.snap);
+            self.compositor.render_raw(gpu,&f.snap,layer);
+            self.ready=true;
+        }
+        self.shown=crate::arrange::arrange_couch(scene,w as f32,h as f32,self.compositor.margin());
+        for p in &mut self.shown {p.dst[0]+=x as f32;p.dst[1]+=y as f32;}
+    }
+    fn touch(&self,x:f64,y:f64)->Option<(u8,u8)> {
+        let [a,b,w,h]=self.rect;
+        if x<a as f64 || y<b as f64 || x>=(a+w) as f64 || y>=(b+h) as f64 {return None;}
+        crate::arrange::touch(&self.shown,x as f32,y as f32)
+    }
+    fn draw(&self,gpu:&Gpu,pass:&mut wgpu::RenderPass<'_>,format:wgpu::TextureFormat,w:u32,h:u32) {
+        if !self.ready {return;}
+        let [x,y,rw,rh]=self.rect;
+        if rw==0 || rh==0 {return;}
+        let Some(backdrop)=self.compositor.backdrop() else {return;};
+        let out=self.compositor.output();
+        let desc=wgpu::TextureViewDescriptor {format:format.is_srgb().then_some(wgpu::TextureFormat::Rgba8UnormSrgb),usage:Some(wgpu::TextureUsages::TEXTURE_BINDING),..Default::default()};
+        let view=out.create_view(&desc);
+        let mask=self.compositor.mask().create_view(&desc);
+        let inputs=crate::gpu::pieces::Inputs {layer3d:&mask,screens:&view,size:(out.width(),out.height()),scale:self.compositor.scale(),margin:self.compositor.margin(),backdrop,a_top:self.a_top,smooth:false};
+        // Destination rectangles are relative to the *single* surface. The scissor prevents overlap.
+        pass.set_viewport(0.0,0.0,w as f32,h as f32,0.0,1.0);
+        pass.set_scissor_rect(x,y,rw,rh);
+        self.pieces.draw(gpu,pass,&inputs,&self.shown,w,h);
+    }
+    fn draw_shared_map(&self,gpu:&Gpu,pass:&mut wgpu::RenderPass<'_>,format:wgpu::TextureFormat,w:u32,h:u32,count:usize,settings:&mkds_builder::settings::Settings) {
+        use crate::arrange::{Piece,Key,Source,Mask};
+        if !self.ready || self.scene!=crate::arrange::Scene::Race {return;}
+        let Some(backdrop)=self.compositor.backdrop() else {return;};
+        let out=self.compositor.output();
+        let desc=wgpu::TextureViewDescriptor {format:format.is_srgb().then_some(wgpu::TextureFormat::Rgba8UnormSrgb),usage:Some(wgpu::TextureUsages::TEXTURE_BINDING),..Default::default()};
+        let view=out.create_view(&desc);
+        let mask=self.compositor.mask().create_view(&desc);
+        let inputs=crate::gpu::pieces::Inputs {layer3d:&mask,screens:&view,size:(out.width(),out.height()),scale:self.compositor.scale(),margin:self.compositor.margin(),backdrop,a_top:self.a_top,smooth:false};
+        let (x0,cols)=OverlayStyle::Track.source_columns();
+        let size=settings.map_overlay_size.clamp(25,75) as f32;
+        let [x,y,mw,mh]=shared_map_rect(w,h,count,size,cols);
+        let pad=(h as f32*0.012).min(x).min(y).min((w as f32-x-mw).max(0.0)).min((h as f32-y-mh).max(0.0));
+        let alpha=settings.map_overlay_opacity.clamp(30,100) as f32/100.0;
+        let pieces=[
+            Piece{key:Key::Shadow,source:Source::Solid(0x101820),src:[0.0;4],wrap:None,dst:[x-pad,y-pad,mw+2.0*pad,mh+2.0*pad],fade:[pad;4],alpha:if count==3 {0.92}else{0.42*alpha},see_through:false,mask:Mask::None},
+            Piece{key:Key::Bottom,source:Source::Screen{bottom:true},src:[x0 as f32,0.0,cols as f32,192.0],wrap:None,dst:[x,y,mw,mh],fade:[0.0;4],alpha,see_through:true,mask:Mask::None},
+        ];
+        // Sample the original DS map from the full-size bottom screen after every viewport is drawn.
+        pass.set_viewport(0.0,0.0,w as f32,h as f32,0.0,1.0);
+        pass.set_scissor_rect(0,0,w,h);
+        self.map_pieces.draw(gpu,pass,&inputs,&pieces,w,h);
+    }
+}
+
+/// Shared map in surface coordinates, without stretching the original DS map.
+fn shared_map_rect(w:u32,h:u32,count:usize,size:f32,cols:u32)->[f32;4] {
+    let (w,h)=(w as f32,h as f32);
+    let ratio=cols as f32/192.0;
+    let (cx,cy,maxw,maxh,nominal)=match count {
+        2=>(w*0.88,h*0.50,w*0.22,h*0.76,h*0.54),
+        3=>(w*0.75,h*0.75,w*0.46,h*0.46,h*0.44),
+        _=>(w*0.50,h*0.50,w*0.25,h*0.56,h*0.36),
+    };
+    let mh=(nominal*size.clamp(25.0,75.0)/50.0).min(maxh).min(maxw/ratio);
+    let mw=mh*ratio;
+    [cx-mw/2.0,cy-mh/2.0,mw,mh]
+}
+
+impl Presenter {
+    fn draw_split(&mut self,frame:Option<Frame>,link:&HostLink,guests:Vec<(&HostLink,Option<Frame>)>)->Result<(),String> {
+        if !self.compute_ok || !self.display.widescreen_mod {return Err("Couch mode requires GPU compute and Widescreen".into());}
+        let (w,h)=(self.config.width,self.config.height);
+        if w<2 || h<4 {return Ok(());}
+        let mut display=self.display.clone();
+        display.settings.layout=mkds_builder::settings::Layout::Combined;
+        display.settings.widescreen=mkds_builder::settings::Widescreen::parse("21:9").unwrap_or(display.settings.widescreen);
+        display.settings.renderer=mkds_builder::settings::Renderer::Gpu;
+        // MKDS_COUCH_V09: calculate overscan from the actual render surface, not 21:9.
+        // Round up to an 8-column tile and display only the exact visible width.
+        let count=1+guests.len();
+        let cols=if count==2 {1}else{2};
+        let half=(h/2).max(1);
+        let cell_w=(w/cols).max(1);
+        let wanted=((192.0*cell_w as f64/half as f64-256.0)/2.0).max(0.0).ceil() as u32;
+        let margin=std::env::var("MKDS_COUCH_MARGIN").ok().and_then(|v|v.parse::<u32>().ok())
+            .unwrap_or(wanted).min(256).next_multiple_of(8);
+        let scale=std::env::var("MKDS_COUCH_SCALE").ok().and_then(|s|s.parse::<u32>().ok()).unwrap_or(2).clamp(1,4);
+        let format=self.config.format;
+        if self.split.as_ref().is_none_or(|s|s.len()!=count || s[0].compositor.margin()!=margin || s[0].compositor.scale()!=scale) {
+            self.gpu_path=None;
+            self.split=Some((0..count).map(|_|SplitView::new(&self.gpu,format,margin,scale)).collect());
+            eprintln!("[couch] single surface {w}x{h}; players={count}, rows=2 cols={cols}, GPU scale {scale}, margin {margin}");
+        }
+        let views=self.split.as_mut().unwrap();
+        let rect=|slot:usize|-> [u32;4] {
+            let col=(slot as u32)%cols;let row=(slot as u32)/cols;
+            let x=w*col/cols;let y=h*row/2;
+            [x,y,w*(col+1)/cols-x,h*(row+1)/2-y]
+        };
+        views[0].prepare(&self.gpu,&display,frame,link,rect(0));
+        for (i,(child,f)) in guests.into_iter().enumerate(){views[i+1].prepare(&self.gpu,&display,f,child,rect(i+1));}
+        let texture=match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t)|wgpu::CurrentSurfaceTexture::Suboptimal(t)=>t,
+            wgpu::CurrentSurfaceTexture::Timeout|wgpu::CurrentSurfaceTexture::Occluded=>return Ok(()),
+            wgpu::CurrentSurfaceTexture::Outdated|wgpu::CurrentSurfaceTexture::Lost=>{
+                self.surface.configure(&self.gpu.device,&self.config);self.window.request_redraw();return Ok(());
+            },
+            other=>return Err(format!("Couch display failed: {other:?}")),
+        };
+        if (texture.texture.width(),texture.texture.height())!=(w,h) {
+            drop(texture);self.resize(self.window.inner_size());self.window.request_redraw();return Ok(());
+        }
+        let view=texture.texture.create_view(&Default::default());
+        let mut encoder=self.gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut pass=encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label:Some("couch: one surface, up to four views"),
+                color_attachments:&[Some(wgpu::RenderPassColorAttachment {view:&view,depth_slice:None,resolve_target:None,ops:wgpu::Operations {load:wgpu::LoadOp::Clear(wgpu::Color::BLACK),store:wgpu::StoreOp::Store}})],
+                ..Default::default()
+            });
+            for v in views.iter() {v.draw(&self.gpu,&mut pass,format,w,h);}
+            if crate::couch_native::shared_map() {
+                // Prefer J1; if J1 has finished, use the next racing player's live map.
+                if let Some(v)=views.iter().find(|v|v.ready && v.scene==crate::arrange::Scene::Race) {
+                    v.draw_shared_map(&self.gpu,&mut pass,format,w,h,count,&display.settings);
+                }
+            }
+        }
+        self.menu.paint(&self.gpu,&self.window,&view,&mut encoder,[w,h]);
+        self.gpu.queue.submit([encoder.finish()]);
+        self.window.pre_present_notify();self.gpu.queue.present(texture);
+        Ok(())
     }
 }

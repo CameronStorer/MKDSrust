@@ -164,6 +164,15 @@ pub const TITLE_ROWS: f32 = 38.0;
 /// The arrangement of `scene` in a `width` x `height` window. `margin`: widescreen DS columns on each side of the
 /// 3D screen. Pieces are drawn in order (back to front).
 pub fn arrange(scene: Scene, width: f32, height: f32, margin: u32) -> Vec<Piece> {
+    arrange_inner(scene, width, height, margin, false)
+}
+
+// MKDS_COUCH_V09: exact aspect in races and a readable selection header.
+pub fn arrange_couch(scene: Scene, width: f32, height: f32, margin: u32) -> Vec<Piece> {
+    arrange_inner(scene, width, height, margin, true)
+}
+
+fn arrange_inner(scene: Scene, width: f32, height: f32, margin: u32, couch: bool) -> Vec<Piece> {
     let u = height / 192.0; // window pixels per canvas unit; the canvas is 192 units tall
     let cw = width / u; // canvas width in units
     let soft = |k: f32| 5.0 * k * u; // edge fade: 5 DS pixels
@@ -213,6 +222,10 @@ pub fn arrange(scene: Scene, width: f32, height: f32, margin: u32) -> Vec<Piece>
         Scene::Race => {
             // The wide 3D screen, as large as fits, centred (the map overlay is drawn into it).
             let sw = 256.0 + 2.0 * margin as f32;
+            if couch && cw >= 256.0 && cw <= sw + 0.001 {
+                let visible = cw.min(sw);
+                return vec![screen(Key::Top, false, [(256.0-visible)/2.0, 0.0, visible, 192.0], 0.0, 0.0, 1.0, [0.0;4], false)];
+            }
             let k = (cw / sw).min(1.0);
             let (x, y) = ((cw - sw * k) / 2.0, (192.0 - 192.0 * k) / 2.0);
             vec![screen(Key::Top, false, [-(margin as f32), 0.0, sw, 192.0], x, y, k, [0.0; 4], false)]
@@ -222,7 +235,10 @@ pub fn arrange(scene: Scene, width: f32, height: f32, margin: u32) -> Vec<Piece>
             // under it the top screen's preview (left) and the whole touch screen (right).
             let t = TITLE_ROWS;
             let (back, kb, sx) = backdrop(false);
-            let title_x = -sx * kb;
+            let (kb, title_x) = if couch && cw >= 512.0 {
+                // The old header grew with ultrawide aspect, squeezing the character/buttons.
+                (1.0, (cw - 256.0) / 2.0)
+            } else { (kb, -sx * kb) };
             let below = t * kb;
             let k = (cw / 512.0).min((192.0 - below) / 192.0);
             let x = (cw - 512.0 * k) / 2.0;
@@ -409,5 +425,26 @@ mod tests {
         let top = mid.iter().find(|p| p.key == Key::Top).unwrap();
         assert!(top.dst[2] < 1920.0 && top.dst[2] > 1920.0 / 2.0);
         assert!(blend(&a, &b, 0.0).iter().filter(|p| p.key != Key::Top).all(|p| p.alpha == 0.0));
+    }
+}
+
+#[cfg(test)]
+mod couch_v09_geometry_tests {
+    use super::*;
+    #[test]
+    fn fills_deck_and_tv_with_equal_pixel_scale() {
+        for (w,h,m) in [(1280.0,400.0,184),(1920.0,540.0,216),(3840.0,1080.0,216)] {
+            let p = arrange_couch(Scene::Race,w,h,m)[0];
+            assert!((p.dst[2]-w).abs()<0.01 && (p.dst[3]-h).abs()<0.01);
+            assert!((p.dst[2]/p.src[2]-p.dst[3]/p.src[3]).abs()<0.001);
+            assert!(p.src[0]>= -(m as f32)-0.001);
+        }
+    }
+    #[test]
+    fn split_selection_keeps_touch_target_inside() {
+        let p=arrange_couch(Scene::Select,1280.0,400.0,184);
+        let b=p.iter().find(|p|p.key==Key::Bottom).unwrap();
+        assert!(b.dst[0]>=0.0 && b.dst[1]>=0.0 && b.dst[0]+b.dst[2]<=1280.01 && b.dst[1]+b.dst[3]<=400.01);
+        assert_eq!(touch(&p,b.dst[0]+b.dst[2]*0.5,b.dst[1]+b.dst[3]*0.5),Some((128,96)));
     }
 }

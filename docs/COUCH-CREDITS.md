@@ -1,0 +1,8 @@
+# Credits and provenance
+
+- **MKDSrust**: Cameron Storer and upstream contributors. This work is a derivative of [MKDSrust](https://github.com/CameronStorer/MKDSrust), based on the launcher v0.8.0 tag (commit prefix `9dae79a`). The original Git history, README and GPL license must be retained. The source manifests identify GPL-3.0-or-later; this fork preserves the upstream license and notices.
+- **DS-Kart-Recompiled**: alontube / AlonsoTlol and contributors. The wireless service and microphone implementation used its documented protocol layouts (`runtime/wifi.c`, `runtime/ds.c`, `runtime/microfono.c`) as references. See [the MIT license](https://github.com/AlonsoTlol/DS-Kart-Recompiled/blob/main/LICENSE) and the included [notice](../LICENSES/DS-Kart-Recompiled-MIT.txt). The exact reference checkout revision was not captured in the supplied archive; verify it and the relevant file-level notices before release. No reference project source tree is bundled here.
+- **Couch changes**: developed and tested by the fork maintainer with ChatGPT assistance, December 3, 2026. All modified and added files are identified in the publication manifest and Git diff. Do not claim authorship of the original recompiler.
+- Mario Kart DS, characters, tracks, music and trademarks belong to Nintendo and the respective rights holders. This is an unofficial fan development project, not endorsed by Nintendo or the upstream authors. No ROM, generated game code, assets, saves or playable executable is distributed here.
+
+The original software license does not license Nintendo's game data. Each user must supply their own lawful cartridge dump and build locally. Retain all notices in downstream distributions.
