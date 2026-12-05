@@ -130,10 +130,11 @@ mod tests {
         ] {
             assert!(dir.join(file).is_file(), "{file}");
         }
-        // Only the project's own window icon may come from assets/, never game assets.
+        // Only the project's own icons (game window, game exe) may come from assets/, never game assets.
         assert!(dir.join("assets/branding/icon.png").is_file());
-        let assets: Vec<_> = walk(&dir.join("assets"));
-        assert_eq!(assets, vec![dir.join("assets/branding/icon.png")]);
+        let mut assets: Vec<_> = walk(&dir.join("assets"));
+        assets.sort();
+        assert_eq!(assets, vec![dir.join("assets/branding/icon.ico"), dir.join("assets/branding/icon.png")]);
         assert!(!dir.join("2_native_game/target").exists());
         assert_eq!(
             dir,
