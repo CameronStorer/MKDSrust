@@ -257,8 +257,10 @@ impl Launcher {
         {
             app.prefs.output = bundle;
         }
-        if !app.prefs.rom.as_os_str().is_empty() {
-            app.inspect(app.prefs.rom.clone());
+        // The ROM is only needed to build. If it was moved or deleted, the launcher's own copy (kept after the first
+        // build) or a .nds beside the launcher stands in, so it is never asked for again.
+        if let Some(rom) = find_rom(&app.dir, &app.prefs.rom) {
+            app.inspect(rom);
         }
         // mkdsrust:// links from the site's "Install with MKDSrust" button (per user, repaired if the exe moved)
         if app.smoke_frame.is_none() {
@@ -366,6 +368,11 @@ impl Launcher {
                     self.busy = false;
                     match result {
                         Ok(p) => {
+                            if let Some(info) = self.info.as_ref().filter(|i| i.reference_match) {
+                                if let Err(e) = keep_rom(&self.dir, Path::new(&info.path)) {
+                                    self.log.push_str(&format!("Could not keep a copy of your ROM: {e}\n"));
+                                }
+                            }
                             let source_only = build::is_source_only(&p);
                             self.prefs.output = p;
                             self.prefs.fingerprint = stamp;
@@ -416,7 +423,7 @@ impl Launcher {
         let mod_infos = self.selected_mod_infos();
         self.source_stamp = stamp.clone();
         self.log = format!(
-            "Building into {}\nPrevious builds are preserved.\n",
+            "Building into {}\nAn earlier build there is updated in place; your saves are kept.\n",
             output.display()
         );
         self.busy = true;
@@ -522,10 +529,9 @@ impl Launcher {
         let built = manifest
             .as_ref()
             .is_some_and(|m| m["executable"].as_str().is_some_and(|e| self.prefs.output.join(e).is_file()));
-        let mods_changed = built && self.built_mods().is_some_and(|b| b != self.prefs.mods);
+        // Built-in mods switch on and off in settings.txt: changing them never makes the game outdated.
         let outdated = built
-            && (mods_changed
-                || self.prefs.fingerprint != self.source_stamp
+            && (self.prefs.fingerprint != self.source_stamp
                 || self
                     .info
                     .as_ref()
@@ -823,6 +829,8 @@ impl Launcher {
                 }
             }
         }
+        self.builtin_mods(ui);
+        ui.separator();
         ui.heading("Display settings");
         ui.label("Shared with the terminal launcher and game. Save before launching.");
         ui.horizontal(|ui| {
@@ -1260,7 +1268,7 @@ impl Launcher {
                 );
                 ui.add_space(30.);
                 for (i, title) in [
-                    (0, "Home"), (3, "Mods"), (1, "Settings"), (2, "Controls"), (4, "Advanced"), (5, "About"),
+                    (0, "Home"), (1, "Settings"), (2, "Controls"), (4, "Advanced"), (5, "About"),
                 ]
                 .iter()
                 .copied()
@@ -1303,8 +1311,7 @@ impl Launcher {
             let frame = if self.page == 0 { egui::Frame::none().inner_margin(12.) } else { card() };
             frame.show(ui, |ui| { ui.set_min_width(ui.available_width()); match self.page {
                 0 => self.home(ui), 1 => self.settings_page(ui), 2 => self.controls_page(ui, ctx),
-                3 => self.catalog_page(ui),
-                7 => self.mods_page(ui),
+                3 | 7 => self.mods_page(ui),
                 4 => self.advanced(ui), 5 => self.about(ui), _ => self.setup(ui),
             } });       }); });
         // A running game does not need the launcher (it writes its own log), except when its output is echoed to a
@@ -1415,6 +1422,38 @@ impl eframe::App for Launcher {
         }
     }
 }
+/// The launcher's private copy of the player's ROM (made after the first successful build, never shared).
+fn kept_rom(dir: &Path) -> PathBuf {
+    dir.join("rom").join("game.nds")
+}
+
+/// Copies the verified ROM to [`kept_rom`] once, so rebuilds never need the original again.
+fn keep_rom(dir: &Path, rom: &Path) -> std::io::Result<()> {
+    let kept = kept_rom(dir);
+    if kept.is_file() || rom == kept {
+        return Ok(());
+    }
+    std::fs::create_dir_all(kept.parent().unwrap())?;
+    let partial = kept.with_extension("partial");
+    std::fs::copy(rom, &partial)?;
+    std::fs::rename(&partial, &kept)
+}
+
+/// The ROM to use: the remembered one, else the launcher's own copy, else a .nds beside the launcher.
+fn find_rom(dir: &Path, remembered: &Path) -> Option<PathBuf> {
+    if remembered.is_file() {
+        return Some(remembered.to_path_buf());
+    }
+    let kept = kept_rom(dir);
+    if kept.is_file() {
+        return Some(kept);
+    }
+    let beside = std::env::current_exe().ok()?.parent()?.read_dir().ok()?.flatten().map(|e| e.path()).find(|p| {
+        p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("nds"))
+    });
+    beside.or_else(|| (!remembered.as_os_str().is_empty()).then(|| remembered.to_path_buf()))
+}
+
 fn data_dir() -> PathBuf {
     controls::default_path()
         .and_then(|p| p.parent().map(Path::to_path_buf))
@@ -1686,8 +1725,9 @@ mod tests {
     }
 }
 
-/// Where a build goes. An empty or new folder is used as is. A folder that holds other files (e.g. the Desktop)
-/// gets an `MKDSrust` subfolder. Earlier builds are kept: a taken name gets " (2)", " (3)", ...
+/// Where a build goes. An empty or new folder is used as is, and an earlier build is updated in place (its saves,
+/// logs and mods are kept). A folder that holds other files (e.g. the Desktop) gets an `MKDSrust` subfolder; if
+/// that name is taken by something else, " (2)", " (3)", ...
 fn build_folder(chosen: &Path) -> PathBuf {
     let free = |p: &Path| std::fs::read_dir(p).map_or(true, |mut i| i.next().is_none());
     let is_build = |p: &Path| p.join("manifest.json").is_file();
@@ -1696,7 +1736,7 @@ fn build_folder(chosen: &Path) -> PathBuf {
     } else {
         chosen.join("MKDSrust")
     };
-    if free(&base) {
+    if free(&base) || is_build(&base) {
         return base;
     }
     let name = base.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -1704,6 +1744,25 @@ fn build_folder(chosen: &Path) -> PathBuf {
         .map(|n| base.with_file_name(format!("{name} ({n})")))
         .find(|p| free(p))
         .unwrap()
+}
+
+#[cfg(test)]
+mod rom_tests {
+    use super::*;
+
+    #[test]
+    fn kept_copy_stands_in_for_a_moved_rom() {
+        let d = tempfile::tempdir().unwrap();
+        let original = d.path().join("Mario Kart DS.nds");
+        std::fs::write(&original, b"rom").unwrap();
+        assert_eq!(find_rom(d.path(), &original), Some(original.clone()));
+        keep_rom(d.path(), &original).unwrap();
+        keep_rom(d.path(), &original).unwrap(); // a second build keeps the first copy
+        std::fs::remove_file(&original).unwrap();
+        assert_eq!(find_rom(d.path(), &original), Some(kept_rom(d.path())));
+        assert_eq!(std::fs::read(kept_rom(d.path())).unwrap(), b"rom");
+        assert!(!kept_rom(d.path()).with_extension("partial").exists());
+    }
 }
 
 #[cfg(test)]
@@ -1719,8 +1778,11 @@ mod build_folder_tests {
         assert_eq!(build_folder(root), root.join("MKDSrust"));
         std::fs::create_dir(root.join("MKDSrust")).unwrap();
         std::fs::write(root.join("MKDSrust/manifest.json"), "{}").unwrap();
+        assert_eq!(build_folder(root), root.join("MKDSrust"), "an earlier build is updated in place");
+        assert_eq!(build_folder(&root.join("MKDSrust")), root.join("MKDSrust"));
+        std::fs::remove_file(root.join("MKDSrust/manifest.json")).unwrap();
+        std::fs::write(root.join("MKDSrust/notes.txt"), "not a build").unwrap();
         assert_eq!(build_folder(root), root.join("MKDSrust (2)"));
-        assert_eq!(build_folder(&root.join("MKDSrust")), root.join("MKDSrust (2)"));
     }
 }
 

@@ -3,6 +3,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+#[path = "../1_build_tool/src/winres.rs"]
 mod resources;
 
 // Strict allowlist: never embed a ROM, generated workspace, target tree or game assets.
@@ -49,6 +50,8 @@ fn main() {
     }
     // Project branding (not game assets): the game window embeds the icon.
     paths.push(PathBuf::from("assets/branding/icon.png"));
+    // ...and every built game's exe carries the MKDSrust icon.
+    paths.push(PathBuf::from("assets/branding/icon.ico"));
     paths.sort();
     fs::write(
         out.join("source-files.txt"),

@@ -14,3 +14,5 @@ extern crate self as mkds_builder;
 pub mod build;
 pub mod paths;
 pub mod mods_repo;
+#[allow(dead_code)] // `write` is for the launcher's build script
+pub mod winres;

@@ -18,7 +18,14 @@ pub fn data_dir() -> Option<PathBuf> {
     game_data(&std::env::current_exe().ok()?, std::env::var_os("MKDS_DATA_DIR").filter(|s| !s.is_empty()).map(PathBuf::from))
 }
 pub fn select(exe: &Path, legacy: &Path, disabled: bool) -> (PathBuf, bool) {
-    let Some(base) = exe.parent() else { return (legacy.to_owned(), false) };
+    let Some(mut base) = exe.parent() else { return (legacy.to_owned(), false) };
+    // A launcher copy inside a built game (`<install>/games/<id>/play.exe`, made by launchers before 0.9) belongs to
+    // the install around it: using its own folder would start a second, empty install inside the game.
+    if base.join("manifest.json").is_file() {
+        if let Some(install) = base.parent().and_then(Path::parent).filter(|i| i.join("data").is_dir()) {
+            base = install;
+        }
+    }
     let data = base.join("data");
     if disabled || base.join("MKDSRUST_NOT_PORTABLE").exists() || data.join("MKDSRUST_NOT_PORTABLE").exists() {
         return (legacy.to_owned(), false);
@@ -43,6 +50,18 @@ mod tests {
         assert_eq!(select(&exe, &old, true), (old.clone(), false));
         std::fs::write(t.path().join("MKDSRUST_NOT_PORTABLE"), "").unwrap();
         assert_eq!(select(&exe, &old, false), (old, false));
+    }
+    #[test] fn launcher_copy_inside_a_game_uses_the_install_around_it() {
+        let t = tempfile::tempdir().unwrap(); let old = t.path().join("old");
+        let game = t.path().join("games/MKDSrust");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join("manifest.json"), "{}").unwrap();
+        std::fs::create_dir(t.path().join("data")).unwrap();
+        assert_eq!(select(&game.join("play.exe"), &old, false), (t.path().join("data"), true));
+        // A standalone game folder (no install around it) keeps its own data folder.
+        let t2 = tempfile::tempdir().unwrap();
+        std::fs::write(t2.path().join("manifest.json"), "{}").unwrap();
+        assert_eq!(select(&t2.path().join("play.exe"), &old, false), (t2.path().join("data"), true));
     }
     #[test] fn unwritable_or_missing_parent_and_game_discovery() {
         let t = tempfile::tempdir().unwrap(); let old = t.path().join("old");

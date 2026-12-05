@@ -2,20 +2,21 @@
   <img src="assets/branding/logo.png" alt="MKDSrust" width="640" />
 </p>
 
-# MKDSrust
+# MKDSrust: Mario Kart DS native PC port
 
-**Play Mario Kart DS natively on Windows and Linux, and mod it.**
+**Play Mario Kart DS natively on Windows and Linux, in widescreen, and mod it.**
 
-MKDSrust turns your own dumped **Mario Kart DS (USA, revision 0)** ROM into a native Windows or Linux game. It is not an
-emulator: the launcher translates the game's code into Rust on your PC and compiles it, with native graphics,
-audio and input. Races play exactly like the DS (frame for frame in accuracy mode), and mods are compiled
-straight into your game.
+MKDSrust is a static recompilation and decompilation of **Mario Kart DS** in Rust. It turns your own dumped
+**Mario Kart DS (USA, revision 0)** ROM into a native Windows or Linux game. It is not an emulator: the launcher
+translates the game's code into Rust on your PC and compiles it, with native graphics, audio and input. Races play
+exactly like the DS (frame for frame in accuracy mode).
 
 - **Download, pick your ROM, play.** The [launcher](https://github.com/CameronStorer/MKDSrust/releases/latest)
-  sets everything up itself: no Visual Studio, no Rust install.
-- **Mods built in.** Tick a mod in the launcher and rebuild. First official mod:
-  [Widescreen](Mods/widescreen): 16:10, 16:9 or 21:9, a see-through track map overlay, and the **Combined** layout
-  that rearranges the whole game (menus, race, results) into one widescreen picture, no second screen needed.
+  sets everything up itself: no Visual Studio, no Rust install. After the first build your ROM is not needed again.
+- **Mods built in.** Every official mod ships inside the game: switch it on or off in the launcher's Settings and it
+  applies the next time you play, no rebuild. First official mod: [Widescreen](Mods/widescreen): 16:10, 16:9 or
+  21:9, a see-through track map overlay, and the **Combined** layout that rearranges the whole game (menus, race,
+  results) into one widescreen picture, no second screen needed.
 - **Readable source.** Every build includes the generated Rust for your copy of the game, with real function
   and field names.
 
@@ -41,7 +42,7 @@ Windows and Linux both have a release launcher; a Linux build plays the same rac
    (the launcher tells you the command for your distro if one is missing).
 2. Run `MKDSrust.exe` (Linux: `./MKDSrust`) and follow **Setup**: choose your ROM, let it install its private toolchain, and build.
    The first build takes a while; later builds are cached.
-3. Press **Play**. Open **Mods** to add Widescreen, then rebuild.
+3. Press **Play**. Switch on Widescreen under **Settings > Built-in mods**; it applies the next time you play.
 
 ## Instructions
 
@@ -88,9 +89,12 @@ a separately downloadable archive of vendored lockfile dependencies for offline 
 
 **Home** is the whole flow: choose your ROM, **Build**, **Play**, and **View source** (the readable Rust generated
 from your ROM, a self-contained folder you can rebuild anywhere with `cargo build --release`). Each built game folder
-is portable: saves and settings live in its `data/` folder. **Mods** lists the official and community mods from
-[`Mods/`](Mods/README.md) (refreshed from GitHub); tick them and rebuild to compile them into your game
-(`mkds_builder --mod widescreen`). **Advanced** offers system Rust, accuracy mode, rebuilding, logs, folders and the
+is portable: saves and settings live in its `data/` folder, and you can also start the game by double-clicking its
+`game.exe`. Rebuilding updates the game in place and keeps your saves. **Settings > Built-in mods** lists the official
+and community mods from [`Mods/`](Mods/README.md): every one ships inside the game, and its switch writes `Mods = ...`
+in settings.txt, so no rebuild is needed (`mkds_builder --mod widescreen` chooses the ones on by default). After the
+first build the launcher keeps a private copy of your ROM in its data folder, so moving or deleting the original
+does not matter. **Advanced** offers system Rust, accuracy mode, rebuilding, logs, folders and the
 older content packages (`.zip` mods: load order, *Create mod*, *Test in game*, *Pack*; also
 `mkds_builder mod create|pack|install`). Settings and controls remain shared with the builder and game.
 `MKDSrust.exe --smoke-test` saves all pages and setup stages to `release_shots/` and exits.
@@ -191,7 +195,16 @@ not be shared, including dumped game textures.
 MKDSrust is not affiliated with or endorsed by Nintendo. Nintendo, Mario Kart DS and
 all other trademarks belong to their respective owners.
 
+## Community projects
+
+- [MKDSrust-Couch](https://github.com/vbinot100/MKDSrust-Couch) by vbinot100: local split-screen multiplayer for 2-4
+  players on one screen (made for the Steam Deck), with a shared map, rear-view camera and adjustable zoom.
+
 ## Credits
+
+- [vbinot100](https://github.com/vbinot100) ([MKDSrust-Couch](https://github.com/vbinot100/MKDSrust-Couch)): found
+  and fixed two generator bugs: a Thumb switch table cut short by a guard that was not its bound, and the missing
+  mission 1-2 code entry point.
 
 - [Wiicompiled](https://github.com/patchzyy/Wiicompiled): static recompilation and platform design inspiration.
 - [Wheel Wizard](https://github.com/TeamWheelWizard/WheelWizard): launcher workflow inspiration.

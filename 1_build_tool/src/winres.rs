@@ -1,4 +1,5 @@
-//! Minimal Win32 .res writer. No downloaded resource crate or SDK resource compiler.
+//! Minimal Win32 .res writer (icon and version information). No downloaded resource crate or SDK resource
+//! compiler. Used by the launcher's build script and for the icon of every built game.
 use std::{fs, path::Path};
 fn word(b: &mut Vec<u8>, n: u16) {
     b.extend(n.to_le_bytes());
@@ -47,8 +48,14 @@ fn block(key: &str, value: &[u8], value_len: u16, kind: u16, children: &[Vec<u8>
     out[..2].copy_from_slice(&size);
     out
 }
+/// The launcher's resources: `icon` (an .ico file) and its version.
 pub fn write(icon: &Path, dest: &Path, version: &str) {
     let ico = fs::read(icon).expect("branding ICO");
+    fs::write(dest, res(&ico, version, "MKDSrust desktop launcher", "MKDSrust.exe")).unwrap();
+}
+
+/// A .res holding the icon group of `ico` (.ico bytes) and version information.
+pub fn res(ico: &[u8], version: &str, description: &str, file_name: &str) -> Vec<u8> {
     let count = u16::from_le_bytes(ico[4..6].try_into().unwrap());
     let mut out = Vec::new();
     resource(&mut out, 0, 0, &[]);
@@ -73,11 +80,11 @@ pub fn write(icon: &Path, dest: &Path, version: &str) {
     }
     let mut strings = Vec::new();
     for (key, value) in [
-        ("FileDescription", "MKDSrust desktop launcher"),
+        ("FileDescription", description),
         ("ProductName", "MKDSrust"),
         ("FileVersion", version),
         ("ProductVersion", version),
-        ("OriginalFilename", "MKDSrust.exe"),
+        ("OriginalFilename", file_name),
         ("LegalCopyright", "GPL-3.0-or-later"),
     ] {
         let bytes = text(value);
@@ -94,5 +101,5 @@ pub fn write(icon: &Path, dest: &Path, version: &str) {
     let var_info = block("VarFileInfo", &[], 0, 1, &[translation]);
     let info = block("VS_VERSION_INFO", &fixed, 52, 0, &[string_info, var_info]);
     resource(&mut out, 16, 1, &info);
-    fs::write(dest, out).unwrap();
+    out
 }

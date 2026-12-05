@@ -1,7 +1,8 @@
 # Mods
 
 Mods change what the game does or how it looks, by adding code to the game you build. Pick them in the launcher
-(**Mods** page) before you build; they are compiled into your game.
+(**Settings > Built-in mods**): every official mod ships inside the game, so switching one on or off applies the
+next time you play, without a rebuild.
 
 - `Mods/<id>/`: **official** mods, maintained and tested with each MKDSrust release.
 - `Mods/community/<id>/`: **community** mods, reviewed by a moderator before they are merged.

@@ -25,6 +25,39 @@ impl Drop for GameConsole {
     fn drop(&mut self) { if self.0 { unsafe { FreeConsole(); } } }
 }
 
+/// Moves the finished `bundle` to `output`. An earlier build there is replaced in place: whatever the new build does
+/// not make (saves in `data/`, `logs/`, installed `mods/`, the player's own files) is carried over, the rest of the
+/// old build goes to `previous` (deleted with the staging folder). If the swap fails the old build is put back.
+fn replace_bundle(bundle: &Path, output: &Path, previous: &Path) -> Result<(), BuildError> {
+    // Made by earlier builds only: a launcher copy (before 0.9) and generated source of a build that kept it.
+    const STALE: [&str; 3] = ["play.exe", "play", "source"];
+    if output.exists() && std::fs::read_dir(output)?.next().is_none() {
+        std::fs::remove_dir(output)?; // only an empty directory is ever removed
+    }
+    if !output.exists() {
+        std::fs::rename(bundle, output)?;
+        return Ok(());
+    }
+    if !output.join("manifest.json").is_file() {
+        return err(format!("{} is not an earlier build; choose an empty folder.", output.display()));
+    }
+    std::fs::rename(output, previous).map_err(|e| {
+        BuildError(format!("Cannot replace {} (is the game still running?): {e}", output.display()))
+    })?;
+    if let Err(e) = std::fs::rename(bundle, output) {
+        std::fs::rename(previous, output)?;
+        return Err(e.into());
+    }
+    for entry in std::fs::read_dir(previous)? {
+        let name = entry?.file_name();
+        if STALE.iter().any(|s| name == *s) || output.join(&name).exists() {
+            continue;
+        }
+        std::fs::rename(previous.join(&name), output.join(&name))?;
+    }
+    Ok(())
+}
+
 /// Finds a checkout containing the recompiler or reference game, searching upward from `start`.
 pub fn find_source(start: &Path) -> Option<PathBuf> {
     start
@@ -697,9 +730,10 @@ pub fn recompile_with_toolchain(
     } else {
         std::env::current_dir()?.join(&opts.output)
     };
-    if output.exists() && std::fs::read_dir(&output)?.next().is_some() {
+    // An earlier build is replaced in place (see `replace_bundle`); any other folder must be empty.
+    if output.exists() && std::fs::read_dir(&output)?.next().is_some() && !output.join("manifest.json").is_file() {
         return err(format!(
-            "Output must be empty; choose a new directory: {}",
+            "Output must be empty or an earlier build; choose a new directory: {}",
             output.display()
         ));
     }
@@ -906,6 +940,18 @@ pub fn recompile_with_toolchain(
     };
     let gdir = ws.join("game");
     std::fs::create_dir_all(gdir.join("src"))?;
+    // Windows: the game's exe carries the MKDSrust icon (Explorer, shortcuts, the taskbar before the window sets the
+    // cartridge's icon). The project's own branding, not game data.
+    std::fs::write(
+        gdir.join("game.res"),
+        mkds_builder::winres::res(
+            include_bytes!("../../assets/branding/icon.ico"),
+            env!("CARGO_PKG_VERSION"),
+            "Mario Kart DS (built by MKDSrust)",
+            "game.exe",
+        ),
+    )?;
+    std::fs::write(gdir.join("build.rs"), GAME_BUILD_RS)?;
     std::fs::write(
         gdir.join("Cargo.toml"),
         format!(
@@ -1117,11 +1163,10 @@ pub fn recompile_with_toolchain(
                 }
                 None => None,
             };
-            let launcher_name = if cfg!(windows) { "play.exe" } else { "play" };
-            std::fs::copy(std::env::current_exe()?, bundle.join(launcher_name))?;
+            // No launcher copy in the game folder: the game starts on its own (double-click), and the launcher that
+            // built it plays it. (A copy named play.exe used to start a second, empty install inside the game.)
             fields.insert("playable".into(), json!(true));
             fields.insert("executable".into(), json!(exe_name));
-            fields.insert("launcher".into(), json!(launcher_name));
             fields.insert("launch_args".into(), json!(["--assets", "{assets}"]));
             fields.insert("executable_sha256".into(), json!(sha256_file(exe)?));
             fields.insert("build_profile".into(), json!("release"));
@@ -1132,10 +1177,7 @@ pub fn recompile_with_toolchain(
         bundle.join("manifest.json"),
         serde_json::to_string_pretty(&manifest_data).unwrap() + "\n",
     )?;
-    if output.exists() {
-        std::fs::remove_dir(&output)?; // only an empty directory is ever removed
-    }
-    std::fs::rename(&bundle, &output)?;
+    replace_bundle(&bundle, &output, &stage.path().join("previous"))?;
     log(format!(
         "{}: {} ({functions} generated functions, status {})",
         if opts.source_only { "Source and assets" } else { "Native build" },
@@ -1196,8 +1238,19 @@ This code is derived from copyrighted game data: keep it for your own use and do
 
 /// `main.rs` of the generated `game` crate: runs the generated code from the ripped assets only (the
 /// ROM is never opened). `@ASSETS_SHA256@` is the rip's `assets_sha256`, `@ARM7@` the ARM7 entry path.
+/// The game crate's build script: links `game.res` (icon, version) into the Windows executable.
+const GAME_BUILD_RS: &str = r#"fn main() {
+    println!("cargo:rerun-if-changed=game.res");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let res = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("game.res");
+        println!("cargo:rustc-link-arg-bins={}", res.display());
+    }
+}
+"#;
+
 const GAME_MAIN: &str = r#"//! Generated by the ROM builder: runs the game code generated from your ROM, reading the game's files
 //! from the ripped assets folder (the ROM itself is not opened).
+//! Double-click it to play (the assets folder beside it is used), or:
 //! `game --assets <folder> [--arm7-interpreted] [--headless --instructions N] [--frames N] [--mute] [--capture DIR] [--input-script CSV]`
 //! `[--race course=<id|name>,character=N,kart=N,racers=N] [--list-courses]` (start a race directly, for mod testing)
 //! The ARM7 (sound/system CPU) runs from generated code; `--arm7-interpreted` is a diagnostics fallback only.
@@ -1215,7 +1268,36 @@ fn run() -> Result<(), String> {
             _ => rest.push(a),
         }
     }
-    let assets = assets.ok_or("usage: game --assets <folder> [--arm7-interpreted] [runtime options]")?;
+    // Double-clicked: the assets folder beside the game.
+    let assets = match assets {
+        Some(a) => a,
+        None => {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let assets = exe.with_file_name("assets");
+            #[cfg(windows)]
+            if std::env::var_os("MKDS_VERBOSE").is_none_or(|v| v != "1") {
+                // Start again without a console window, logging to logs/game.log as the launcher does.
+                use std::os::windows::process::CommandExt;
+                let logs = exe.with_file_name("logs");
+                std::fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
+                let log = std::fs::File::create(logs.join("game.log")).map_err(|e| e.to_string())?;
+                std::process::Command::new(&exe)
+                    .arg("--assets")
+                    .arg(&assets)
+                    .args(std::env::args().skip(1))
+                    .creation_flags(0x08000000)
+                    .stdout(log.try_clone().map_err(|e| e.to_string())?)
+                    .stderr(log)
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+            assets
+        }
+    };
+    if !assets.join("manifest.json").is_file() {
+        return Err(format!("No game assets in {}: usage: game [--assets <folder>] [--arm7-interpreted] [runtime options]", assets.display()));
+    }
     let mut options = mkds_native::Options::from_args(rest)?;
     options.mods = vec![@MODS@];
     let report = if arm7_interpreted {
@@ -2067,6 +2149,37 @@ exclude = [\"runtime\"]
             "v2"
         );
         assert!(!dst.join("part_99").exists() && dst.join("target/keep").exists());
+    }
+
+    #[test]
+    fn rebuild_replaces_in_place_and_keeps_player_files() {
+        let t = tempfile::tempdir().unwrap();
+        let (old, new) = (t.path().join("game"), t.path().join("bundle"));
+        for (dir, exe) in [(&old, "old"), (&new, "new")] {
+            std::fs::create_dir_all(dir.join("assets")).unwrap();
+            std::fs::write(dir.join("manifest.json"), "{}").unwrap();
+            std::fs::write(dir.join("game.exe"), exe).unwrap();
+        }
+        std::fs::create_dir_all(old.join("data/saves")).unwrap();
+        std::fs::write(old.join("data/saves/a.sav"), "save").unwrap();
+        std::fs::create_dir_all(old.join("mods")).unwrap();
+        std::fs::write(old.join("play.exe"), "launcher copy").unwrap();
+        std::fs::create_dir_all(old.join("source")).unwrap();
+        replace_bundle(&new, &old, &t.path().join("previous")).unwrap();
+        assert_eq!(std::fs::read_to_string(old.join("game.exe")).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(old.join("data/saves/a.sav")).unwrap(), "save");
+        assert!(old.join("mods").is_dir());
+        assert!(!old.join("play.exe").exists() && !old.join("source").exists());
+        // Into an empty or new folder: a plain move.
+        let fresh = t.path().join("fresh");
+        std::fs::create_dir_all(t.path().join("b2")).unwrap();
+        replace_bundle(&t.path().join("b2"), &fresh, &t.path().join("p2")).unwrap();
+        assert!(fresh.is_dir());
+        // Never over a folder that is not a build.
+        std::fs::create_dir_all(t.path().join("docs")).unwrap();
+        std::fs::write(t.path().join("docs/x.txt"), "x").unwrap();
+        std::fs::create_dir_all(t.path().join("b3")).unwrap();
+        assert!(replace_bundle(&t.path().join("b3"), &t.path().join("docs"), &t.path().join("p3")).is_err());
     }
 
     #[test]

@@ -392,12 +392,10 @@ fn run() -> Result<i32, BuildError> {
         println!("Source: {}\nAssets: {}", bundle.join("source").display(), bundle.join("assets").display());
         return Ok(0);
     }
-    println!(
-        "Launch: {}",
-        bundle
-            .join(if cfg!(windows) { "play.exe" } else { "play" })
-            .display()
-    );
+    // ROM builds start by double-clicking the game itself; the legacy hand-port bundle still has a play launcher.
+    let launcher = bundle.join(if cfg!(windows) { "play.exe" } else { "play" });
+    let game = bundle.join(if cfg!(windows) { "game.exe" } else { "game" });
+    println!("Launch: {}", if launcher.is_file() { launcher } else { game }.display());
     Ok(0)
 }
 

@@ -406,6 +406,10 @@ fn run_internal(
         settings.widescreen = w;
     }
     let mut options = options;
+    // Built-in mods switched on in settings.txt (the launcher's Mods switches) replace the ones chosen at build time.
+    if let Some(mods) = &settings.mods {
+        options.mods = mods.clone();
+    }
     options.software_renderer = Some(options.software_renderer.unwrap_or(settings.renderer == Renderer::Software));
     let display = window::Display {
         settings: settings.clone(),

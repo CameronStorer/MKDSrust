@@ -1,6 +1,6 @@
-//! Mods page: the curated mod repository (`Mods/` in the MKDSrust repository). Ticked mods are compiled into the
-//! next build. The list comes from the launcher's own copy of the project, refreshed from GitHub when online, so new
-//! mods appear without a launcher update.
+//! Built-in mods (on the Settings page): the curated mod repository (`Mods/` in the MKDSrust repository). Every
+//! mod's code ships inside the game; a switch writes `Mods` in settings.txt and applies on the next start. The list
+//! comes from the launcher's own copy of the project, checked against GitHub to point out newer versions.
 use super::*;
 use mkds_builder::mods_repo::ModInfo;
 
@@ -118,104 +118,80 @@ impl Launcher {
         Some(ids)
     }
 
+    /// The built-in mods that are on: `Mods` in settings.txt, else the ones the game was built with.
+    pub fn mods_on(&self) -> Vec<String> {
+        self.settings.mods.clone().or_else(|| self.built_mods()).unwrap_or_else(|| self.prefs.mods.clone())
+    }
+
     /// The selected mods' manifests (the build writes any the embedded project lacks into its copy).
     pub fn selected_mod_infos(&self) -> Vec<ModInfo> {
         self.catalog.mods.iter().filter(|m| self.prefs.mods.contains(&m.id)).cloned().collect()
     }
 
-    pub(crate) fn catalog_page(&mut self, ui: &mut egui::Ui) {
+    /// Built-in mods (Settings page): every mod ships inside the game, so a switch only writes `Mods` in
+    /// settings.txt and applies the next time the game starts. No rebuild.
+    pub(crate) fn builtin_mods(&mut self, ui: &mut egui::Ui) {
         self.load_catalog();
-        ui.heading("Mods");
-        ui.label("Tick the mods you want, then rebuild: they are compiled into your game. Settings for a mod are in the game's F10 menu.");
+        ui.heading("Built-in mods");
+        ui.label("Included with MKDSrust. Switch one on or off and it applies the next time you start the game: no rebuild. Each mod's own options are in the game's F10 menu.");
         ui.add_space(6.);
-        ui.horizontal(|ui| {
-            if ui.add_enabled(self.catalog.rx.is_none(), egui::Button::new("Refresh list")).clicked() {
-                self.refresh_catalog();
-            }
-            if self.catalog.rx.is_some() {
-                ui.spinner();
-            }
-            ui.small(&self.catalog.status);
-        });
-        ui.add_space(10.);
+        let mut on_list = self.mods_on();
         let mut changed = false;
-        for (tier, title, note) in [
-            ("official", "Official", "Made and tested with each MKDSrust release."),
-            ("community", "Community", "Made by players, reviewed by a moderator before it was added."),
-        ] {
-            let mods: Vec<ModInfo> = self.catalog.mods.iter().filter(|m| m.tier == tier).cloned().collect();
-            ui.label(RichText::new(title).size(16.).strong());
-            ui.small(note);
-            if mods.is_empty() {
-                ui.label(RichText::new("None yet.").color(Color32::GRAY));
-            }
-            for m in mods {
-                card().show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let mut on = self.prefs.mods.contains(&m.id);
-                        if ui.checkbox(&mut on, RichText::new(&m.name).size(15.).strong()).changed() {
-                            if on {
-                                self.prefs.mods.push(m.id.clone());
-                            } else {
-                                self.prefs.mods.retain(|id| id != &m.id);
-                            }
-                            changed = true;
+        let mods = self.catalog.mods.clone();
+        if mods.is_empty() {
+            ui.label(RichText::new(&self.catalog.status).color(Color32::GRAY));
+        }
+        for m in mods {
+            card().show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let mut on = on_list.contains(&m.id);
+                    if ui.checkbox(&mut on, RichText::new(&m.name).size(15.).strong()).changed() {
+                        if on {
+                            on_list.push(m.id.clone());
+                        } else {
+                            on_list.retain(|id| id != &m.id);
                         }
-                        ui.label(RichText::new(format!("{}  ·  {}  ·  by {}", m.version, m.category, m.authors.join(", "))).color(Color32::GRAY));
-                    });
-                    ui.label(&m.summary);
-                    let here = self.catalog.embedded.iter().find(|(id, _)| id == &m.id).map(|(_, v)| v.clone());
-                    let newer = here.as_ref().is_some_and(|v| {
-                        matches!((semver::Version::parse(&m.version), semver::Version::parse(v)), (Ok(a), Ok(b)) if a > b)
-                    });
-                    if newer {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(format!(
-                                "Version {} is out; this launcher builds {}.",
-                                m.version,
-                                here.unwrap_or_default()
-                            )).color(Color32::from_rgb(245, 194, 74)));
-                            ui.hyperlink_to("Get the latest launcher", "https://github.com/CameronStorer/MKDSrust/releases/latest");
-                        });
+                        changed = true;
                     }
-                    egui::CollapsingHeader::new("Details").id_salt(&m.id).show(ui, |ui| {
-                        for paragraph in m.description.split("\n\n") {
-                            ui.label(paragraph);
-                        }
-                        ui.hyperlink_to("Source and README on GitHub", format!("{REPO_TREE}{}", m.path));
-                    });
+                    ui.label(RichText::new(format!("{}  ·  {}  ·  by {}", m.version, m.category, m.authors.join(", "))).color(Color32::GRAY));
                 });
-                ui.add_space(6.);
-            }
-            ui.add_space(10.);
+                ui.label(&m.summary);
+                let here = self.catalog.embedded.iter().find(|(id, _)| id == &m.id).map(|(_, v)| v.clone());
+                let newer = here.as_ref().is_some_and(|v| {
+                    matches!((semver::Version::parse(&m.version), semver::Version::parse(v)), (Ok(a), Ok(b)) if a > b)
+                });
+                if newer {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(format!(
+                            "Version {} is out; this launcher has {}.",
+                            m.version,
+                            here.unwrap_or_default()
+                        )).color(Color32::from_rgb(245, 194, 74)));
+                        ui.hyperlink_to("Get the latest launcher", "https://github.com/CameronStorer/MKDSrust/releases/latest");
+                    });
+                }
+                egui::CollapsingHeader::new("Details").id_salt(&m.id).show(ui, |ui| {
+                    for paragraph in m.description.split("\n\n") {
+                        ui.label(paragraph);
+                    }
+                    ui.hyperlink_to("Source and README on GitHub", format!("{REPO_TREE}{}", m.path));
+                });
+            });
+            ui.add_space(6.);
         }
         if changed {
-            self.prefs.mods.sort();
-            self.prefs.mods.dedup();
+            on_list.sort();
+            on_list.dedup();
+            self.settings.mods = Some(on_list.clone());
+            // New builds start with the same mods switched on.
+            self.prefs.mods = on_list;
             self.save();
+            self.message = self
+                .settings
+                .save(&self.dir.join("settings.txt"))
+                .map_or_else(|e| e, |_| "Saved: applies the next time you start the game.".into());
         }
-        let built = self.built_mods();
-        card().show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            match &built {
-                None => {
-                    ui.label("Build your game on Home; the ticked mods are included.");
-                }
-                Some(b) if *b == self.prefs.mods => {
-                    ui.label(RichText::new("Your game is built with exactly these mods.").color(TEAL));
-                }
-                Some(_) => {
-                    ui.label(RichText::new("Your selection changed: rebuild to apply it.").color(Color32::from_rgb(245, 194, 74)));
-                    let can = !self.busy && self.info.as_ref().is_some_and(|i| i.reference_match);
-                    if ui.add_enabled(can, egui::Button::new("Rebuild now")).clicked() {
-                        self.page = 0;
-                        self.start_build();
-                    }
-                }
-            }
-        });
-        ui.add_space(8.);
         ui.horizontal_wrapped(|ui| {
             ui.label("Made a mod?");
             ui.hyperlink_to("How to submit it", SUBMIT);

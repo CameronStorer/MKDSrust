@@ -59,6 +59,9 @@ pub struct Settings {
     pub texture_pack: Option<PathBuf>,
     /// Folder to save every texture the game uses into.
     pub dump_textures: Option<PathBuf>,
+    /// Built-in mods switched on (ids such as `widescreen`); `None` = the ones chosen when the game was built.
+    /// The launcher's switches write this, so turning a built-in mod on or off needs no rebuild.
+    pub mods: Option<Vec<String>>,
 }
 
 impl Default for Settings {
@@ -79,6 +82,7 @@ impl Default for Settings {
             fullscreen: false,
             texture_pack: None,
             dump_textures: None,
+            mods: None,
         }
     }
 }
@@ -118,6 +122,18 @@ impl Widescreen {
     pub fn parse(value: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|w| w.name().eq_ignore_ascii_case(value.trim()))
     }
+}
+
+/// `widescreen, couch` -> ids (lowercase, sorted, deduplicated); `None` or empty -> no mods.
+fn parse_mods(value: &str) -> Vec<String> {
+    let mut ids: Vec<String> = value
+        .split(',')
+        .map(|m| m.trim().to_ascii_lowercase())
+        .filter(|m| !m.is_empty() && m != "none")
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
 }
 
 fn yes_no(v: &str) -> Option<bool> {
@@ -201,6 +217,7 @@ impl Settings {
                 "fullscreen" => s.fullscreen = yes_no(value).ok_or_else(|| bad("Fullscreen must be Yes or No"))?,
                 "texturepack" => s.texture_pack = (!value.is_empty()).then(|| PathBuf::from(value)),
                 "dumptextures" => s.dump_textures = (!value.is_empty()).then(|| PathBuf::from(value)),
+                "mods" => s.mods = Some(parse_mods(value)),
                 _ => {},
             }
         }
@@ -277,6 +294,14 @@ impl Settings {
         text += &format!("\nVsync = {}\nSingleScreen = {}\nSwapScreens = {}\nGap = {}\nWindowSize = {}\nFPS = {}\nFPSPosition = {}\nFrameLimiter = {}\nSpeed = {}\nVolume = {}\nMute = {}\nDeadzone = {}\nTouchMouse = {}\nVerbose = {}\n",
             yn(self.vsync), yn(self.single_screen), yn(self.swap_screens), self.gap, self.window_size,
             yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose));
+        if let Some(mods) = &self.mods {
+            text += &format!(
+                "\n# Built-in mods that are switched on, separated by commas (e.g. widescreen), or None.\n\
+                 # The launcher's Settings page sets this; delete the line to use the mods chosen when the game was built.\n\
+                 Mods = {}\n",
+                if mods.is_empty() { "None".to_string() } else { mods.join(", ") }
+            );
+        }
         text
     }
 
@@ -362,6 +387,19 @@ mod tests {
         assert_eq!(Settings::parse(&s.to_text()).unwrap(),s);
         for text in ["Speed=0", "Volume=101", "Deadzone=100", "Gap=193", "WindowSize=0", "FPSPosition=4"] { assert!(Settings::parse(text).is_err(), "{text}"); }
         assert!(!Settings::default().fps);
+    }
+
+    #[test]
+    fn mods_round_trip_and_default_to_the_build() {
+        assert_eq!(Settings::default().mods, None);
+        assert_eq!(Settings::parse(&Settings::default().to_text()).unwrap().mods, None, "no line: the build's mods");
+        assert_eq!(Settings::parse("Mods = Widescreen, couch,widescreen").unwrap().mods, Some(vec!["couch".into(), "widescreen".into()]));
+        assert_eq!(Settings::parse("Mods = None").unwrap().mods, Some(vec![]));
+        assert_eq!(Settings::parse("Mods =").unwrap().mods, Some(vec![]));
+        for mods in [vec![], vec!["widescreen".to_string()]] {
+            let s = Settings { mods: Some(mods), ..Settings::default() };
+            assert_eq!(Settings::parse(&s.to_text()).unwrap(), s);
+        }
     }
 
     #[test]
