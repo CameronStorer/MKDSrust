@@ -176,7 +176,18 @@ pub fn thumb_switch_targets(img: &Image, insts: &BTreeMap<u32, Decoded>, pc: u32
     };
     let limit = (7..=10)
         .find_map(|back| match at(back) {
-            Some(Inst::Dp { op: 10, rn, op2: Op2::Const(n), .. }) if rn == idx => Some(n as usize + 1),
+            // A `cmp` followed by `blt` is not the table's upper bound (it splits the cases, e.g. a negative
+            // range handled elsewhere): skip it and keep looking. Found by vbinot100 (MKDSrust-Couch).
+            Some(Inst::Dp { op: 10, rn, op2: Op2::Const(n), .. })
+                if rn == idx
+                    && !matches!(
+                        decode_at(img, pc.wrapping_sub(2 * (back - 1))),
+                        Some(Decoded {
+                            cond: 11,
+                            inst: Inst::B { .. },
+                            ..
+                        })
+                    ) => Some(n as usize + 1),
             _ => None,
         })
         .unwrap_or(1024);
