@@ -327,6 +327,37 @@ pub fn legacy_dir() -> Option<PathBuf> {
     base.map(|b| b.join("MKDSrust"))
 }
 
+/// Where the remembered game folder `output` belongs now, if it changed: the default game of a pre-0.9 install
+/// (`games/MKDSrust`) moves to `Game/` (and an emptied `games/` goes); a folder that no longer exists (the install
+/// was moved) is looked for in this install.
+fn relocate_game(install: &Path, output: &Path) -> Option<PathBuf> {
+    let game = install.join(mkds_builder::paths::GAME);
+    let old_default = install.join("games").join("MKDSrust");
+    if output == old_default && output.is_dir() && !game.exists() && std::fs::rename(output, &game).is_ok() {
+        let _ = std::fs::remove_dir(install.join("games")); // only when empty
+        return Some(game);
+    }
+    if output.is_absolute() && !output.exists() {
+        let name = output.file_name().unwrap_or_default();
+        return Some(if game.is_dir() { game } else { install.join("games").join(name) });
+    }
+    None
+}
+
+#[cfg(test)]
+#[test]
+fn old_default_game_moves_to_game_folder() {
+    let t = tempfile::tempdir().unwrap();
+    let old = t.path().join("games").join("MKDSrust");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("manifest.json"), "{}").unwrap();
+    assert_eq!(relocate_game(t.path(), &old), Some(t.path().join("Game")));
+    assert!(t.path().join("Game/manifest.json").is_file() && !t.path().join("games").exists());
+    assert_eq!(relocate_game(t.path(), &t.path().join("Game")), None, "already in place");
+    let moved_away = t.path().join("old install").join("games").join("MKDSrust"); // absolute, no longer there
+    assert_eq!(relocate_game(t.path(), &moved_away), Some(t.path().join("Game")));
+}
+
 /// Select storage before any cached shared path is read. A new portable install starts with an empty data folder:
 /// data in the per-user folder is never copied or changed (saves come in through Home > Saves > Import save).
 pub fn initialize() {
@@ -339,12 +370,9 @@ pub fn initialize() {
         let prefs = data.join("launcher.json");
         if let Ok(bytes) = std::fs::read(&prefs) {
             if let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                if let Some(output) = value["output"].as_str() {
-                    let path = PathBuf::from(output);
-                    if path.is_absolute() && !path.exists() {
-                        value["output"] = serde_json::Value::String(exe.parent().unwrap().join("games").join(path.file_name().unwrap_or_default()).to_string_lossy().into_owned());
-                        if let Ok(bytes) = serde_json::to_vec_pretty(&value) { let _ = std::fs::write(&prefs, bytes); }
-                    }
+                if let Some(moved) = value["output"].as_str().and_then(|o| relocate_game(data.parent().unwrap_or(&data), Path::new(o))) {
+                    value["output"] = serde_json::Value::String(moved.to_string_lossy().into_owned());
+                    if let Ok(bytes) = serde_json::to_vec_pretty(&value) { let _ = std::fs::write(&prefs, bytes); }
                 }
             }
         }

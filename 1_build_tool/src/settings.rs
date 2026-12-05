@@ -333,7 +333,7 @@ pub fn default_path() -> Option<PathBuf> {
 
 /// Use the same platform directory selection as controls/settings, under the game name.
 pub fn save_folder() -> Option<PathBuf> {
-    default_path()?.parent().map(|p| p.join("saves"))
+    default_path()?.parent().map(crate::paths::saves_dir)
 }
 
 #[cfg(test)]

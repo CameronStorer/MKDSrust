@@ -18,9 +18,10 @@ The launcher contains project source, not a ROM, Nintendo game assets or
 translated game code. These are produced only on your computer from your ROM.
 Do not distribute generated games, generated source or extracted assets.
 
-Everything is kept next to the launcher in data/ (settings, controls, saves,
-toolchain, cache) and games/ (your builds), so move or delete the folder as a
-whole. If the folder is not writable, ~/.local/share/MKDSrust is used instead.
+Everything is kept next to the launcher: Game/ (your game; ./Game/game runs
+it without the launcher), Saves/ (your saves) and System/ (settings, controls,
+toolchain, build cache and a private copy of your ROM, so rebuilds never ask
+for it again), so move or delete the folder as a whole. If the folder is not writable, ~/.local/share/MKDSrust is used instead.
 The launcher adds an "MKDSrust" menu entry and handles mkdsrust:// mod links;
 the game window shows your cartridge's icon.
 

@@ -25,18 +25,21 @@ Portable storage
 ----------------
 By default keep MKDSrust.exe in a short writable folder, such as
 C:\Games\MKDSrust. Everything belongs to this install:
-  data\launcher.json, settings.txt, controls.txt, saves\
-  data\toolchain\, src\, cache\, modding\
-  data\rom\game.nds (a private copy of your ROM, made after the first build,
-    so rebuilds never ask for it again; never share it)
-  games\MKDSrust\ (your game; rebuilding updates it in place and keeps saves,
-    mods and logs. Double-click game.exe to play without the launcher.)
+  MKDSrust.exe   the launcher
+  Game\          your game. Double-click game.exe to play without the
+                 launcher. Rebuilding updates it in place.
+  Saves\         your saves (back this folder up)
+  System\        settings, controls, the toolchain, the build cache and a
+                 private copy of your ROM (made after the first build, so
+                 rebuilds never ask for it again; never share it)
 Move or delete the whole folder together. Your original ROM can be moved
-or deleted after the first build. Advanced shows the data location and has Open data folder.
+or deleted after the first build. Moving the folder makes the next build
+start over (as long as the first one). Older installs (data\, games\) are
+moved into this layout the first time this launcher starts.
 
 If the executable folder is not writable, the launcher uses the existing
 AppData locations. Create MKDSRUST_NOT_PORTABLE beside the executable or in
-the data folder (or set that environment variable) to opt out. Restart after
+the System folder (or set that environment variable) to opt out. Restart after
 changing this setting. Protocol links are repaired on startup after a move.
 
 On the first portable start, existing AppData data prompts once: Yes copies

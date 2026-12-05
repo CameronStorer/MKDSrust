@@ -93,7 +93,7 @@ pub fn cargo_path() -> Result<PathBuf, BuildError> {
 }
 
 pub fn default_output(info: &RomInfo) -> PathBuf {
-    if std::env::var_os("MKDS_PORTABLE").is_some() { if let Some(data) = mkds_builder::paths::data_dir() { return data.parent().unwrap_or(&data).join("games/MKDSrust"); } }
+    if std::env::var_os("MKDS_PORTABLE").is_some() { if let Some(data) = mkds_builder::paths::data_dir() { return data.parent().unwrap_or(&data).join(mkds_builder::paths::GAME); } }
     home().join("MKDS Builds").join(&info.sha256[..16])
 }
 
@@ -766,6 +766,21 @@ pub fn recompile_with_toolchain(
     // Persistent cache: generator binary shared, one workspace + target dir per ROM.
     let _cache_lock = opts.cache_dir.as_deref().map(lock_cache).transpose()?;
     let rom_cache = opts.cache_dir.as_ref().map(|c| c.join(&info.sha256[..16]));
+    // Cargo's cache is tied to the folder it was made in: after a move it compiles everything again. Say so.
+    if let Some(c) = &rom_cache {
+        let stamp = c.join("location.txt");
+        let here = c.display().to_string();
+        match std::fs::read_to_string(&stamp) {
+            Ok(was) if was.trim() != here => log(format!(
+                "This install was moved since the last build (from {}), so the compiler starts over this time: the \
+                 first build after a move takes as long as the very first one.",
+                was.trim()
+            )),
+            _ => {}
+        }
+        std::fs::create_dir_all(c)?;
+        std::fs::write(&stamp, &here)?;
+    }
     let gen_target = match &opts.cache_dir {
         Some(c) => c.join("gen-target"),
         None => stage.path().join("gen-target"),
@@ -1153,8 +1168,8 @@ pub fn recompile_with_toolchain(
         Some((exe, acceptance)) => {
             let exe_name = exe.file_name().unwrap().to_string_lossy().into_owned();
             std::fs::copy(exe, bundle.join(&exe_name))?;
-            // Saves and settings stay next to the game, so the whole folder can be moved or copied.
-            std::fs::create_dir_all(bundle.join("data"))?;
+            // Saves and settings live in the install's Saves/ and System/ (see `paths`). A game folder copied on its own
+            // keeps them beside it once a `data/` folder is created there.
             let acceptance_name = match acceptance {
                 Some(a) => {
                     let name = a.file_name().unwrap().to_string_lossy().into_owned();

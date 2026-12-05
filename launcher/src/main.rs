@@ -661,7 +661,7 @@ impl Launcher {
             if play.clicked() {
                 self.play();
             }
-            ui.small("In game, press F10 for settings: screen layout, renderer, controls and audio. The game folder is portable: saves and settings live in its data folder.");
+            ui.small("In game, press F10 for settings: screen layout, renderer, controls and audio. You can also start the game by double-clicking game.exe in the Game folder. Your saves are in the Saves folder beside it.");
         });
         ui.add_space(10.);
 
@@ -1124,7 +1124,7 @@ impl Launcher {
     fn advanced(&mut self, ui: &mut egui::Ui) {
         ui.heading("Advanced");
         ui.label("Build tools and diagnostics");
-        ui.small(format!("Data folder: {}", self.dir.display()));
+        ui.small(format!("System folder (settings, toolchain, build cache): {}", self.dir.display()));
         ui.add_space(20.);
         let mut changed = ui
             .checkbox(&mut self.prefs.accuracy, "Accuracy mode (exact hardware)")
@@ -1142,7 +1142,7 @@ impl Launcher {
         ui.label(if cfg!(windows) {
             "System Rust uses your installed default target and may require Visual Studio. Portable GNU is recommended."
         } else {
-            "System Rust uses the cargo on your PATH (e.g. from rustup) instead of the copy in the data folder."
+            "System Rust uses the cargo on your PATH (e.g. from rustup) instead of the copy in the System folder."
         });
         if changed {
             self.save();
@@ -1160,7 +1160,8 @@ impl Launcher {
             self.start_build();
         }
         for (label, path) in [
-            ("Open data folder", self.dir.clone()),
+            ("Open System folder", self.dir.clone()),
+            ("Open Saves folder", mkds_builder::settings::save_folder().unwrap_or_else(|| self.dir.join("saves"))),
             ("Open build cache", build::default_cache_dir()),
             ("Open game folder", self.prefs.output.clone()),
             ("Open logs", self.prefs.output.join("logs")),

@@ -1,0 +1,83 @@
+# Every release ships a Windows and a Linux launcher. Push a tag such as v0.9.0 (or run this by hand): both are
+# built, packaged as before (MKDSrust-windows-x64.zip, MKDSrust-linux-x64.tar.gz) and attached to a DRAFT release,
+# which the maintainer reviews and publishes. Packages contain only the launcher, README.txt and LICENSE.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release (e.g. v0.9.0); must exist"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: 1.96.0
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Rust ${{ env.RUST_VERSION }}
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - name: Build the launcher (with its generator)
+        env:
+          MKDS_EMBED_GENERATOR: "1"
+        run: cargo build --release --locked --manifest-path launcher/Cargo.toml
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory pkg | Out-Null
+          Copy-Item launcher/target/release/MKDSrust.exe pkg/
+          Copy-Item launcher/README.txt pkg/README.txt
+          Copy-Item LICENSE pkg/
+          Compress-Archive -Path pkg/* -DestinationPath MKDSrust-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: MKDSrust-windows-x64.zip
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      # Built on Ubuntu 20.04 so the launcher runs on glibc 2.31 and newer, as the README promises.
+      - name: Build in Ubuntu 20.04
+        run: docker run --rm -e RUST_VERSION -v "$PWD:/src" -w /src ubuntu:20.04 bash .github/scripts/build-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: MKDSrust-linux-x64.tar.gz
+
+  draft:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Draft release with both packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz --draft --title "$TAG" \
+              --notes "Windows and Linux launchers for $TAG. Edit these notes before publishing." --repo "$GITHUB_REPOSITORY"
+          fi

@@ -1,0 +1,44 @@
+# Tests on Windows and Linux for every push and pull request. No ROM is involved: these are the tests that run
+# without game data (ROM-based checks such as the acceptance race stay local).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: 1.96.0
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libasound2-dev libudev-dev libgtk-3-dev libxkbcommon-dev
+      - name: Rust ${{ env.RUST_VERSION }}
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            1_build_tool
+            launcher
+            2_native_game/native
+      - name: Builder tests
+        run: cargo test --locked --manifest-path 1_build_tool/Cargo.toml
+      - name: Launcher tests
+        run: cargo test --locked --manifest-path launcher/Cargo.toml
+      - name: Game host compiles
+        run: cargo check --locked --manifest-path 2_native_game/native/Cargo.toml

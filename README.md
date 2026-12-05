@@ -20,6 +20,14 @@ exactly like the DS (frame for frame in accuracy mode).
 - **Readable source.** Every build includes the generated Rust for your copy of the game, with real function
   and field names.
 
+| Widescreen mod, Combined layout (16:9) | The original two screens |
+|---|---|
+| <img src="docs/screenshots/widescreen-race.jpg" alt="Mario Kart DS running natively on PC in 16:9 widescreen: Figure-8 Circuit with the track map overlay" width="560" /> | <img src="docs/screenshots/original-race.jpg" alt="The same race in the original stacked DS layout" width="187" /> |
+
+<p align="center"><img src="docs/screenshots/launcher.png" alt="The MKDSrust launcher: choose your ROM, build, play" width="640" /></p>
+
+Screenshots from a build of the author's own cartridge. MKDSrust ships no game data; yours is built from your own dump.
+
 ## Status
 
 | Part | Status |
@@ -89,11 +97,11 @@ a separately downloadable archive of vendored lockfile dependencies for offline 
 
 **Home** is the whole flow: choose your ROM, **Build**, **Play**, and **View source** (the readable Rust generated
 from your ROM, a self-contained folder you can rebuild anywhere with `cargo build --release`). Each built game folder
-is portable: saves and settings live in its `data/` folder, and you can also start the game by double-clicking its
-`game.exe`. Rebuilding updates the game in place and keeps your saves. **Settings > Built-in mods** lists the official
+lives in the install's `Game/` folder, next to `Saves/` (your saves) and `System/` (settings, toolchain, cache), and you
+can also start it by double-clicking its `game.exe`. Rebuilding updates the game in place and keeps your saves. **Settings > Built-in mods** lists the official
 and community mods from [`Mods/`](Mods/README.md): every one ships inside the game, and its switch writes `Mods = ...`
 in settings.txt, so no rebuild is needed (`mkds_builder --mod widescreen` chooses the ones on by default). After the
-first build the launcher keeps a private copy of your ROM in its data folder, so moving or deleting the original
+first build the launcher keeps a private copy of your ROM in `System/`, so moving or deleting the original
 does not matter. **Advanced** offers system Rust, accuracy mode, rebuilding, logs, folders and the
 older content packages (`.zip` mods: load order, *Create mod*, *Test in game*, *Pack*; also
 `mkds_builder mod create|pack|install`). Settings and controls remain shared with the builder and game.
