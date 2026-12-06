@@ -412,6 +412,16 @@ fn run_internal(
     // Built-in mods: only the ones switched on in settings.txt (F10 > Mods, or the launcher). Without that line the
     // game is vanilla, whatever was chosen at build time.
     options.mods = settings.mods.clone().unwrap_or_default();
+    // F10 > System > Exact DS hardware timing: the hardware paths instead of the native ones, no built-in mods. Set
+    // before the game thread starts, which reads these once.
+    if settings.accuracy {
+        for key in ["MKDS_HW_FS", "MKDS_HW_ARM7", "MKDS_HW_TIME", "MKDS_HW_SND"] {
+            // SAFETY: still single-threaded here; nothing else reads or writes the environment yet.
+            unsafe { std::env::set_var(key, "exact") };
+        }
+        options.mods.clear();
+    }
+
     // Couch (split screen) arranges its players in Widescreen's Combined picture: it needs that mod.
     if options.mods.iter().any(|m| m == "couch") && !options.mods.iter().any(|m| m == "widescreen") {
         options.mods.push("widescreen".into());
@@ -424,7 +434,8 @@ fn run_internal(
         scale: options.scale.or(settings.scale),
         smooth: settings.smooth,
         side_by_side: settings.layout == Layout::SideBySide,
-        fullscreen: settings.fullscreen,
+        // RecompLauncher's Big Picture mode (couch, controller, Steam Deck) starts full screen.
+        fullscreen: settings.fullscreen || std::env::var("RECOMPLAUNCHER_MODE").as_deref() == Ok("bigpicture"),
         texture_pack: settings.texture_pack.clone(),
         dump_textures: settings.dump_textures.clone(),
         widescreen_mod: options.mods.iter().any(|m| m == "widescreen"),
@@ -516,7 +527,7 @@ fn emulate(
     drop(guest_rom);
     let save_id = options.save_rom_sha1.clone().unwrap_or_else(|| mkds_builder::rom::sha1(rom));
     if slot == 0 {
-        saves::configure(&mut session.machine.arm7.as_mut().unwrap().s.periph.backup, Some(&save_id), options.input_script.is_some() || options.input_log.is_some())?;
+        saves::configure(&mut session.machine.arm7.as_mut().unwrap().s.periph.backup, rom, Some(&save_id), options.input_script.is_some() || options.input_log.is_some())?;
     } else {
         saves::configure_couch_guest(&mut session.machine.arm7.as_mut().unwrap().s.periph.backup, &save_id, slot)?;
     }

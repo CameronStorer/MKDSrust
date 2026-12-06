@@ -65,6 +65,12 @@ pub struct Settings {
     /// Built-in mods switched on (ids such as `widescreen`); `None` = none, the game is vanilla. F10 > Mods and the
     /// launcher's switches write this, so turning a built-in mod on or off needs no rebuild.
     pub mods: Option<Vec<String>>,
+    /// Play with the separate "everything unlocked" test save (`<sha1>.unlocked.sav`); the real save is untouched.
+    /// Applied at the next start.
+    pub test_save: bool,
+    /// Exact DS hardware timing for files, the second CPU, time and sound (slower; built-in mods off). For comparing
+    /// with a DS when something looks wrong. Applied at the next start.
+    pub accuracy: bool,
 }
 
 impl Default for Settings {
@@ -87,6 +93,8 @@ impl Default for Settings {
             texture_pack: None,
             dump_textures: None,
             mods: None,
+            test_save: false,
+            accuracy: false,
         }
     }
 }
@@ -168,6 +176,8 @@ impl Settings {
                 "mute" => s.mute = yes_no(value).ok_or_else(|| bad("Mute must be Yes or No"))?,
                 "touchmouse" => s.touch_mouse = yes_no(value).ok_or_else(|| bad("TouchMouse must be Yes or No"))?,
                 "verbose" => s.verbose = yes_no(value).ok_or_else(|| bad("Verbose must be Yes or No"))?,
+                "testsave" => s.test_save = yes_no(value).ok_or_else(|| bad("TestSave must be Yes or No"))?,
+                "accuracy" => s.accuracy = yes_no(value).ok_or_else(|| bad("Accuracy must be Yes or No"))?,
                 "gap" | "windowsize" | "fpsposition" | "speed" | "volume" | "deadzone" => {
                     let (min,max) = match key.as_str() { "gap" => (0,192), "windowsize" => (1,4), "fpsposition" => (0,3), "speed" => (25,400), "volume" => (0,100), _ => (5,95) };
                     let n = value.parse::<u32>().ok().filter(|n| (min..=max).contains(n)).ok_or_else(|| bad(&format!("{key} must be {min}-{max}")))?;
@@ -300,9 +310,13 @@ impl Settings {
             path(&self.dump_textures),
         );
         let yn = |v| if v { "Yes" } else { "No" };
-        text += &format!("\nVsync = {}\nSingleScreen = {}\nSwapScreens = {}\nGap = {}\nWindowSize = {}\nFPS = {}\nFPSPosition = {}\nFrameLimiter = {}\nSpeed = {}\nVolume = {}\nMute = {}\nDeadzone = {}\nTouchMouse = {}\nVerbose = {}\n",
+        text += &format!("\nVsync = {}\nSingleScreen = {}\nSwapScreens = {}\nGap = {}\nWindowSize = {}\nFPS = {}\nFPSPosition = {}\nFrameLimiter = {}\nSpeed = {}\nVolume = {}\nMute = {}\nDeadzone = {}\nTouchMouse = {}\nVerbose = {}\n\
+             \n# TestSave = Yes plays a separate copy of your save with everything unlocked (F10 > System); No: your save.\n\
+             TestSave = {}\n\
+             # Accuracy = Yes: exact DS hardware timing (slower, built-in mods off), for comparing with a DS.\n\
+             Accuracy = {}\n",
             yn(self.vsync), yn(self.single_screen), yn(self.swap_screens), self.gap, self.window_size,
-            yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose));
+            yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose), yn(self.test_save), yn(self.accuracy));
         if let Some(mods) = &self.mods {
             text += &format!(
                 "\n# Built-in mods that are switched on, separated by commas (e.g. widescreen), or None.\n\

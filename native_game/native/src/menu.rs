@@ -45,6 +45,30 @@ pub struct Menu {
     widescreen_mod: bool,
     /// The built-in mods this run started with (the Mods tab says what changes at the next start).
     running_mods: Vec<String>,
+    /// System tab: the summary of the save in play, for the modification time it was read at.
+    save_summary: Option<(Option<std::time::SystemTime>, Result<Vec<String>, String>)>,
+    /// System tab: what TestSave and Accuracy were when this run started.
+    started_test_save: bool,
+    started_accuracy: bool,
+    /// Until the F10 menu has been opened once: a hint at the top of the window for the first seconds of a start.
+    hint_until: Option<Instant>,
+    /// Key events made from controller presses while the F10 window is open (see `menu_pad`).
+    pad_events: Vec<egui::Event>,
+}
+
+/// Written the first time the F10 menu opens: the start hint is not shown again.
+fn hint_seen_marker() -> Option<PathBuf> {
+    settings::default_path().map(|p| p.with_file_name("f10-hint-seen"))
+}
+
+/// Opens a folder in the system's file browser.
+fn open_folder(path: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(path).map_err(|e| e.to_string())?;
+    std::process::Command::new(if cfg!(windows) { "explorer.exe" } else { "xdg-open" })
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Cannot open {}: {e}", path.display()))
 }
 const PAUSE: [&str; 3] = ["Resume", "Settings (F10)", "Quit game"];
 // MKDS_COUCH_V10
@@ -88,6 +112,84 @@ impl Menu {
         }
     }
 
+    /// System tab: the save in play, the "everything unlocked" test save, importing and exporting.
+    fn saves_section(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Saves");
+        let Some(info) = crate::saves::INFO.get() else {
+            ui.label("Save tools are available once the game has started with its save.");
+            return;
+        };
+        let keys = match &info.keys {
+            Ok(k) => k,
+            Err(e) => {
+                ui.colored_label(egui::Color32::YELLOW, format!("Save tools are not available: {e}"));
+                return;
+            }
+        };
+        ui.label(if info.test { "Playing the test save (everything unlocked). Your own save is untouched." } else { "Playing your save." });
+        let modified = std::fs::metadata(&info.active).and_then(|m| m.modified()).ok();
+        if self.save_summary.as_ref().is_none_or(|(m, _)| *m != modified) {
+            let summary = std::fs::read(&info.active).map_err(|_| "No save yet: the game makes one the first time it saves.".to_string()).and_then(|b| keys.summary(&b)).map(|s| s.lines());
+            self.save_summary = Some((modified, summary));
+        }
+        match &self.save_summary.as_ref().unwrap().1 {
+            Ok(lines) => lines.iter().for_each(|l| { ui.label(egui::RichText::new(l).small()); }),
+            Err(e) => { ui.label(egui::RichText::new(e).small()); }
+        }
+        ui.add_space(4.0);
+        ui.checkbox(&mut self.settings.test_save, "Play with everything unlocked (a separate test save)")
+            .on_hover_text("Every cup, class, character and kart unlocked, in a copy of your save. Your own save is not changed. Switch it off to go back to your save.");
+        if self.settings.test_save != self.started_test_save {
+            ui.colored_label(egui::Color32::YELLOW, "Applies the next time you start the game.");
+        }
+        ui.add_space(4.0);
+        let imports = crate::saves::import_folder(&info.folder);
+        ui.label(format!(
+            "Import: put a save from melonDS, DeSmuME (.sav, .dsv) or a flashcart in {} and choose it here. Your current save is backed up first.",
+            imports.display()
+        ));
+        let mut files: Vec<_> = std::fs::read_dir(&imports)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.extension().is_some_and(|e| ["sav", "dsv", "bin"].iter().any(|x| e.eq_ignore_ascii_case(x))))
+            .collect();
+        files.sort();
+        for file in files {
+            let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            if ui.button(format!("Use {name}")).clicked() {
+                self.status = match mkds_builder::mkds_save::read_import(keys, &file)
+                    .and_then(|(save, _)| mkds_builder::mkds_save::write_atomic(&crate::saves::pending_import(&info.folder, &info.sha1), &save))
+                {
+                    Ok(()) => {
+                        self.settings.test_save = false;
+                        format!("{name} becomes your save the next time you start the game.")
+                    }
+                    Err(e) => format!("{name} cannot be used: {e}"),
+                };
+            }
+        }
+        if crate::saves::pending_import(&info.folder, &info.sha1).is_file() {
+            ui.colored_label(egui::Color32::YELLOW, "An imported save is waiting: it is used the next time you start the game.");
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Open import folder").clicked() {
+                if let Err(e) = open_folder(&imports) { self.status = e; }
+            }
+            if ui.add_enabled(info.active.is_file(), egui::Button::new("Export save")).on_hover_text("A raw .sav that emulators and flashcarts read.").clicked() {
+                let dir = crate::saves::export_folder(&info.folder);
+                let target = dir.join(if info.test { "Mario Kart DS (unlocked).sav" } else { "Mario Kart DS.sav" });
+                self.status = std::fs::create_dir_all(&dir)
+                    .and_then(|_| std::fs::copy(&info.active, &target))
+                    .map_or_else(|e| format!("Could not export the save: {e}"), |_| format!("Save exported to {}.", target.display()));
+            }
+            if ui.button("Open saves folder").clicked() {
+                if let Err(e) = open_folder(&info.folder) { self.status = e; }
+            }
+        });
+    }
+
     fn choices(&self)->&'static [&'static str] {
         if crate::couch_native::selecting() {&COUNT}
         else if crate::couch_native::active() || (crate::couch_native::enabled() && recomp::hle7::couch_parent_open()) {&COUCH_PAUSE}
@@ -120,6 +222,11 @@ impl Menu {
         Self {
             widescreen_mod: display.widescreen_mod,
             running_mods: display.mods_on.clone(),
+            save_summary: None,
+            started_test_save: display.settings.test_save,
+            started_accuracy: display.settings.accuracy,
+            pad_events: Vec::new(),
+            hint_until: hint_seen_marker().filter(|m| !m.exists()).map(|_| Instant::now() + std::time::Duration::from_secs(10)),
             open: false,
             pause: false,
             pause_choice: 0,
@@ -283,6 +390,32 @@ impl Menu {
         if is("DPadDown") || is("StickDown") { self.pause_choice = (self.pause_choice + 1) % self.choices().len(); }
         if is("South") { self.choose(self.pause_choice); } else if is("East") || is("Start") { self.cancel_pause(); }
     }
+    /// The F10 window with a controller: up/down move between controls (egui's keyboard focus), A presses the one in
+    /// focus, left/right change a slider or choice, LB/RB switch tabs, B closes the window. Not while a Controls
+    /// binding waits for its button.
+    fn menu_pad(&mut self) {
+        let pressed = self.pause_pressed();
+        let new: Vec<usize> = pressed.iter().copied().filter(|b| !self.pad_held.contains(b)).collect();
+        self.pad_held = pressed;
+        if !self.open || self.capture.is_some() {
+            return;
+        }
+        let is = |name: &str| new.iter().any(|&b| controls::PAD[b] == name);
+        let mut key = |key: egui::Key, shift: bool| {
+            let modifiers = egui::Modifiers { shift, ..Default::default() };
+            for pressed in [true, false] {
+                self.pad_events.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+            }
+        };
+        if is("DPadDown") || is("StickDown") { key(egui::Key::Tab, false); }
+        if is("DPadUp") || is("StickUp") { key(egui::Key::Tab, true); }
+        if is("DPadLeft") || is("StickLeft") { key(egui::Key::ArrowLeft, false); }
+        if is("DPadRight") || is("StickRight") { key(egui::Key::ArrowRight, false); }
+        if is("South") { key(egui::Key::Enter, false); }
+        if is("East") { self.open = false; self.cancel_capture(); }
+        if is("LB") { self.tab = (self.tab + 6) % 7; self.cancel_capture(); }
+        if is("RB") { self.tab = (self.tab + 1) % 7; self.cancel_capture(); }
+    }
     fn next(&mut self, pad: bool, action: usize) {
         self.capture = if self.wizard && action < 11 {
             Some((pad, action + 1))
@@ -311,7 +444,7 @@ impl Menu {
         }
         if self.open || self.pause || self.pause_was {
             self.pads.poll();
-            self.pause_pad();
+            if self.open { self.menu_pad(); } else { self.pause_pad(); }
         }
         if self.open {
             if let Some((true, action)) = self.capture {
@@ -325,7 +458,8 @@ impl Menu {
             }
         }
         let ctx = self.ctx.clone();
-        let input = self.state.as_mut().unwrap().take_egui_input(window);
+        let mut input = self.state.as_mut().unwrap().take_egui_input(window);
+        input.events.append(&mut self.pad_events);
         let output = ctx.run_pass(input, |ctx| {
             if self.settings.fps {
                 let anchors = [egui::Align2::LEFT_TOP, egui::Align2::RIGHT_TOP, egui::Align2::LEFT_BOTTOM, egui::Align2::RIGHT_BOTTOM];
@@ -335,6 +469,20 @@ impl Menu {
             }
             if self.pause && !self.open {
                 self.pause_window(ctx);
+            }
+            if self.open && self.hint_until.take().is_some() {
+                if let Some(marker) = hint_seen_marker() {
+                    let _ = std::fs::write(marker, "The F10 menu was opened: no start hint.\n");
+                }
+            }
+            if let Some(until) = self.hint_until.filter(|u| Instant::now() < *u && !self.pause) {
+                egui::Area::new(egui::Id::new("f10 hint")).anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 12.0)).interactable(false).show(ctx, |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.label(egui::RichText::new("Press F10 for settings, saves and mods").size(17.0).strong());
+                        ui.label("Or the pause menu: Esc, or press the right stick in on a controller.");
+                    });
+                });
+                ctx.request_repaint_after(until.saturating_duration_since(Instant::now()));
             }
             if self.open {
                 egui::Window::new("MKDSrust • Settings").default_width(610.0).default_height(490.0).resizable(true).collapsible(false).show(ctx, |ui| {
@@ -347,6 +495,7 @@ impl Menu {
                     egui::ScrollArea::vertical().max_height(540.0).show(ui, |ui| self.page(ui, link));
                     ui.separator();
                     ui.label("Changes apply immediately and save automatically. The game keeps running.");
+                    ui.label(egui::RichText::new("Controller: up/down to move, A to choose, left/right to change, LB/RB for tabs, B to close.").small());
                     if !self.status.is_empty() { ui.colored_label(egui::Color32::YELLOW, &self.status); }
                     if ui.button("Return to game (F10)").clicked() { self.open = false; self.cancel_capture(); }
                 });
@@ -598,19 +747,14 @@ impl Menu {
             _ => {
                 ui.heading("System");
                 ui.checkbox(&mut self.settings.verbose, "Verbose performance logging");
-                if ui.button("Open saves folder").clicked() {
-                    self.status = settings::save_folder()
-                        .ok_or("No saves folder available".to_string())
-                        .and_then(|p| {
-                            std::fs::create_dir_all(&p).map_err(|e| e.to_string())?;
-                            std::process::Command::new("explorer.exe")
-                                .arg(p)
-                                .spawn()
-                                .map(|_| "Opened saves folder.".into())
-                                .map_err(|e| e.to_string())
-                        })
-                        .unwrap_or_else(|e| e);
+                ui.checkbox(&mut self.settings.accuracy, "Exact DS hardware timing (slower; built-in mods off)")
+                    .on_hover_text("For comparing with a DS when something looks wrong. Applies the next time you start the game.");
+                if self.settings.accuracy != self.started_accuracy {
+                    ui.colored_label(egui::Color32::YELLOW, "Applies the next time you start the game.");
                 }
+                ui.separator();
+                self.saves_section(ui);
+                ui.separator();
                 if ui.button("Quit game").clicked() {
                     link.close();
                 }
@@ -715,8 +859,22 @@ mod tests {
             fps_start: Instant::now(),
             frames: 0,
             fps: 0.0,
+            save_summary: None,
+            started_test_save: false,
+            started_accuracy: false,
+            hint_until: None,
+            pad_events: Vec::new(),
         };
         let link = HostLink::for_tests();
+        // With MKDS_ROM and MKDS_F10_SAVES (a saves folder), the System tab shows real save tools.
+        if let (Some(rom), Some(folder)) = (std::env::var_os("MKDS_ROM"), std::env::var_os("MKDS_F10_SAVES")) {
+            let bytes = std::fs::read(rom).unwrap();
+            let sha1 = mkds_builder::rom::sha1(&bytes);
+            let folder = PathBuf::from(folder);
+            let active = mkds_builder::mkds_save::save_path(&folder, &sha1);
+            let keys = mkds_builder::mkds_save::SaveKeys::from_rom(&bytes);
+            let _ = crate::saves::INFO.set(crate::saves::SaveInfo { keys, sha1, folder, active, test: false });
+        }
         {
             // The pause menu (Esc), over a plain background.
             menu.pause = true;
@@ -736,6 +894,18 @@ mod tests {
             shot(&gpu, &mut menu.renderer, &ctx, output.unwrap(), &dir.join("pause.png"));
             menu.pause = false;
             menu.open = true;
+        }
+        {
+            // A controller in the F10 window: down (Tab) reaches the System tab's first checkbox, A (Enter) ticks it.
+            menu.tab = 5;
+            let before = menu.settings.verbose;
+            for presses in [vec![], vec![egui::Key::Tab], vec![egui::Key::Enter], vec![]] {
+                let events = presses.iter().flat_map(|&key| [true, false].map(|pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() })).collect();
+                let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 700.0))), events, ..Default::default() };
+                let _ = ctx.run_ui(raw, |ui| { egui::CentralPanel::default().show(ui, |ui| menu.page(ui, &link)); });
+            }
+            assert_ne!(menu.settings.verbose, before, "down then A should tick the first System checkbox");
+            menu.settings.verbose = before;
         }
         for (tab, name) in [
             "graphics",

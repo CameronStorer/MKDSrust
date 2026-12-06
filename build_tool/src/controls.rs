@@ -41,7 +41,9 @@ pub const PAD: [&str; 21] = [
 ];
 const PAD_DEFAULTS: [&[&str]; 13] = [
     &["South", "RT"], &["East", "LT"], &["Select"], &["Start"], &["DPadRight", "StickRight"], &["DPadLeft", "StickLeft"],
-    &["DPadUp", "StickUp"], &["DPadDown", "StickDown"], &["RB"], &["LB"], &["North"], &["West"], &[],
+    &["DPadUp", "StickUp"], &["DPadDown", "StickDown"], &["RB"], &["LB"], &["North"], &["West"],
+    // The pause menu (Resume / Settings / Quit): the right stick, pressed in, which the game does not use.
+    &["RightStick"],
 ];
 
 /// Keys per action (indexes into [`KEYS`]) and controller buttons per action (indexes into [`PAD`]); an action may
