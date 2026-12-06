@@ -1,6 +1,6 @@
 //! MKDSrust builder: validates a user-supplied ROM, builds the port with locked
 //! dependencies, and writes a launcher bundle. Also acts as the bundle's launcher (`play`).
-mod build;
+use mkds_builder::build;
 
 mod tui;
 
@@ -70,6 +70,12 @@ struct Args {
     /// needed when --generator is given)
     #[arg(long, requires = "build", conflicts_with_all = ["run", "no_source", "with_acceptance"])]
     source_only: bool,
+    /// Compile only the generated code, against this precompiled runtime folder (see --export-runtime)
+    #[arg(long, value_name = "DIR")]
+    runtime_pack: Option<PathBuf>,
+    /// Compile the runtime and its dependencies into a new precompiled runtime folder, then exit
+    #[arg(long, value_name = "DIR")]
+    export_runtime: Option<PathBuf>,
     /// Verification only: also build the acceptance executable (adaptive race driver on generated code)
     #[arg(long)]
     with_acceptance: bool,
@@ -239,6 +245,16 @@ fn run() -> Result<i32, BuildError> {
     }
     let args = Args::parse();
     let mod_error = |e: Box<dyn std::error::Error + Send + Sync>| BuildError(e.to_string());
+    if let Some(out) = &args.export_runtime {
+        let source = find_source(args.source.clone())?;
+        let toolchain = args.portable_gnu.as_deref().map(|d| build::Toolchain::portable_gnu(d, &d.join("llvm-mingw")));
+        if out.exists() && std::fs::read_dir(out)?.next().is_some() {
+            return err("--export-runtime needs a new or empty folder");
+        }
+        mkds_builder::runtime_pack::export(&source, out, toolchain.as_ref(), &mut |l| eprintln!("{l}"))?;
+        println!("Runtime pack: {}", out.display());
+        return Ok(0);
+    }
     if let Some(paths) = &args.make_patch {
         mkds_builder::modpkg::make_patch(&paths[0], &paths[1], &paths[2]).map_err(mod_error)?;
         return Ok(0);
@@ -375,6 +391,7 @@ fn run() -> Result<i32, BuildError> {
                 with_interpreter: args.with_interpreter,
                 generator: args.generator.clone(),
                 source_only: args.source_only,
+                runtime_pack: args.runtime_pack.clone(),
                 cache_dir: if args.no_cache {
                     None
                 } else {

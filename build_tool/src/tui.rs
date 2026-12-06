@@ -360,6 +360,7 @@ fn start_build(info: RomInfo, cfg: &Config) -> Screen {
                     with_interpreter: false,
                     generator: None,
                     source_only: false,
+                    runtime_pack: None,
                     cache_dir: Some(build::default_cache_dir()),
                 },
                 &mut log,

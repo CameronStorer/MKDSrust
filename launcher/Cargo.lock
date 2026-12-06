@@ -2462,6 +2462,7 @@ dependencies = [
  "bzip2",
  "clap",
  "crossterm",
+ "jobserver",
  "qbsdiff",
  "ratatui",
  "semver",

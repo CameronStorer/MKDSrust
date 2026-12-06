@@ -20,6 +20,9 @@ semver = "=1.0.28"
 
 
 tempfile = "3.27.0"
+# A token pool shared by the rustc processes of a precompiled-runtime build (as Cargo shares one), so they never
+# run more threads than the PC has.
+jobserver = "=0.1.35"
 
 [features]
 # Mod authoring (`--make-patch`, `mod pack`, launcher Create mod). Generated games use default-features = false.

@@ -482,6 +482,7 @@ impl Launcher {
                 with_interpreter: false,
                 generator,
                 source_only,
+                runtime_pack: None,
             };
             let result = std::panic::catch_unwind(|| {
                 build::recompile_with_toolchain(&info, &opts, toolchain.as_ref(), &mut |s| {
@@ -1605,6 +1606,7 @@ fn recomp_prepare() -> i32 {
         with_interpreter: false,
         generator,
         source_only: false,
+        runtime_pack: None,
     };
     say(0.12, "Building the game from your cartridge (the first build takes several minutes)");
     if let Err(e) = build::recompile_with_toolchain(&info, &opts, Some(&toolchain), &mut log) {

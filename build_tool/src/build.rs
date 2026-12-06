@@ -136,6 +136,8 @@ pub struct RecompileOptions {
     /// reports with a `generated_source` manifest; skips compiling and the executables. Cargo is never run when
     /// `generator` is given; without one, Cargo builds the generator or the build stops with a clear message.
     pub source_only: bool,
+    /// A precompiled runtime folder (`runtime_pack::export`): only the generated code is compiled when it fits.
+    pub runtime_pack: Option<PathBuf>,
 }
 
 /// `artifact_kind` of a source-and-assets-only folder (no executable yet); a playable build is
@@ -694,6 +696,40 @@ impl Toolchain {
 /// Environment variables from the user's own Rust setup that change how the portable toolchain builds
 /// (wrappers, targets, linkers, profiles, flags). Network and proxy settings (`CARGO_HTTP_*`, `CARGO_NET_*`,
 /// `HTTPS_PROXY`) are kept so downloads still work behind a proxy.
+/// The portable toolchain's environment for a child Cargo or rustc: its compiler, flags, PATH and private CARGO_HOME,
+/// with a developer's own build settings removed. Nothing changes without a toolchain.
+pub(crate) fn apply_toolchain(c: &mut Command, toolchain: Option<&Toolchain>) {
+    if let Some(t) = toolchain {
+        c.env("RUSTC", &t.rustc)
+            .env("RUSTDOC", t.rustc.with_file_name(if cfg!(windows) { "rustdoc.exe" } else { "rustdoc" }));
+        // No `--target`/CARGO_BUILD_TARGET: the toolchain's host is its target, so the flags apply to
+        // build scripts and proc-macros too. The encoded form keeps paths with spaces intact.
+        c.env_remove("RUSTFLAGS")
+            .env("CARGO_ENCODED_RUSTFLAGS", t.rustflags.join("\u{1f}"));
+        // A developer's own Rust setup must not leak into the portable build (issue #2: an sccache
+        // `rustc-wrapper` made every launcher build fail). The private CARGO_HOME (in `t.env`) hides their
+        // `~/.cargo/config.toml`; these variables would override it.
+        for (key, _) in std::env::vars_os() {
+            if key.to_str().is_some_and(user_build_setting) {
+                c.env_remove(key);
+            }
+        }
+        // The first build downloads a few hundred crates; ride out brief connection resets.
+        if std::env::var_os("CARGO_NET_RETRY").is_none() {
+            c.env("CARGO_NET_RETRY", "10");
+        }
+        // Only child PATH: DLLs and linker tools need to be discoverable.
+        let mut paths = t.path.clone();
+        paths.extend(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        ));
+        if let Ok(path) = std::env::join_paths(paths) {
+            c.env("PATH", path);
+        }
+        c.envs(t.env.iter().map(|(k, v)| (k, v)));
+    }
+}
+
 fn user_build_setting(key: &str) -> bool {
     let key = key.to_ascii_uppercase();
     matches!(
@@ -789,35 +825,7 @@ pub fn recompile_with_toolchain(
         None => stage.path().join("gen-target"),
     };
     let offline = |c: &mut Command| {
-        if let Some(t) = toolchain {
-            c.env("RUSTC", &t.rustc)
-                .env("RUSTDOC", t.rustc.with_file_name(if cfg!(windows) { "rustdoc.exe" } else { "rustdoc" }));
-            // No `--target`/CARGO_BUILD_TARGET: the toolchain's host is its target, so the flags apply to
-            // build scripts and proc-macros too. The encoded form keeps paths with spaces intact.
-            c.env_remove("RUSTFLAGS")
-                .env("CARGO_ENCODED_RUSTFLAGS", t.rustflags.join("\u{1f}"));
-            // A developer's own Rust setup must not leak into the portable build (issue #2: an sccache
-            // `rustc-wrapper` made every launcher build fail). The private CARGO_HOME (in `t.env`) hides their
-            // `~/.cargo/config.toml`; these variables would override it.
-            for (key, _) in std::env::vars_os() {
-                if key.to_str().is_some_and(user_build_setting) {
-                    c.env_remove(key);
-                }
-            }
-            // The first build downloads a few hundred crates; ride out brief connection resets.
-            if std::env::var_os("CARGO_NET_RETRY").is_none() {
-                c.env("CARGO_NET_RETRY", "10");
-            }
-            // Only child PATH: DLLs and linker tools need to be discoverable.
-            let mut paths = t.path.clone();
-            paths.extend(std::env::split_paths(
-                &std::env::var_os("PATH").unwrap_or_default(),
-            ));
-            if let Ok(path) = std::env::join_paths(paths) {
-                c.env("PATH", path);
-            }
-            c.envs(t.env.iter().map(|(k, v)| (k, v)));
-        }
+        apply_toolchain(c, toolchain);
         if opts.offline {
             c.arg("--offline");
         }
@@ -1064,8 +1072,34 @@ pub fn recompile_with_toolchain(
     // stays as it is, and the first `cargo build` adds the generated crates (path crates, nothing downloaded).
     let mut ws = ws;
     let mut compiled = None;
+    // A precompiled runtime (see `runtime_pack`) skips compiling the runtime and its dependencies; anything it can't
+    // do (acceptance tools, another compiler version) is built with Cargo as before.
+    let usable_pack = match (&opts.runtime_pack, opts.source_only) {
+        (Some(p), false) => match mkds_builder::runtime_pack::check(p, &opts.source, toolchain) {
+            Ok(m) => Some((p.clone(), m)),
+            Err(e) => {
+                log(format!("Precompiled runtime not used ({e}); compiling it too."));
+                None
+            }
+        },
+        _ => None,
+    };
     if opts.source_only {
         log("Source and assets only: the game is not compiled (the first build completes Cargo.lock).".into());
+    } else if let Some((pack, manifest)) = usable_pack {
+        log("[4/5] Compiling the code generated from your ROM (the runtime comes precompiled).".into());
+        let target_dir = match &rom_cache {
+            Some(c) => c.join("pack-target"),
+            None => stage.path().join("pack-target"),
+        };
+        let mut bins = mkds_builder::runtime_pack::compile(&pack, &manifest, &ws, &target_dir, toolchain, opts.jobs.unwrap_or_else(default_jobs), log)?;
+        let exe = bins.remove("game").ok_or_else(|| BuildError("the game executable was not built".into()))?;
+        let acceptance = if opts.with_acceptance {
+            Some(bins.remove("acceptance").ok_or_else(|| BuildError("the acceptance executable was not built".into()))?)
+        } else {
+            None
+        };
+        compiled = Some((exe, acceptance));
     } else {
         let cargo = cargo?;
         let mut update = Command::new(&cargo);
@@ -1954,6 +1988,7 @@ exclude = [\"runtime\"]
             with_interpreter: false,
             generator: None,
             source_only: false,
+            runtime_pack: None,
         }
     }
 
