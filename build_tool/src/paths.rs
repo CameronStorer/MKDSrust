@@ -63,6 +63,64 @@ fn migrate(base: &Path) -> PathBuf {
 pub fn data_dir() -> Option<PathBuf> {
     game_data(&std::env::current_exe().ok()?, std::env::var_os("MKDS_DATA_DIR").filter(|s| !s.is_empty()).map(PathBuf::from))
 }
+
+/// Profiles: each player setup (settings with its built-in mods, controls, saves, online profile) is a folder of its
+/// own, `profiles/<name>/` in the data folder. The data folder itself is the Default profile, so an install from
+/// before profiles is the Default profile unchanged. The launcher stores the active one as `profile` in
+/// `launcher.json`, and every way of starting the game follows it.
+pub const PROFILES: &str = "profiles";
+/// The name shown for the data folder itself.
+pub const DEFAULT_PROFILE: &str = "Default";
+
+/// A profile's folder (`""` or `Default`: the data folder itself).
+pub fn profile_dir(data: &Path, name: &str) -> PathBuf {
+    if name.is_empty() || name.eq_ignore_ascii_case(DEFAULT_PROFILE) { data.to_owned() } else { data.join(PROFILES).join(name) }
+}
+
+/// The profiles in a data folder: Default first, then the others by name.
+pub fn profile_names(data: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(data.join(PROFILES))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| check_profile_name(n).is_ok())
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names.insert(0, DEFAULT_PROFILE.to_owned());
+    names
+}
+
+/// The active profile's name (`launcher.json`'s `profile`), when its folder exists; else Default.
+pub fn active_profile(data: &Path) -> String {
+    let name = std::fs::read(data.join("launcher.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v["profile"].as_str().map(str::to_owned))
+        .unwrap_or_default();
+    if check_profile_name(&name).is_ok() && profile_dir(data, &name).is_dir() { name } else { DEFAULT_PROFILE.to_owned() }
+}
+
+/// The active profile's folder: where settings, controls and saves are.
+pub fn player_dir() -> Option<PathBuf> {
+    let data = data_dir()?;
+    Some(profile_dir(&data, &active_profile(&data)))
+}
+
+/// A name a new profile may have: 1 to 32 letters, digits, spaces, `-` or `_`, not Default.
+pub fn check_profile_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.len() > 32 || name.trim() != name {
+        return Err("A profile name has 1 to 32 characters, with no space at either end.".into());
+    }
+    if !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_')) {
+        return Err("A profile name uses letters, digits, spaces, - and _.".into());
+    }
+    if name.eq_ignore_ascii_case(DEFAULT_PROFILE) {
+        return Err("Default is the first profile's name.".into());
+    }
+    Ok(())
+}
 pub fn select(exe: &Path, legacy: &Path, disabled: bool) -> (PathBuf, bool) {
     // RecompLauncher passes the one folder a game may write in ({data}); everything goes there, in the same layout.
     if let Some(data) = std::env::var_os("RECOMPLAUNCHER_DATA").filter(|d| !d.is_empty()) {
@@ -101,6 +159,24 @@ pub fn select(exe: &Path, legacy: &Path, disabled: bool) -> (PathBuf, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn profiles_are_folders_and_default_is_the_data_folder() {
+        let t = tempfile::tempdir().unwrap(); let d = t.path();
+        assert_eq!(profile_dir(d, ""), d); assert_eq!(profile_dir(d, "Default"), d);
+        assert_eq!(profile_dir(d, "Kid"), d.join("profiles/Kid"));
+        assert_eq!(active_profile(d), DEFAULT_PROFILE, "no launcher.json");
+        std::fs::write(d.join("launcher.json"), r#"{"profile":"Kid"}"#).unwrap();
+        assert_eq!(active_profile(d), DEFAULT_PROFILE, "a missing folder falls back to Default");
+        std::fs::create_dir_all(d.join("profiles/Kid")).unwrap();
+        std::fs::create_dir_all(d.join("profiles/alpha")).unwrap();
+        std::fs::create_dir_all(d.join("profiles/../bad")).unwrap();
+        assert_eq!(active_profile(d), "Kid");
+        assert_eq!(profile_names(d), ["Default", "alpha", "Kid"]);
+        std::fs::write(d.join("launcher.json"), r#"{"profile":"../bad"}"#).unwrap();
+        assert_eq!(active_profile(d), DEFAULT_PROFILE, "names never leave the profiles folder");
+        assert_eq!(saves_dir(&profile_dir(d, "Kid")), d.join("profiles/Kid/saves"));
+        for bad in ["", " a", "a/b", "..", "default", &"x".repeat(33)] { assert!(check_profile_name(bad).is_err(), "{bad}"); }
+        assert!(check_profile_name("Player 2_b-c").is_ok());
+    }
     #[test] fn portable_and_opt_out() {
         let t = tempfile::tempdir().unwrap();
         let exe = t.path().join("MKDSrust.exe"); let old = t.path().join("old");

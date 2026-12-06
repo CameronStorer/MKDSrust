@@ -6,6 +6,7 @@ mod catalog_ui;
 mod portable;
 mod protocol;
 mod saves_ui;
+mod profiles_ui;
 mod site;
 #[cfg_attr(windows, allow(dead_code))]
 mod steam;
@@ -44,6 +45,8 @@ struct Preferences {
     source_only: bool,
     /// Play with the "everything unlocked" test save (`saves/<sha1>.unlocked.sav`) instead of the real one.
     test_save: bool,
+    /// The active profile (`""`: Default). The game reads this too (`mkds_builder::paths::active_profile`).
+    profile: String,
 }
 fn build_date(stored: &str) -> String {
     // Old launcher versions stored Debug(SystemTime). Preserve a readable migration.
@@ -87,6 +90,7 @@ struct Launcher {
     /// `mkdsrust://` links (or "" = come to the front) handed over by a second launcher.
     inbox: Option<Receiver<String>>,
     saves: saves_ui::SavesState,
+    profiles: profiles_ui::ProfilesState,
 }
 fn fingerprint() -> String {
     use sha2::{Digest, Sha256};
@@ -201,11 +205,12 @@ impl Launcher {
                 Preferences::default()
             }
         };
-        let settings = Settings::load_or_create(&dir.join("settings.txt")).unwrap_or_else(|e| {
+        let pdir = mkds_builder::paths::profile_dir(&dir, &mkds_builder::paths::active_profile(&dir));
+        let settings = Settings::load_or_create(&pdir.join("settings.txt")).unwrap_or_else(|e| {
             errors.push(e);
             Settings::default()
         });
-        let controls = Controls::load_or_create(&dir.join("controls.txt")).unwrap_or_else(|e| {
+        let controls = Controls::load_or_create(&pdir.join("controls.txt")).unwrap_or_else(|e| {
             errors.push(e);
             Controls::default()
         });
@@ -247,6 +252,7 @@ impl Launcher {
             wizard: 0,
             mods: Default::default(),
             saves: Default::default(),
+            profiles: Default::default(),
             inbox: instance.map(|i| {
                 let ctx = cc.egui_ctx.clone();
                 i.watch(move || ctx.request_repaint())
@@ -504,7 +510,7 @@ impl Launcher {
         let output = self.prefs.output.clone();
         let accuracy = self.prefs.accuracy;
         let verbose = self.prefs.verbose;
-        let save = saves_ui::active_test_save(self.prefs.test_save, &output);
+        let save = saves_ui::active_test_save(self.prefs.test_save, &output, &mkds_builder::paths::saves_dir(&self.pdir()));
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
         std::thread::spawn(move || {
@@ -656,6 +662,8 @@ impl Launcher {
         card().show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             step(ui, "3", "Play", false);
+            self.profile_bar(ui);
+            ui.add_space(6.);
             let play = ui.add_enabled(
                 built && !self.busy,
                 egui::Button::new(RichText::new("▶  Play").size(26.))
@@ -832,7 +840,8 @@ impl Launcher {
             }
         });
         if ui.button("Open save folder").clicked() {
-            if let Some(folder) = mkds_builder::settings::save_folder() {
+            {
+                let folder = mkds_builder::paths::saves_dir(&self.pdir());
                 let result = std::fs::create_dir_all(&folder).and_then(|_| {
                     file_browser()
                         .arg(&folder)
@@ -898,7 +907,7 @@ impl Launcher {
         if ui.button("Save display settings").clicked() {
             self.message = self
                 .settings
-                .save(&self.dir.join("settings.txt"))
+                .save(&self.pdir().join("settings.txt"))
                 .map_or_else(|e| e, |_| "Display settings saved.".into());
         }
     }
@@ -966,10 +975,10 @@ impl Launcher {
             }
         });
         if ui.button("Save controls").clicked() {
-            if let Err(e) = self.settings.save(&self.dir.join("settings.txt")) { self.message = e; return; }
+            if let Err(e) = self.settings.save(&self.pdir().join("settings.txt")) { self.message = e; return; }
             self.message = self
                 .controls
-                .save(&self.dir.join("controls.txt"))
+                .save(&self.pdir().join("controls.txt"))
                 .map_or_else(|e| e, |_| "Controls saved.".into());
         }
         if ui
@@ -1178,7 +1187,7 @@ impl Launcher {
         }
         for (label, path) in [
             ("Open System folder", self.dir.clone()),
-            ("Open Saves folder", mkds_builder::settings::save_folder().unwrap_or_else(|| self.dir.join("saves"))),
+            ("Open Saves folder", mkds_builder::paths::saves_dir(&self.pdir())),
             ("Open build cache", build::default_cache_dir()),
             ("Open game folder", self.prefs.output.clone()),
             ("Open logs", self.prefs.output.join("logs")),
@@ -1472,9 +1481,10 @@ fn find_rom(dir: &Path, remembered: &Path) -> Option<PathBuf> {
     beside.or_else(|| (!remembered.as_os_str().is_empty()).then(|| remembered.to_path_buf()))
 }
 
+/// The System folder (launcher state, toolchain, build cache; the Default profile). Profiles are inside it.
 fn data_dir() -> PathBuf {
-    controls::default_path()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
+    mkds_builder::paths::data_dir()
+        .or_else(|| controls::default_path().and_then(|p| p.parent().map(Path::to_path_buf)))
         .unwrap_or_else(|| PathBuf::from("."))
 }
 fn link_arg() -> Option<String> {
@@ -1521,7 +1531,8 @@ fn play_from_shortcut() -> bool {
     if prefs.output.as_os_str().is_empty() {
         return false;
     }
-    let save = saves_ui::active_test_save(prefs.test_save, &prefs.output);
+    let saves = mkds_builder::paths::saves_dir(&mkds_builder::paths::profile_dir(&dir, &mkds_builder::paths::active_profile(&dir)));
+    let save = saves_ui::active_test_save(prefs.test_save, &prefs.output, &saves);
     let env = play_env(prefs.accuracy, false, save.as_deref());
     // Under RecompLauncher or Steam (`--wait`), stay until the game closes: they time the session, and Steam's
     // Gaming Mode returns to its library when the program it started exits.
@@ -1825,8 +1836,8 @@ mod tests {
         let env = play_env(false, false, Some(Path::new("t.unlocked.sav")));
         assert!(borrow_env(&env).contains(&("MKDS_SAVE", Some("t.unlocked.sav"))));
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(saves_ui::active_test_save(true, dir.path()), None, "no bundle, no test save");
-        assert_eq!(saves_ui::active_test_save(false, dir.path()), None);
+        assert_eq!(saves_ui::active_test_save(true, dir.path(), dir.path()), None, "no bundle, no test save");
+        assert_eq!(saves_ui::active_test_save(false, dir.path(), dir.path()), None);
     }
     #[test]
     fn accuracy_defaults_off() {
@@ -1861,6 +1872,7 @@ mod tests {
             smoke_frame: None,
             mods: Default::default(),
             saves: Default::default(),
+            profiles: Default::default(),
             inbox: None,
         }
     }

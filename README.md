@@ -209,6 +209,12 @@ A flat 256 KiB `save.sav` beside the executable is imported if no user save exis
 `MKDS_SAVE=off` disables saving; `MKDS_SAVE=<path>` chooses another file.
 Record/replay sessions use blank in-memory saves.
 
+**Profiles.** The **Play** card has a profile picker: each profile keeps its own settings (with its built-in mods),
+controls, saves and online profile, in `System/profiles/<name>/` (the `System/` folder itself is **Default**, so
+nothing moves for an existing install). A new profile starts with the current profile's settings and controls and no
+saves. The game uses the chosen profile however it is started (launcher, desktop shortcut, Steam, or the game's own
+program); the game itself and your ROM copy are shared.
+
 ## Legal
 
 You must own the game and dump your cartridge yourself. No Nintendo code, assets or

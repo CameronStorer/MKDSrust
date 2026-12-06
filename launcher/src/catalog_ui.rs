@@ -189,7 +189,7 @@ impl Launcher {
             self.save();
             self.message = self
                 .settings
-                .save(&self.dir.join("settings.txt"))
+                .save(&self.pdir().join("settings.txt"))
                 .map_or_else(|e| e, |_| "Saved: applies the next time you start the game.".into());
         }
         ui.horizontal_wrapped(|ui| {

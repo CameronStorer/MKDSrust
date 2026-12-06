@@ -21,11 +21,11 @@ pub fn bundle_save_id(output: &Path) -> Option<String> {
 }
 
 /// The test save to play with, when the player switched to it and it exists.
-pub fn active_test_save(test_save: bool, output: &Path) -> Option<PathBuf> {
+pub fn active_test_save(test_save: bool, output: &Path, saves: &Path) -> Option<PathBuf> {
     if !test_save {
         return None;
     }
-    let path = mkds_save::test_save_path(&mkds_builder::settings::save_folder()?, &bundle_save_id(output)?);
+    let path = mkds_save::test_save_path(saves, &bundle_save_id(output)?);
     path.is_file().then_some(path)
 }
 
@@ -52,10 +52,7 @@ impl Launcher {
 
     pub(crate) fn saves_card(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new("Saves").size(16.).strong());
-        let Some(folder) = mkds_builder::settings::save_folder() else {
-            ui.label("No save folder is available.");
-            return;
-        };
+        let folder = mkds_builder::paths::saves_dir(&self.pdir());
         let (keys, sha1) = match self.save_keys() {
             None => {
                 let text = if self.info.is_some() {
