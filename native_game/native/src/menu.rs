@@ -48,8 +48,8 @@ pub struct Menu {
 }
 const PAUSE: [&str; 3] = ["Resume", "Settings (F10)", "Quit game"];
 // MKDS_COUCH_V10
-const COUCH_PAUSE:[&str;4]=["Resume","Settings (F10)","Return to solo / Retour au solo","Quit game"];
-const COUNT:[&str;4]=["2 players / joueurs","3 players / joueurs","4 players / joueurs","Cancel / Annuler"];
+const COUCH_PAUSE:[&str;4]=["Resume","Settings (F10)","Return to solo","Quit game"];
+const COUNT:[&str;4]=["2 players","3 players","4 players","Cancel"];
 
 /// Built-in mods the F10 menu can switch (id, name, what it does). The game starts vanilla: none is on until chosen.
 const BUILT_IN_MODS: [(&str, &str, &str); 3] = [
@@ -199,7 +199,7 @@ impl Menu {
         let screen = ctx.content_rect();
         ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::new("pause dim")))
             .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(150));
-        egui::Window::new(if crate::couch_native::selecting(){"Multijoueur local - Nombre de joueurs"}else{"MKDSrust • Paused"}).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        egui::Window::new(if crate::couch_native::selecting(){"Couch: how many players?"}else{"MKDSrust • Paused"}).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .resizable(false).collapsible(false).show(ctx, |ui| {
             ui.vertical_centered(|ui| {
                 for (i, label) in self.choices().iter().enumerate() {
@@ -215,7 +215,7 @@ impl Menu {
                     ui.separator();
                     let multi=crate::couch_native::active();
                     let mut percent=crate::gpu::three_d::camera_zoom::current(multi);
-                    ui.label(if multi {"Camera multiplayer / Camera multijoueur"} else {"Camera solo"});
+                    ui.label(if multi {"Camera zoom (split screen)"} else {"Camera zoom"});
                     // MKDS_COUCH_V141_ZOOM
                     let minimum=crate::gpu::three_d::camera_zoom::minimum(multi);
                     if ui.add(egui::Slider::new(&mut percent,minimum..=100).suffix(" %")).changed() {
