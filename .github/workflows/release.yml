@@ -2,11 +2,16 @@
 # built, packaged (MKDSrust-windows-x64.zip, MKDSrust-linux-x64.tar.gz) and published as the release, with the notes
 # in docs/releases/<tag>.md (a draft when that file is missing). Packages contain the launcher, README.txt, LICENSE
 # and recomplauncher.json (RecompLauncher's setup and launch: https://recomplauncher.com).
+# Each platform also publishes its precompiled runtime (MKDSrust-runtime-<platform>-x64.zip and .sha256), made by
+# the packaged launcher itself from its own source and toolchain: players' launchers of that version download it, so
+# a first build compiles only the code generated from their ROM (and Linux needs no C compiler).
 name: Release
 
 on:
   push:
     tags: ["v*"]
+    # A rehearsal: builds, packages and exports the precompiled runtimes, publishes nothing.
+    branches: [release-check]
   workflow_dispatch:
     inputs:
       tag:
@@ -46,10 +51,21 @@ jobs:
           Copy-Item LICENSE pkg/
           Copy-Item recomplauncher.json pkg/
           Compress-Archive -Path pkg/* -DestinationPath MKDSrust-windows-x64.zip
+      - name: Precompiled runtime
+        shell: bash
+        run: |
+          ./launcher/target/release/MKDSrust.exe --export-runtime "$PWD/runtime" | tee export.log
+          test -f runtime/manifest.json
+          (cd runtime && 7z a -tzip -mx=5 -bd ../MKDSrust-runtime-windows-x64.zip . > /dev/null)
+          sha256sum MKDSrust-runtime-windows-x64.zip | cut -d' ' -f1 > MKDSrust-runtime-windows-x64.zip.sha256
+          ls -l MKDSrust-runtime-windows-x64.zip*
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: MKDSrust-windows-x64.zip
+          path: |
+            MKDSrust-windows-x64.zip
+            MKDSrust-runtime-windows-x64.zip
+            MKDSrust-runtime-windows-x64.zip.sha256
 
   linux:
     runs-on: ubuntu-latest
@@ -63,10 +79,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: MKDSrust-linux-x64.tar.gz
+          path: |
+            MKDSrust-linux-x64.tar.gz
+            MKDSrust-runtime-linux-x64.zip
+            MKDSrust-runtime-linux-x64.zip.sha256
 
   draft:
     needs: [windows, linux]
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,14 +100,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -l MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz
+          files="MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz MKDSrust-runtime-windows-x64.zip MKDSrust-runtime-windows-x64.zip.sha256 MKDSrust-runtime-linux-x64.zip MKDSrust-runtime-linux-x64.zip.sha256"
+          ls -l $files
           notes="src/docs/releases/$TAG.md"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" $files --clobber --repo "$GITHUB_REPOSITORY"
           elif [ -f "$notes" ]; then
-            gh release create "$TAG" MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz --title "MKDSrust $TAG" \
+            gh release create "$TAG" $files --title "MKDSrust $TAG" \
               --notes-file "$notes" --latest --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz --draft --title "$TAG" \
+            gh release create "$TAG" $files --draft --title "$TAG" \
               --notes "Windows and Linux launchers for $TAG. Edit these notes before publishing." --repo "$GITHUB_REPOSITORY"
           fi

@@ -101,6 +101,12 @@ pub fn export(source: &Path, out: &Path, toolchain: Option<&Toolchain>, log: &mu
         format!("[package]\nname = \"runtime_pack\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{deps}"),
     )?;
     std::fs::write(crate_dir.join("src/lib.rs"), "//! Only here to compile the runtime crates.\n")?;
+    // Linux: a program linking every runtime crate, as a game does, shows which system libraries a game links.
+    #[cfg(target_os = "linux")]
+    std::fs::write(
+        crate_dir.join("src/main.rs"),
+        "extern crate recomp;\nextern crate mkds_builder;\nextern crate mkds_native;\nfn main() {}\n",
+    )?;
     // Seeded from the native host's reviewed lock, as game workspaces are.
     std::fs::copy(source.join("native_game/native/Cargo.lock"), ws.join("Cargo.lock"))?;
     let cargo = toolchain.map(|t| t.cargo.clone()).unwrap_or_else(|| PathBuf::from("cargo"));
@@ -160,15 +166,14 @@ pub fn export(source: &Path, out: &Path, toolchain: Option<&Toolchain>, log: &mu
     std::fs::create_dir_all(&deps_dir)?;
     let mut copied = HashSet::new();
     for f in &libs {
-        // Every rlib/rmeta/proc-macro library of the build, also the ones Cargo kept from earlier runs.
+        // Every rlib and proc-macro library of the build. An rlib carries its crate's metadata too, so the separate
+        // .rmeta files (as large again) stay out of the pack.
+        if f.extension().is_some_and(|e| e == "rmeta") && f.with_extension("rlib").is_file() {
+            continue;
+        }
         if let Some(name) = f.file_name() {
             if copied.insert(name.to_owned()) && f.is_file() {
                 std::fs::copy(f, deps_dir.join(name))?;
-            }
-            // The rmeta beside an rlib, for pipelined compiles.
-            let meta = f.with_extension("rmeta");
-            if meta.is_file() && copied.insert(meta.file_name().unwrap().to_owned()) {
-                std::fs::copy(&meta, deps_dir.join(meta.file_name().unwrap()))?;
             }
         }
     }
@@ -187,13 +192,22 @@ pub fn export(source: &Path, out: &Path, toolchain: Option<&Toolchain>, log: &mu
             native_dirs.push(format!("native/{i}"));
         }
     }
+    // Linux: what linking needs besides the Rust libraries, so players need no C compiler (SteamOS has none).
+    #[cfg(target_os = "linux")]
+    let linkkit = {
+        log("Collecting the link kit (C runtime start files and library stubs).".into());
+        link_kit::export(&ws, &target, &cargo, toolchain, &out.join("linkkit"), &out.join("native"))?;
+        Some("linkkit")
+    };
+    #[cfg(not(target_os = "linux"))]
+    let linkkit: Option<&str> = None;
     let manifest = json!({
         "format": FORMAT,
         "rustc": rustc_version(toolchain)?,
         "source": source_hash(source)?,
-        "rustflags": toolchain.map(|t| t.rustflags.clone()).unwrap_or_default(),
         "externs": externs,
         "native": native_dirs,
+        "linkkit": linkkit,
     });
     std::fs::write(out.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap() + "\n")?;
     let _ = std::fs::remove_dir_all(&ws);
@@ -237,6 +251,8 @@ pub fn check(pack: &Path, source: &Path, toolchain: Option<&Toolchain>) -> Resul
 struct Unit {
     name: String,
     src: PathBuf,
+    /// The package folder (a binary's `game.res` sits there).
+    dir: PathBuf,
     bin: bool,
     deps: Vec<String>,
 }
@@ -268,12 +284,12 @@ fn units(ws: &Path) -> Result<Vec<Unit>, BuildError> {
                 let p = e.path();
                 if p.extension().is_some_and(|x| x == "rs") {
                     let stem = p.file_stem().unwrap().to_string_lossy().into_owned();
-                    out.push(Unit { name: stem, src: p, bin: true, deps: deps.clone() });
+                    out.push(Unit { name: stem, src: p, dir: dir.clone(), bin: true, deps: deps.clone() });
                 }
             }
         }
         let src = if bin { dir.join("src/main.rs") } else { dir.join("src/lib.rs") };
-        out.push(Unit { name, src, bin, deps });
+        out.push(Unit { name, src, dir, bin, deps });
     }
     Ok(out)
 }
@@ -307,6 +323,22 @@ pub fn compile(
         }
     }
     let rustc = toolchain.map(|t| t.rustc.clone()).unwrap_or_else(|| PathBuf::from("rustc"));
+    // Linux: link with Rust's own lld through this program (see `link_shim`) and the pack's link kit, not the
+    // system's C compiler.
+    let linkkit = match manifest["linkkit"].as_str() {
+        Some(k) => {
+            let mut c = Command::new(&rustc);
+            apply_toolchain(&mut c, toolchain);
+            let out = c.args(["--print", "sysroot"]).output()?;
+            let sysroot = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+            let lld = sysroot.join("lib/rustlib").join(HOST_TARGET).join("bin/rust-lld");
+            if !lld.is_file() {
+                return err(format!("the Rust toolchain has no linker at {}", lld.display()));
+            }
+            Some((pack.join(k), lld, std::env::current_exe()?))
+        }
+        None => None,
+    };
     let exe_suffix = if cfg!(windows) { ".exe" } else { "" };
     // A short, stable per-crate hash for -C metadata / extra-filename (the build's own, not Cargo's).
     let tag = |name: &str| {
@@ -385,6 +417,14 @@ pub fn compile(
                     c.arg("--extern").arg(format!("{d}={}", file.display()));
                 }
                 if u.bin {
+                    // Windows: the icon and file description the game crate's build script links in under Cargo.
+                    if cfg!(windows) && u.dir.join("game.res").is_file() {
+                        c.arg("-C").arg(format!("link-arg={}", u.dir.join("game.res").display()));
+                    }
+                    if let Some((kit, lld, me)) = &linkkit {
+                        c.arg("-C").arg(format!("linker={}", me.display())).args(["-C", "linker-flavor=ld.lld"]);
+                        c.env(SHIM_KIT, kit).env(SHIM_LLD, lld);
+                    }
                     for n in manifest["native"].as_array().into_iter().flatten().filter_map(|n| n.as_str()) {
                         c.arg("-L").arg(format!("native={}", pack.join(n).display()));
                     }
@@ -463,4 +503,284 @@ pub fn compile(
         bins.insert(b.name.clone(), plain);
     }
     Ok(bins)
+}
+
+/// The host's target triple (where the pack's rust-lld lives in the toolchain).
+#[cfg(target_os = "linux")]
+const HOST_TARGET: &str = "x86_64-unknown-linux-gnu";
+#[cfg(not(target_os = "linux"))]
+const HOST_TARGET: &str = "x86_64-pc-windows-gnu";
+/// Set on the rustc that links a game against a Linux pack: the link kit folder, and Rust's own lld.
+pub const SHIM_KIT: &str = "MKDS_LINK_KIT";
+pub const SHIM_LLD: &str = "MKDS_LINK_LLD";
+/// The C runtime's start files around a program's own objects, in the order a C compiler places them.
+pub const KIT_BEFORE: [&str; 3] = ["Scrt1.o", "crti.o", "crtbeginS.o"];
+pub const KIT_AFTER: [&str; 2] = ["crtendS.o", "crtn.o"];
+
+/// Linux games link through the launcher (or builder) itself, run by rustc as the "linker": it calls Rust's own lld
+/// with the pack's link kit, adding the start files a C compiler would add, so no C compiler is needed. Call first in
+/// `main`: `Some(exit code)` when this run is such a link, `None` otherwise.
+pub fn link_shim() -> Option<i32> {
+    let kit = PathBuf::from(std::env::var_os(SHIM_KIT)?);
+    let lld = std::env::var_os(SHIM_LLD)?;
+    let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    // rustc names the lld flavour first when it believes it calls lld directly; it is given again below.
+    if args.first().is_some_and(|a| a == "-flavor") {
+        args.drain(..2.min(args.len()));
+    }
+    let mut c = Command::new(lld);
+    c.args(["-flavor", "gnu", "--hash-style=gnu", "--build-id", "--eh-frame-hdr", "--allow-shlib-undefined"])
+        .args(["-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"])
+        .arg("-L")
+        .arg(&kit);
+    for o in KIT_BEFORE {
+        c.arg(kit.join(o));
+    }
+    c.args(args);
+    for o in KIT_AFTER {
+        c.arg(kit.join(o));
+    }
+    c.env_remove(SHIM_KIT).env_remove(SHIM_LLD);
+    Some(match c.status() {
+        Ok(s) => s.code().unwrap_or(1),
+        Err(e) => {
+            eprintln!("Could not start Rust's linker (rust-lld): {e}");
+            1
+        }
+    })
+}
+
+/// The strings of a `--print link-args` line (`"cc" "-m64" ...`, Rust's debug quoting).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn quoted_args(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c != '"' {
+            continue;
+        }
+        let mut s = String::new();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => {
+                    if let Some(n) = chars.next() {
+                        s.push(n);
+                    }
+                }
+                '"' => break,
+                c => s.push(c),
+            }
+        }
+        out.push(s);
+    }
+    out
+}
+
+/// Linux link kit: the C runtime start files, glibc's and gcc's link stubs and the system libraries' link names
+/// (`libasound.so`, ...) a game links, copied from the machine making the pack (CI: Ubuntu 20.04, so games run on
+/// glibc 2.31 and newer). Linker scripts among them (`libc.so`) are rewritten to name the kit's own copies.
+#[cfg(target_os = "linux")]
+mod link_kit {
+    use super::*;
+
+    fn cc_file(name: &str) -> Option<PathBuf> {
+        let out = Command::new("cc").arg(format!("-print-file-name={name}")).output().ok()?;
+        let p = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+        (p.is_absolute() && p.is_file()).then_some(p)
+    }
+
+    struct Kit<'a> {
+        dir: &'a Path,
+        done: HashSet<String>,
+    }
+
+    impl Kit<'_> {
+        fn lib(&mut self, name: &str) -> Result<(), BuildError> {
+            let found = match name.strip_prefix(':') {
+                Some(file) => cc_file(file),
+                None => cc_file(&format!("lib{name}.so")).or_else(|| cc_file(&format!("lib{name}.a"))),
+            };
+            match found {
+                Some(p) => self.file(&p),
+                None => err(format!("link kit: the library {name} was not found")),
+            }
+        }
+
+        fn file(&mut self, path: &Path) -> Result<(), BuildError> {
+            let base = path.file_name().unwrap().to_string_lossy().into_owned();
+            if !self.done.insert(base.clone()) {
+                return Ok(());
+            }
+            let bytes = std::fs::read(path)?;
+            if bytes.starts_with(b"\x7fELF") || bytes.starts_with(b"!<arch>") {
+                std::fs::write(self.dir.join(&base), bytes)?;
+                return Ok(());
+            }
+            // A linker script: copy what it names and point it at the copies.
+            let mut text = String::from_utf8_lossy(&bytes).into_owned();
+            while let Some(start) = text.find("/*") {
+                let end = text[start..].find("*/").map_or(text.len(), |e| start + e + 2);
+                text.replace_range(start..end, "");
+            }
+            let tokens: Vec<String> = text
+                .split(|c: char| c.is_whitespace() || c == '(' || c == ')' || c == ',')
+                .filter(|t| !t.is_empty())
+                .map(String::from)
+                .collect();
+            for t in tokens {
+                if let Some(l) = t.strip_prefix("-l") {
+                    self.lib(l)?;
+                } else if t.starts_with('/') {
+                    self.file(Path::new(&t))?;
+                    let b = Path::new(&t).file_name().unwrap().to_string_lossy().into_owned();
+                    text = text.replace(&t, &b);
+                } else if t.contains(".so") || t.ends_with(".a") || t.ends_with(".o") {
+                    let p = path.parent().map(|d| d.join(&t)).filter(|p| p.is_file()).or_else(|| cc_file(&t));
+                    match p {
+                        Some(p) => self.file(&p)?,
+                        None => return err(format!("link kit: {t} (named by {}) was not found", path.display())),
+                    }
+                }
+            }
+            std::fs::write(self.dir.join(&base), text)?;
+            Ok(())
+        }
+    }
+
+    fn has_static(dir: &Path, file: &str) -> bool {
+        std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+            let p = e.path();
+            if p.is_dir() { has_static(&p, file) } else { e.file_name().to_str() == Some(file) }
+        })
+    }
+
+    pub fn export(
+        ws: &Path,
+        target: &Path,
+        cargo: &Path,
+        toolchain: Option<&Toolchain>,
+        kit_dir: &Path,
+        native_root: &Path,
+    ) -> Result<(), BuildError> {
+        std::fs::create_dir_all(kit_dir)?;
+        let mut c = Command::new(cargo);
+        c.args(["rustc", "--release", "--locked", "--bin", "runtime_pack", "--manifest-path"])
+            .arg(ws.join("Cargo.toml"))
+            .arg("--target-dir")
+            .arg(target)
+            .args(["--", "--print", "link-args"]);
+        apply_toolchain(&mut c, toolchain);
+        let out = c.output()?;
+        if !out.status.success() {
+            return err(format!("linking the runtime probe failed:\n{}", String::from_utf8_lossy(&out.stderr)));
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let line = stdout.lines().find(|l| l.contains("\"-o\"")).ok_or_else(|| BuildError("no link line printed".into()))?;
+        let mut kit = Kit { dir: kit_dir, done: HashSet::new() };
+        for o in KIT_BEFORE.iter().chain(KIT_AFTER.iter()) {
+            let p = cc_file(o).ok_or_else(|| BuildError(format!("link kit: {o} not found (is a C compiler installed?)")))?;
+            kit.file(&p)?;
+        }
+        for a in quoted_args(line) {
+            let Some(name) = a.strip_prefix("-l").filter(|n| !n.is_empty()) else { continue };
+            // Static libraries the runtime's build scripts made are in the pack's native folders already.
+            if has_static(native_root, &format!("lib{name}.a")) {
+                continue;
+            }
+            kit.lib(name)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn link_args_are_unquoted() {
+        let line = r#"LC_ALL="C" "cc" "-m64" "/tmp/a b/x.o" "-lasound" "-Wl,-Bdynamic" "say \"hi\"""#;
+        assert_eq!(quoted_args(line), ["C", "cc", "-m64", "/tmp/a b/x.o", "-lasound", "-Wl,-Bdynamic", "say \"hi\""]);
+    }
+}
+
+/// The release asset name of this platform's pack.
+pub fn asset_name() -> &'static str {
+    if cfg!(windows) { "MKDSrust-runtime-windows-x64.zip" } else { "MKDSrust-runtime-linux-x64.zip" }
+}
+
+/// Downloads the pack at `url` (a zip, with its SHA-256 at `url.sha256`) into `dir` once, verified, and returns
+/// `dir`. A download that stops resumes on the next try. Other packs beside `dir` (older versions) are removed.
+pub fn fetch(url: &str, dir: &Path, log: &mut dyn FnMut(String)) -> Result<PathBuf, BuildError> {
+    let parent = dir.parent().ok_or_else(|| BuildError("runtime pack folder has no parent".into()))?;
+    std::fs::create_dir_all(parent)?;
+    for e in std::fs::read_dir(parent)?.flatten() {
+        let p = e.path();
+        let keep = p == dir || p.file_name().zip(dir.file_name()).is_some_and(|(a, b)| a.to_string_lossy().starts_with(&*b.to_string_lossy()));
+        if !keep {
+            let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        }
+    }
+    if dir.join("manifest.json").is_file() {
+        return Ok(dir.to_path_buf());
+    }
+    let curl = |args: &[&str]| {
+        let mut c = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            c.creation_flags(0x08000000);
+        }
+        c.args(["--fail", "--location", "--proto", "=https", "--proto-redir", "=https", "--retry", "3", "--connect-timeout", "30"])
+            .args(["--user-agent", concat!("MKDSrust/", env!("CARGO_PKG_VERSION"))])
+            .args(args);
+        c
+    };
+    let sha_url = format!("{url}.sha256");
+    let out = curl(&["--silent", "--show-error", &sha_url]).output()?;
+    let expected = String::from_utf8_lossy(&out.stdout).split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+    if !out.status.success() || expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return err(format!("no precompiled runtime for this version ({})", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    let part = parent.join(format!("{}.zip.part", dir.file_name().unwrap().to_string_lossy()));
+    log("Downloading the precompiled runtime (first build of this version only, about 250 MB).".into());
+    let mut c = curl(&["--silent", "--show-error", "--continue-at", "-", "--output"]);
+    let status = c.arg(&part).arg(url).status()?;
+    if !status.success() {
+        // A server that refuses to resume: start over once.
+        let _ = std::fs::remove_file(&part);
+        let mut c = curl(&["--silent", "--show-error", "--output"]);
+        if !c.arg(&part).arg(url).status()?.success() {
+            return err("the precompiled runtime could not be downloaded");
+        }
+    }
+    let actual = {
+        use sha2::Digest;
+        let mut h = sha2::Sha256::new();
+        let mut f = std::fs::File::open(&part)?;
+        let mut buf = vec![0u8; 1 << 20];
+        loop {
+            let n = std::io::Read::read(&mut f, &mut buf)?;
+            if n == 0 {
+                break;
+            }
+            h.update(&buf[..n]);
+        }
+        h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>()
+    };
+    if actual != expected {
+        let _ = std::fs::remove_file(&part);
+        return err("the precompiled runtime download was damaged (SHA-256 mismatch); it will be downloaded again");
+    }
+    log("Unpacking the precompiled runtime.".into());
+    let staging = parent.join(format!("{}.unpacking", dir.file_name().unwrap().to_string_lossy()));
+    let _ = std::fs::remove_dir_all(&staging);
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&part)?).map_err(|e| BuildError(format!("runtime pack: {e}")))?;
+    zip.extract(&staging).map_err(|e| BuildError(format!("runtime pack: {e}")))?;
+    if !staging.join("manifest.json").is_file() {
+        return err("the precompiled runtime has no manifest");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::rename(&staging, dir)?;
+    let _ = std::fs::remove_file(&part);
+    Ok(dir.to_path_buf())
 }

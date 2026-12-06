@@ -314,12 +314,23 @@ impl Settings {
         text
     }
 
+    /// The settings a new `settings.txt` starts with: the defaults, except on a Steam Deck, where the game fills the
+    /// 1280x800 screen with both DS screens side by side (2.5x, against 2.08x stacked). Presentation only.
+    pub fn first_time() -> Self {
+        let mut s = Self::default();
+        if steam_deck() {
+            s.fullscreen = true;
+            s.layout = Layout::SideBySide;
+        }
+        s
+    }
+
     /// Reads `path`, writing the defaults there first when it does not exist yet.
     pub fn load_or_create(path: &std::path::Path) -> Result<Self, String> {
         match std::fs::read_to_string(path) {
             Ok(text) => Self::parse(&text).map_err(|e| format!("{}: {e}", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let s = Self::default();
+                let s = Self::first_time();
                 s.save(path)?;
                 Ok(s)
             }
@@ -333,6 +344,18 @@ impl Settings {
         }
         std::fs::write(path, self.to_text()).map_err(|e| format!("Cannot write {}: {e}", path.display()))
     }
+}
+
+/// Running on a Steam Deck: Steam sets `SteamDeck=1` in Gaming Mode; in Desktop Mode the board says so
+/// (Valve's Jupiter, LCD, and Galileo, OLED).
+pub fn steam_deck() -> bool {
+    if std::env::var("SteamDeck").as_deref() == Ok("1") {
+        return true;
+    }
+    let read = |f: &str| std::fs::read_to_string(format!("/sys/devices/virtual/dmi/id/{f}")).unwrap_or_default();
+    cfg!(target_os = "linux")
+        && read("board_vendor").trim() == "Valve"
+        && matches!(read("product_name").trim(), "Jupiter" | "Galileo")
 }
 
 /// `settings.txt` in the same folder as `controls.txt`.

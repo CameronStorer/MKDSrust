@@ -417,6 +417,10 @@ fn run() -> Result<i32, BuildError> {
 }
 
 fn main() {
+    // Linux: rustc runs this program as the linker of a game built against a runtime pack.
+    if let Some(code) = mkds_builder::runtime_pack::link_shim() {
+        std::process::exit(code);
+    }
     match run() {
         Ok(code) => std::process::exit(code),
         Err(e) => {

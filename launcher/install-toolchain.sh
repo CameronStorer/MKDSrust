@@ -10,12 +10,16 @@ VERSION=$2
 TARGET=x86_64-unknown-linux-gnu
 
 missing=""
-command -v cc >/dev/null 2>&1 || missing="$missing C-compiler"
-if command -v pkg-config >/dev/null 2>&1; then
-    pkg-config --exists alsa || missing="$missing ALSA-headers"
-    pkg-config --exists libudev || missing="$missing udev-headers"
-else
-    missing="$missing pkg-config"
+# With the precompiled runtime (MKDS_PRECOMPILED_RUNTIME=1) the game links with Rust's own lld and the runtime's link
+# kit: no C compiler, pkg-config or headers needed (SteamOS has none of them).
+if [ "${MKDS_PRECOMPILED_RUNTIME:-}" != 1 ]; then
+    command -v cc >/dev/null 2>&1 || missing="$missing C-compiler"
+    if command -v pkg-config >/dev/null 2>&1; then
+        pkg-config --exists alsa || missing="$missing ALSA-headers"
+        pkg-config --exists libudev || missing="$missing udev-headers"
+    else
+        missing="$missing pkg-config"
+    fi
 fi
 for tool in curl tar xz sha256sum; do
     command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"

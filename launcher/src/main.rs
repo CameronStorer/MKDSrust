@@ -7,6 +7,8 @@ mod portable;
 mod protocol;
 mod saves_ui;
 mod site;
+#[cfg_attr(windows, allow(dead_code))]
+mod steam;
 use eframe::egui::{self, Color32, RichText};
 use mkds_builder::{
     build,
@@ -436,16 +438,18 @@ impl Launcher {
             };
             let prepared = (|| {
                 let source = portable::source(&data, &mut logger)?;
+                // The precompiled runtime (release launchers): only the code generated from the ROM is compiled.
+                let pack = if system || source_only { None } else { runtime_pack(&data, &source, &mut logger) };
                 // Source and assets need no compiler: the launcher's generator does the work. Only a development
                 // launcher (no generator inside) builds it, with a toolchain that is already installed.
                 let toolchain = if system || (source_only && !portable::ready(&data)) {
                     None
                 } else {
-                    Some(portable::install(&data, &mut logger)?)
+                    Some(portable::install(&data, pack.is_some(), &mut logger)?)
                 };
-                Ok::<_, String>((source, toolchain))
+                Ok::<_, String>((source, toolchain, pack))
             })();
-            let (source, toolchain) = match prepared {
+            let (source, toolchain, pack) = match prepared {
                 Ok(p) => p,
                 Err(e) => {
                     let _ = tx.send(Event::Built(Err(e), stamp));
@@ -482,7 +486,7 @@ impl Launcher {
                 with_interpreter: false,
                 generator,
                 source_only,
-                runtime_pack: None,
+                runtime_pack: pack,
             };
             let result = std::panic::catch_unwind(|| {
                 build::recompile_with_toolchain(&info, &opts, toolchain.as_ref(), &mut |s| {
@@ -697,7 +701,7 @@ impl Launcher {
             } else if !have && self.prefs.readable_source {
                 ui.label(RichText::new("Rebuild to add the source to your game folder.").color(Color32::GRAY));
             }
-            let open = |path: PathBuf| std::process::Command::new("explorer.exe").arg(path).spawn().map(|_| ());
+            let open = |path: PathBuf| file_browser().arg(path).spawn().map(|_| ());
             ui.horizontal_wrapped(|ui| {
                 if ui.add_enabled(have, egui::Button::new("View source")).clicked() {
                     if let Err(e) = open(source.clone()) {
@@ -778,7 +782,7 @@ impl Launcher {
                 )
                 .clicked()
             {
-                if let Err(e) = std::process::Command::new("explorer.exe")
+                if let Err(e) = file_browser()
                     .arg(&self.prefs.output)
                     .spawn()
                 {
@@ -801,26 +805,36 @@ impl Launcher {
     }
     fn settings_page(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.button("Create desktop shortcut").clicked() {
-                self.message = match create_shortcut() {
-                    Ok(p) => format!("Shortcut created: {}. It starts your game directly.", p.display()),
-                    Err(e) => format!("Could not create the shortcut: {e}"),
-                };
+            if cfg!(windows) {
+                if ui.button("Create desktop shortcut").clicked() {
+                    self.message = match create_shortcut() {
+                        Ok(p) => format!("Shortcut created: {}. It starts your game directly.", p.display()),
+                        Err(e) => format!("Could not create the shortcut: {e}"),
+                    };
+                }
+                ui.small("A desktop icon that starts your built game without opening the launcher.");
+            } else {
+                if ui.button("Add to Steam").clicked() {
+                    self.message = match add_to_steam(&self.dir) {
+                        Ok(m) => m,
+                        Err(e) => format!("Could not add the game to Steam: {e}"),
+                    };
+                }
+                ui.small("Your built game in Steam's library (Gaming Mode on a Steam Deck), with Steam Input.");
             }
-            ui.small("A desktop icon that starts your built game without opening the launcher.");
         });
         ui.add_space(8.);
         egui::CollapsingHeader::new("Advanced").show(ui, |ui| {
             if ui.checkbox(&mut self.prefs.verbose, "Verbose game logging (show console)").changed() { self.save(); }
             if ui.button("Open logs").clicked() {
                 let logs = self.prefs.output.join("logs");
-                if let Err(e) = std::fs::create_dir_all(&logs).and_then(|_| std::process::Command::new("explorer.exe").arg(logs).spawn().map(|_| ())) { self.message = e.to_string(); }
+                if let Err(e) = std::fs::create_dir_all(&logs).and_then(|_| file_browser().arg(logs).spawn().map(|_| ())) { self.message = e.to_string(); }
             }
         });
         if ui.button("Open save folder").clicked() {
             if let Some(folder) = mkds_builder::settings::save_folder() {
                 let result = std::fs::create_dir_all(&folder).and_then(|_| {
-                    std::process::Command::new("explorer.exe")
+                    file_browser()
                         .arg(&folder)
                         .spawn()
                         .map(|_| ())
@@ -1027,10 +1041,12 @@ impl Launcher {
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
         std::thread::spawn(move || {
-            let result = portable::install(&data, &mut |s| {
+            let mut logger = |s| {
                 let _ = tx.send(Event::Log(s));
-            })
-            .map(|_| ());
+            };
+            // The precompiled runtime comes first: with it, Linux needs no C compiler or system packages.
+            let pack = portable::source(&data, &mut logger).ok().and_then(|source| runtime_pack(&data, &source, &mut logger));
+            let result = portable::install(&data, pack.is_some(), &mut logger).map(|_| ());
             let _ = tx.send(Event::Installed(result));
         });
     }
@@ -1168,7 +1184,7 @@ impl Launcher {
             ("Open logs", self.prefs.output.join("logs")),
         ] {
             if ui.button(label).clicked() {
-                if let Err(e) = std::process::Command::new("explorer.exe").arg(path).spawn() {
+                if let Err(e) = file_browser().arg(path).spawn() {
                     self.message = e.to_string();
                 }
             }
@@ -1507,8 +1523,9 @@ fn play_from_shortcut() -> bool {
     }
     let save = saves_ui::active_test_save(prefs.test_save, &prefs.output);
     let env = play_env(prefs.accuracy, false, save.as_deref());
-    // Under RecompLauncher, stay until the game closes (it times the session and reports a crash by the exit code).
-    if std::env::var("RECOMPLAUNCHER").as_deref() == Ok("1") {
+    // Under RecompLauncher or Steam (`--wait`), stay until the game closes: they time the session, and Steam's
+    // Gaming Mode returns to its library when the program it started exits.
+    if std::env::var("RECOMPLAUNCHER").as_deref() == Ok("1") || std::env::args().any(|a| a == "--wait") {
         let code = build::launch_with_env(&prefs.output, &[], &borrow_env(&env)).unwrap_or_else(|e| {
             eprintln!("{e}");
             1
@@ -1603,8 +1620,10 @@ fn recomp_prepare() -> i32 {
             return 1;
         }
     };
-    say(0.06, "Getting the Rust compiler (first time only: a few hundred MB)");
-    let toolchain = match portable::install(&dir, &mut log) {
+    say(0.05, "Getting the precompiled runtime (first time for each version: about 250 MB)");
+    let pack = runtime_pack(&dir, &source, &mut log);
+    say(0.08, "Getting the Rust compiler (first time only: a few hundred MB)");
+    let toolchain = match portable::install(&dir, pack.is_some(), &mut log) {
         Ok(t) => t,
         Err(e) => {
             println!("Could not set up the Rust compiler: {e}");
@@ -1626,7 +1645,7 @@ fn recomp_prepare() -> i32 {
         with_interpreter: false,
         generator,
         source_only: false,
-        runtime_pack: None,
+        runtime_pack: pack,
     };
     say(0.12, "Building the game from your cartridge (the first build takes several minutes)");
     if let Err(e) = build::recompile_with_toolchain(&info, &opts, Some(&toolchain), &mut log) {
@@ -1646,6 +1665,20 @@ fn recomp_prepare() -> i32 {
     }
     say(1.0, "Ready to play");
     0
+}
+
+/// The system's file browser: Explorer on Windows, the desktop's default (xdg-open) elsewhere.
+fn file_browser() -> std::process::Command {
+    std::process::Command::new(if cfg!(windows) { "explorer.exe" } else { "xdg-open" })
+}
+
+/// Linux: the game in Steam's library, started by this launcher with `--play --wait` (see `steam.rs`), with the
+/// MKDSrust icon.
+fn add_to_steam(data: &Path) -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let icon = data.join("icon.png");
+    let _ = std::fs::write(&icon, include_bytes!("../../assets/branding/icon.png"));
+    steam::add_to_steam(&exe, icon.is_file().then_some(icon.as_path()))
 }
 
 /// Creates `MKDSrust.lnk` on the desktop: this launcher with `--play`, its icon, starting in its folder.
@@ -1670,8 +1703,57 @@ fn create_shortcut() -> Result<PathBuf, String> {
     Ok(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
 }
 
+/// The precompiled runtime for this launcher's version, downloaded once (release launchers only: a development
+/// launcher's source has no published pack). `None` when there is none: then everything is compiled here, as before.
+/// `MKDSRUST_RUNTIME_URL` points at another pack zip (testing).
+fn runtime_pack(data: &Path, source: &Path, log: &mut dyn FnMut(String)) -> Option<PathBuf> {
+    let url = match std::env::var("MKDSRUST_RUNTIME_URL") {
+        Ok(u) => u,
+        Err(_) if portable::generator(data, source).is_some() => format!(
+            "https://github.com/CameronStorer/MKDSrust/releases/download/v{}/{}",
+            env!("CARGO_PKG_VERSION"),
+            mkds_builder::runtime_pack::asset_name()
+        ),
+        Err(_) => return None,
+    };
+    let dir = data.join("cache/runtime").join(source.file_name()?);
+    match mkds_builder::runtime_pack::fetch(&url, &dir, log) {
+        Ok(d) => Some(d),
+        Err(e) => {
+            log(format!("Precompiled runtime not available ({e}); everything is compiled on this computer instead."));
+            None
+        }
+    }
+}
+
+/// `MKDSrust --export-runtime DIR` (release CI): compiles this launcher's own runtime source with its own toolchain
+/// into a precompiled runtime folder, the pack players of this version download.
+fn export_runtime(out: &Path) -> i32 {
+    let dir = data_dir();
+    let mut log = |l: String| println!("{l}");
+    let result = (|| {
+        let source = portable::source(&dir, &mut log)?;
+        let toolchain = portable::install(&dir, false, &mut log)?;
+        mkds_builder::runtime_pack::export(&source, out, Some(&toolchain), &mut log).map_err(|e| e.to_string())
+    })();
+    match result {
+        Ok(()) => 0,
+        Err(e) => {
+            println!("Export failed: {e}");
+            1
+        }
+    }
+}
+
 fn main() -> eframe::Result<()> {
+    // Linux: rustc runs the launcher as the linker of a game built against the precompiled runtime.
+    if let Some(code) = mkds_builder::runtime_pack::link_shim() {
+        std::process::exit(code);
+    }
     portable::initialize();
+    if let Some(out) = std::env::args().skip_while(|a| a != "--export-runtime").nth(1) {
+        std::process::exit(export_runtime(Path::new(&out)));
+    }
     // RecompLauncher's setup step: build the game without a window (see `recomp_prepare`).
     if std::env::args().any(|a| a == "--prepare") {
         std::process::exit(recomp_prepare());

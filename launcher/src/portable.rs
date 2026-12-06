@@ -216,14 +216,21 @@ pub fn source(data: &Path, log: &mut dyn FnMut(String)) -> Result<PathBuf, Strin
     std::fs::write(dir.join("complete"), id).map_err(|e| e.to_string())?;
     Ok(dir)
 }
+/// `precompiled`: a precompiled runtime is ready, so the build needs no C compiler or system packages (links with
+/// Rust's own lld), and the script does not ask for them (Steam Deck).
 #[cfg(not(windows))]
-pub fn install(data: &Path, log: &mut dyn FnMut(String)) -> Result<Toolchain, String> {
+pub fn install(data: &Path, precompiled: bool, log: &mut dyn FnMut(String)) -> Result<Toolchain, String> {
     let dir = root(data);
     if !ready(data) {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let script = dir.join("install.sh");
         std::fs::write(&script, include_str!("../install-toolchain.sh")).map_err(|e| e.to_string())?;
-        run(Command::new("sh").arg(script).arg(&dir).arg(VERSION), log).map_err(|_| {
+        let mut c = Command::new("sh");
+        c.arg(script).arg(&dir).arg(VERSION);
+        if precompiled {
+            c.env("MKDS_PRECOMPILED_RUNTIME", "1");
+        }
+        run(&mut c, log).map_err(|_| {
             "Toolchain setup stopped. The activity log says why: missing system packages are listed with the \
              command that installs them; downloads resume on retry."
                 .to_string()
@@ -244,7 +251,7 @@ fn toolchain(dir: &Path) -> Toolchain {
     }
 }
 #[cfg(windows)]
-pub fn install(data: &Path, log: &mut dyn FnMut(String)) -> Result<Toolchain, String> {
+pub fn install(data: &Path, _precompiled: bool, log: &mut dyn FnMut(String)) -> Result<Toolchain, String> {
     let dir = root(data);
     if !ready(data) {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

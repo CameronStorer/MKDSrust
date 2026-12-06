@@ -5,7 +5,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config \
-    libasound2-dev libudev-dev libgtk-3-dev libxkbcommon-dev
+    libasound2-dev libudev-dev libgtk-3-dev libxkbcommon-dev xz-utils zip
 curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION:?}"
 . "$HOME/.cargo/env"
 git config --global --add safe.directory /src
@@ -18,5 +18,13 @@ cp launcher/README-linux.txt pkg/MKDSrust/README.txt
 cp LICENSE pkg/MKDSrust/
 cp recomplauncher.json pkg/MKDSrust/
 tar -C pkg -czf MKDSrust-linux-x64.tar.gz MKDSrust
+# The precompiled runtime players of this version download, made by the packaged launcher from its own source and
+# toolchain; its link kit comes from this glibc 2.31 system, so games link for glibc 2.31 and newer.
+pkg/MKDSrust/MKDSrust --export-runtime "$PWD/runtime"
+test -f runtime/manifest.json
+ls runtime/linkkit
+(cd runtime && zip -qr -5 ../MKDSrust-runtime-linux-x64.zip .)
+sha256sum MKDSrust-runtime-linux-x64.zip | cut -d' ' -f1 > MKDSrust-runtime-linux-x64.zip.sha256
+ls -l MKDSrust-runtime-linux-x64.zip*
 # Files written in the container belong to root; let the runner clean up.
-chmod -R a+rwX pkg launcher/target MKDSrust-linux-x64.tar.gz
+chmod -R a+rwX pkg launcher/target runtime MKDSrust-linux-x64.tar.gz MKDSrust-runtime-linux-x64.zip*

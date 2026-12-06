@@ -1074,7 +1074,8 @@ pub fn recompile_with_toolchain(
     let mut compiled = None;
     // A precompiled runtime (see `runtime_pack`) skips compiling the runtime and its dependencies; anything it can't
     // do (acceptance tools, another compiler version) is built with Cargo as before.
-    let usable_pack = match (&opts.runtime_pack, opts.source_only) {
+    // Interpreter builds switch the runtime's features on, so they need Cargo.
+    let usable_pack = match (&opts.runtime_pack, opts.source_only || opts.with_interpreter) {
         (Some(p), false) => match mkds_builder::runtime_pack::check(p, &opts.source, toolchain) {
             Ok(m) => Some((p.clone(), m)),
             Err(e) => {
