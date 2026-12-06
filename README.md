@@ -53,6 +53,8 @@ Windows and Linux both have a release launcher; a Linux build plays the same rac
 1. Download `MKDSrust-windows-x64.zip` (Windows) or `MKDSrust-linux-x64.tar.gz` (Linux) from the
    [latest release](https://github.com/CameronStorer/MKDSrust/releases/latest) and extract it anywhere.
    Nothing else to install: the launcher downloads its own Rust compiler and its version's precompiled runtime.
+   If SmartScreen or an antivirus warns about it, see [Antivirus warnings](docs/ANTIVIRUS.md) (a false positive:
+   the launcher is not code-signed yet). `SHA256SUMS.txt` on the release page lets you check your download.
 2. Run `MKDSrust.exe` (Linux: `./MKDSrust`) and follow **Setup**: choose your ROM, let it install its private toolchain, and build.
    The first build compiles only the code generated from your ROM (several minutes); later builds are cached.
 3. Press **Play**. Switch on Widescreen under **Settings > Built-in mods**; it applies the next time you play.

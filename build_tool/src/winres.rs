@@ -48,10 +48,35 @@ fn block(key: &str, value: &[u8], value_len: u16, kind: u16, children: &[Vec<u8>
     out[..2].copy_from_slice(&size);
     out
 }
-/// The launcher's resources: `icon` (an .ico file) and its version.
+/// The launcher's resources: `icon` (an .ico file), its version, and an application manifest.
 pub fn write(icon: &Path, dest: &Path, version: &str) {
     let ico = fs::read(icon).expect("branding ICO");
-    fs::write(dest, res(&ico, version, "MKDSrust desktop launcher", "MKDSrust.exe")).unwrap();
+    let mut out = res(&ico, version, "MKDSrust desktop launcher", "MKDSrust.exe");
+    resource(&mut out, 24, 1, manifest(version).as_bytes());
+    fs::write(dest, out).unwrap();
+}
+
+/// The launcher's application manifest: it runs as the user who starts it (never asks for administrator rights; without
+/// a manifest Windows guesses whether a program is an installer) and supports Windows 10 and 11.
+pub fn manifest(version: &str) -> String {
+    let v: Vec<&str> = version.split('.').collect();
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity type="win32" name="MKDSrust.Launcher" version="{}.{}.{}.0" processorArchitecture="amd64"/>
+  <description>MKDSrust desktop launcher</description>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application><supportedOS Id="{{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}}"/></application>
+  </compatibility>
+</assembly>
+"#,
+        v.first().unwrap_or(&"0"),
+        v.get(1).unwrap_or(&"0"),
+        v.get(2).unwrap_or(&"0"),
+    )
 }
 
 /// A .res holding the icon group of `ico` (.ico bytes) and version information.

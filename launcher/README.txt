@@ -8,6 +8,11 @@ from GitHub and crates.io on the first build. Allow several GB of free disk
 space and time for compilation.
 Download failures can be retried; partial toolchain archives are resumed.
 
+If Windows SmartScreen or your antivirus warns about MKDSrust.exe, it is a false
+positive (the launcher is not code-signed yet, and it downloads a compiler and
+builds a program). Check the file against SHA256SUMS.txt on the release page,
+and see docs/ANTIVIRUS.md in the repository for what to do and how to report it.
+
 The executable contains project source, not a ROM, Nintendo game assets or
 translated game code. These are produced only on your computer from your ROM.
 Do not distribute generated games, generated source or extracted assets.
