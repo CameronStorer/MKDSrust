@@ -11,10 +11,19 @@ _Status: draft of 2026-11-11, based on four research reports in [docs/research/]
 [community tools](research/community.md), [DS code injection](research/ds_injection.md),
 [recompilation projects and their mod systems](research/recomp_mods.md), [app architecture and format libraries](research/tauri_formats.md)._
 
+## Current focus (2026-12-06)
+
+**A seamless native PC game, set up and started the same way everywhere, including through
+[RecompLauncher](https://recomplauncher.com/game/mkdsrust).** Since 2.0.0 there is no launcher window: `MKDSrust`
+asks for the ROM once, builds and starts the game, and from then on starts the game directly (after an update it
+rebuilds from the copy of the ROM it kept, never asking again). Everything else is in the game's F10 menu, vanilla by
+default. Readable Rust work resumes once this experience is complete on every platform. No paid services: code
+signing only through a free program.
+
 ## Principles
 
 0. **Vanilla first.** A build plays exactly like the DS; the built-in mods are switched on in the game's F10 menu
-   (or the launcher) and apply at the next start. Windows, Linux (Steam Deck), and later Android.
+   (or RecompLauncher's settings) and apply at the next start. Windows, Linux (Steam Deck), and later Android.
 
 1. **Your ROM, your machine.** We ship our tools; the game comes from your dump. Nothing derived from Nintendo is
    committed to this repository or published by it.
@@ -88,8 +97,8 @@ _Status: draft of 2026-11-11, based on four research reports in [docs/research/]
 | 2 | Decomp-only path | Source and assets without a compiler (76 s, no toolchain); Build card offers it; full Build page with component toggles comes with milestone 4 | Done (0.8.0) |
 | 3 | Saves | Import save (shows its progress; melonDS/flashcart .sav, DeSmuME .dsv), export, unlock all on a separate test save; per-user data no longer copied into portable installs | Done |
 | 3a | Friendlier installs (0.9) | Built-in mods switch on and off without a rebuild (`Mods` in settings.txt; Settings > Built-in mods); the ROM is kept after the first build; rebuilds update the game in place (3 min instead of 15); `game.exe` starts on a double-click and carries the MKDSrust icon; install layout `Game/`, `Saves/`, `System/` with automatic migration; Windows and Linux CI and draft releases from tags; two generator fixes found by vbinot100 (MKDSrust-Couch) | Done |
-| 3b | Profiles | Each profile has its own mods, textures, settings, save and game folder; switch freely; originals never touched; the launcher reopens where you left off (profile, project, tab) | Done (1.0.0): own settings, built-in mods, controls, saves and online profile per profile; next: textures and a game folder per profile |
-| 4 | One app | Docking egui app: Build page with obvious component toggles (sizes, times), Toolbox rebuilt as tabs, mod projects as tabs (open/save), tied to profiles | Planned |
+| 3b | Profiles | Each profile has its own mods, textures, settings, save and game folder; switch freely; originals never touched; the launcher reopens where you left off (profile, project, tab) | Done (1.0.0); its launcher screens were removed in 2.0.0 (profiles stay readable, none are made) |
+| 4 | One program (2.0.0) | No launcher window: `MKDSrust` asks for the ROM once (or takes a `.nds`/`.zip` given, dropped or beside it), builds with a progress window and starts the game; later starts go straight to the game, updates rebuild from the kept ROM. Saves (import, export, everything unlocked) and exact timing moved into F10 > System; RecompLauncher manifest with zipped ROMs, online and LAN choices, the test save and exit codes; readable Rust as `--readable-source`. Dropped: the mod site browser, compiled mods, shortcuts, profiles and texture screens | Done (2.0.0) |
 | 5 | Mod API with two backends | Hooks on named functions (replace/before/after/decision/events), `mod.toml`, conflict check; PC build; DS backend first via NCPatcher with generated C stubs, then our own injector on ds-rom; DS-compatibility check (code size, heap, hardware limits); BPS/xdelta export | Planned |
 | 5b | First-party example mods | Smarter CPU racers (DS tier + extra features when the 133 MHz DSi clock is detected), tricks anywhere (when the kart gets real air, no track edits), real 200cc, item-distribution editor, alt skins, speedrun quality-of-life, music/cup tables as data | Planned |
 | 3c | Faster first builds | No flat-mode copies in player builds (done: -2 min, game -15%); then a precompiled runtime per platform and version, downloaded by the launcher (only the code generated from the ROM is compiled; Linux links with Rust's own linker, so no system packages are needed); same game code and speed, checked by identical races | Done (1.0.0) |
@@ -97,7 +106,7 @@ _Status: draft of 2026-11-11, based on four research reports in [docs/research/]
 | 3d | Steam Deck build | A Deck package that needs no compiler or system packages (precompiled runtime from 3c), Deck controls and screen defaults, Steam shortcut | Done (1.0.0): Linux build without packages, fullscreen side-by-side defaults on a Deck, Settings > Add to Steam |
 | 4b | LAN and online play | Without Couch, each player on their own PC: the game's Multiplayer menu shows neighbouring groups on the same network, as DS consoles nearby would (Couch's emulated DS wireless over the LAN instead of one PC). Internet play through the existing Nintendo WFC replacement servers (Wiimmfi and others that support MKDS) by emulating the DS's Wi-Fi in infrastructure mode, following each server's rules | Done (1.0.0): Local network play and Online play (WiiLink WFC) mods; next: more servers, matches tested with other players |
 | 4c | Android | An APK release next to Windows and Linux (Steam Deck is the Linux build): the game built for Android from your own ROM; touch screen and controllers | In progress (separate worker) |
-| 4d | Antivirus false positives | Some Windows antivirus tools flag the launcher (an unsigned program that downloads a toolchain and compiles code): code signing, reporting false positives to Microsoft, and docs | Started (1.0.0): manifest, checksums, docs/ANTIVIRUS.md; next: code signing, vendor reports per release |
+| 4d | Antivirus false positives | Some Windows antivirus tools flag the launcher (an unsigned program that downloads a toolchain and compiles code): code signing, reporting false positives to Microsoft, and docs | Started (1.0.0): manifest, checksums, docs/ANTIVIRUS.md; next: vendor reports per release; code signing only through a free program (no paid certificate) |
 | 6 | Community | Mod sharing, templates, docs for modders and their AI tools | Planned |
 | ∞ | Readability and decoupling | More functions as plain, typed, structured Rust without the simulated DS; smaller, faster builds as a result | Ongoing |
 
