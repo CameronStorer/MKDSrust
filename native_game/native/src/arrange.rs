@@ -445,6 +445,8 @@ mod couch_v09_geometry_tests {
         let p=arrange_couch(Scene::Select,1280.0,400.0,184);
         let b=p.iter().find(|p|p.key==Key::Bottom).unwrap();
         assert!(b.dst[0]>=0.0 && b.dst[1]>=0.0 && b.dst[0]+b.dst[2]<=1280.01 && b.dst[1]+b.dst[3]<=400.01);
-        assert_eq!(touch(&p,b.dst[0]+b.dst[2]*0.5,b.dst[1]+b.dst[3]*0.5),Some((128,96)));
+        // The centre of the touch screen (within a pixel: the exact middle can round either way).
+        let (x,y)=touch(&p,b.dst[0]+b.dst[2]*0.5,b.dst[1]+b.dst[3]*0.5).unwrap();
+        assert!((127..=128).contains(&x) && (95..=96).contains(&y), "{x},{y}");
     }
 }
