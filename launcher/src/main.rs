@@ -1560,7 +1560,27 @@ fn recomp_prepare() -> i32 {
         say(1.0, "Already built");
         return 0;
     }
+    // Compile progress inside step 4 (0.63-0.79): exact with a precompiled runtime ("Compiled x (k/n)"), else
+    // Cargo's "Compiling x" lines against a typical first build (about 470 crates).
+    let mut cargo_crates = 0u32;
     let mut log = |line: String| {
+        let t = line.trim_start();
+        if let Some(rest) = t.strip_prefix("Compiled ") {
+            if let Some((name, count)) = rest.rsplit_once(" (") {
+                if let Some((k, n)) = count.trim_end_matches(')').split_once('/') {
+                    if let (Ok(k), Ok(n)) = (k.parse::<f32>(), n.parse::<f32>()) {
+                        say(0.63 + 0.16 * (k / n.max(1.0)).min(1.0), &format!("Compiling {name} ({} of {})", k as u32, n as u32));
+                        return;
+                    }
+                }
+            }
+        }
+        if let Some(rest) = t.strip_prefix("Compiling ") {
+            cargo_crates += 1;
+            let name = rest.split_whitespace().next().unwrap_or(rest);
+            say(0.63 + 0.16 * (cargo_crates as f32 / 470.0).min(0.99), &format!("Compiling {name} ({cargo_crates} crates so far)"));
+            return;
+        }
         // The build's own steps "[n/5] ..." move the bar; everything else is printed for the full log.
         if let Some(rest) = line.strip_prefix('[') {
             if let Some((step, text)) = rest.split_once("] ") {
