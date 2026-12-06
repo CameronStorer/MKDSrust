@@ -64,6 +64,13 @@ pub fn data_dir() -> Option<PathBuf> {
     game_data(&std::env::current_exe().ok()?, std::env::var_os("MKDS_DATA_DIR").filter(|s| !s.is_empty()).map(PathBuf::from))
 }
 pub fn select(exe: &Path, legacy: &Path, disabled: bool) -> (PathBuf, bool) {
+    // RecompLauncher passes the one folder a game may write in ({data}); everything goes there, in the same layout.
+    if let Some(data) = std::env::var_os("RECOMPLAUNCHER_DATA").filter(|d| !d.is_empty()) {
+        let base = PathBuf::from(data);
+        if std::fs::create_dir_all(&base).is_ok() {
+            return (migrate(&base), true);
+        }
+    }
     let Some(mut base) = exe.parent() else { return (legacy.to_owned(), false) };
     // A launcher copy inside a built game (`<install>/games/<id>/play.exe`, made by launchers before 0.9) belongs to
     // the install around it: using its own folder would start a second, empty install inside the game.

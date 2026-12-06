@@ -1505,7 +1505,125 @@ fn play_from_shortcut() -> bool {
         return false;
     }
     let save = saves_ui::active_test_save(prefs.test_save, &prefs.output);
-    build::launch_detached(&prefs.output, &[], &borrow_env(&play_env(prefs.accuracy, false, save.as_deref()))).is_ok()
+    let env = play_env(prefs.accuracy, false, save.as_deref());
+    // Under RecompLauncher, stay until the game closes (it times the session and reports a crash by the exit code).
+    if std::env::var("RECOMPLAUNCHER").as_deref() == Ok("1") {
+        let code = build::launch_with_env(&prefs.output, &[], &borrow_env(&env)).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            1
+        });
+        std::process::exit(code);
+    }
+    build::launch_detached(&prefs.output, &[], &borrow_env(&env)).is_ok()
+}
+
+/// RecompLauncher's setup step (`MKDSrust --prepare [--rom=<the player's .nds>]`): builds the game into the data
+/// folder without a window, printing `progress <0-1> <text>` lines, and never asks anything. With no ROM given it
+/// uses the copy it kept after an earlier build (`keeps_copy`). When the game is already built by this version from
+/// the same ROM it prints `progress 1 Already built`. The game starts vanilla; built-in mods are in its F10 menu.
+fn recomp_prepare() -> i32 {
+    use std::io::Write;
+    fn say(progress: f32, text: &str) {
+        println!("progress {progress:.2} {text}");
+        let _ = std::io::stdout().flush();
+    }
+    let dir = data_dir();
+    let given = std::env::args().find_map(|a| a.strip_prefix("--rom=").map(PathBuf::from)).filter(|p| !p.as_os_str().is_empty());
+    let Some(rom_path) = given.clone().or_else(|| Some(kept_rom(&dir)).filter(|p| p.is_file())) else {
+        println!("wrong-input game No copy of the game. Choose your Mario Kart DS (USA) cartridge dump (.nds).");
+        return 1;
+    };
+    say(0.01, "Checking your copy of the game");
+    let info = match rom::inspect_rom(&rom_path) {
+        Ok(i) if i.reference_match => i,
+        Ok(i) => {
+            println!("wrong-input game This is not the cartridge MKDSrust needs ({}). Choose a clean dump of Mario Kart DS (USA), revision 0, game code AMCE.", i.compatibility);
+            return 1;
+        }
+        Err(e) => {
+            println!("wrong-input game This file is not a Nintendo DS ROM ({e}). Choose your Mario Kart DS (USA) .nds.");
+            return 1;
+        }
+    };
+    let mut prefs: Preferences = std::fs::read(dir.join("launcher.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let output = build::default_output(&info);
+    let stamp = fingerprint();
+    let built_from = std::fs::read(output.join("manifest.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|m| m["rom"]["sha256"].as_str().map(String::from));
+    if prefs.fingerprint == stamp && built_from.as_deref() == Some(info.sha256.as_str()) && prefs.output == output {
+        say(1.0, "Already built");
+        return 0;
+    }
+    let mut log = |line: String| {
+        // The build's own steps "[n/5] ..." move the bar; everything else is printed for the full log.
+        if let Some(rest) = line.strip_prefix('[') {
+            if let Some((step, text)) = rest.split_once("] ") {
+                if let Some((n, total)) = step.split_once('/') {
+                    if let (Ok(n), Ok(total)) = (n.parse::<f32>(), total.parse::<f32>()) {
+                        say(0.15 + 0.8 * (n - 1.0) / total.max(1.0), text);
+                        return;
+                    }
+                }
+            }
+        }
+        println!("{line}");
+        let _ = std::io::stdout().flush();
+    };
+    say(0.03, "Unpacking MKDSrust");
+    let source = match portable::source(&dir, &mut log) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("Could not unpack MKDSrust: {e}");
+            return 1;
+        }
+    };
+    say(0.06, "Getting the Rust compiler (first time only: a few hundred MB)");
+    let toolchain = match portable::install(&dir, &mut log) {
+        Ok(t) => t,
+        Err(e) => {
+            println!("Could not set up the Rust compiler: {e}");
+            return 1;
+        }
+    };
+    let generator = portable::generator(&dir, &source);
+    let opts = build::RecompileOptions {
+        source,
+        output: output.clone(),
+        allow_unverified: false,
+        offline: false,
+        allow_incomplete: false,
+        keep_source: false,
+        mods: Vec::new(),
+        with_acceptance: false,
+        jobs: None,
+        cache_dir: Some(build::default_cache_dir()),
+        with_interpreter: false,
+        generator,
+        source_only: false,
+    };
+    say(0.12, "Building the game from your cartridge (the first build takes several minutes)");
+    if let Err(e) = build::recompile_with_toolchain(&info, &opts, Some(&toolchain), &mut log) {
+        println!("The build stopped: {e}");
+        return 1;
+    }
+    if let Err(e) = keep_rom(&dir, &rom_path) {
+        println!("Could not keep a copy of your ROM for later builds: {e}");
+    }
+    prefs.rom = given.unwrap_or(rom_path);
+    prefs.output = output;
+    prefs.fingerprint = stamp;
+    prefs.setup_done = true;
+    prefs.last_build = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs().to_string();
+    if let Ok(bytes) = serde_json::to_vec_pretty(&prefs) {
+        let _ = std::fs::write(dir.join("launcher.json"), bytes);
+    }
+    say(1.0, "Ready to play");
+    0
 }
 
 /// Creates `MKDSrust.lnk` on the desktop: this launcher with `--play`, its icon, starting in its folder.
@@ -1532,6 +1650,10 @@ fn create_shortcut() -> Result<PathBuf, String> {
 
 fn main() -> eframe::Result<()> {
     portable::initialize();
+    // RecompLauncher's setup step: build the game without a window (see `recomp_prepare`).
+    if std::env::args().any(|a| a == "--prepare") {
+        std::process::exit(recomp_prepare());
+    }
     if std::env::args().any(|a| a == "--play") && play_from_shortcut() {
         return Ok(());
     }

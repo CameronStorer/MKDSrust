@@ -16,6 +16,7 @@ rm -rf pkg && mkdir -p pkg/MKDSrust
 cp launcher/target/release/MKDSrust pkg/MKDSrust/
 cp launcher/README-linux.txt pkg/MKDSrust/README.txt
 cp LICENSE pkg/MKDSrust/
+cp recomplauncher.json pkg/MKDSrust/
 tar -C pkg -czf MKDSrust-linux-x64.tar.gz MKDSrust
 # Files written in the container belong to root; let the runner clean up.
 chmod -R a+rwX pkg launcher/target MKDSrust-linux-x64.tar.gz

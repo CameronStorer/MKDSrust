@@ -4,6 +4,8 @@
 
 # MKDSrust: Mario Kart DS native PC port
 
+<p align="center"><a href="https://recomplauncher.com/game/mkdsrust"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
+
 **Play Mario Kart DS natively on Windows and Linux, in widescreen, and mod it.**
 
 MKDSrust is a static recompilation and decompilation of **Mario Kart DS** in Rust. It turns your own dumped
@@ -13,10 +15,14 @@ exactly like the DS (frame for frame in accuracy mode).
 
 - **Download, pick your ROM, play.** The [launcher](https://github.com/CameronStorer/MKDSrust/releases/latest)
   sets everything up itself: no Visual Studio, no Rust install. After the first build your ROM is not needed again.
-- **Mods built in.** Every official mod ships inside the game: switch it on or off in the launcher's Settings and it
-  applies the next time you play, no rebuild. First official mod: [Widescreen](Mods/widescreen): 16:10, 16:9 or
-  21:9, a see-through track map overlay, and the **Combined** layout that rearranges the whole game (menus, race,
-  results) into one widescreen picture, no second screen needed.
+- **Vanilla first, mods built in.** A build plays exactly like the DS. The built-in mods ship inside the game: switch
+  them on in the game's F10 menu (Mods) or the launcher, and they apply the next time you play, no rebuild.
+  [Widescreen](Mods/widescreen): 16:10, 16:9 or 21:9, the race HUD at the screen edges, a track-and-heads map
+  overlay, and the **Combined** layout that puts the whole game in one widescreen picture.
+  [Couch](Mods/couch) (experimental): split screen for 2-4 players, one controller each.
+  [Camera](Mods/camera): zoom out and hold Y for a rear view.
+- **Also on [RecompLauncher](https://recomplauncher.com/game/mkdsrust):** pick your ROM there and it builds,
+  updates and starts MKDSrust for you (`recomplauncher.json`).
 - **Readable source.** Every build includes the generated Rust for your copy of the game, with real function
   and field names.
 
@@ -206,13 +212,18 @@ all other trademarks belong to their respective owners.
 ## Community projects
 
 - [MKDSrust-Couch](https://github.com/vbinot100/MKDSrust-Couch) by vbinot100: local split-screen multiplayer for 2-4
-  players on one screen (made for the Steam Deck), with a shared map, rear-view camera and adjustable zoom.
+  players on one screen (made for the Steam Deck), with a shared map, rear-view camera and adjustable zoom. Now
+  built into MKDSrust as the Couch and Camera mods.
 
 ## Credits
 
-- [vbinot100](https://github.com/vbinot100) ([MKDSrust-Couch](https://github.com/vbinot100/MKDSrust-Couch)): found
-  and fixed two generator bugs: a Thumb switch table cut short by a guard that was not its bound, and the missing
-  mission 1-2 code entry point.
+- [vbinot100](https://github.com/vbinot100) ([MKDSrust-Couch](https://github.com/vbinot100/MKDSrust-Couch)): the
+  Couch split-screen multiplayer (local wireless between the players' games, shared map, guests' sound, microphone
+  on a button) and the Camera mod (zoom, rear view); and two generator fixes: a Thumb switch table cut short by a
+  guard that was not its bound, and the missing mission 1-2 code entry point.
+- [DS-Kart-Recompiled](https://github.com/AlonsoTlol/DS-Kart-Recompiled) (MIT): the protocol layouts Couch's
+  wireless and microphone services follow ([notice](LICENSES/DS-Kart-Recompiled-MIT.txt)).
+- [RecompLauncher](https://recomplauncher.com): installs, builds and starts MKDSrust from its catalog.
 
 - [Wiicompiled](https://github.com/patchzyy/Wiicompiled): static recompilation and platform design inspiration.
 - [Wheel Wizard](https://github.com/TeamWheelWizard/WheelWizard): launcher workflow inspiration.
