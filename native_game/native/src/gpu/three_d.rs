@@ -522,7 +522,8 @@ mod tests {
                     color,
                     st: [0, 0],
                 })
-                .to_vec(),
+                .into_iter()
+                .collect(),
             attr,
             tex_param: 0,
             pltt_base: 0,

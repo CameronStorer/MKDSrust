@@ -333,7 +333,7 @@ mod tests {
     const VP: [u8; 4] = [0, 0, 255, 191];
 
     fn tri(a: (i32, i32), b: (i32, i32), c: (i32, i32), z: i32, color: u16) -> Polygon {
-        Polygon { verts: vec![vert(a.0, a.1, z, 4096, color), vert(b.0, b.1, z, 4096, color), vert(c.0, c.1, z, 4096, color)], attr: ATTR, tex_param: 0, pltt_base: 0 }
+        Polygon { verts: vec![vert(a.0, a.1, z, 4096, color), vert(b.0, b.1, z, 4096, color), vert(c.0, c.1, z, 4096, color)].into(), attr: ATTR, tex_param: 0, pltt_base: 0 }
     }
     fn px(f: &Frame, x: usize, y: usize) -> u32 {
         f.color[y * W + x]
@@ -499,7 +499,7 @@ mod tests {
             }
         }
         let mut quad = Polygon {
-            verts: vec![vert(-4000, -3000, 0, 4096, WHITE), vert(4000, -3000, 0, 4096, WHITE), vert(4000, 3000, 0, 4096, WHITE), vert(-4000, 3000, 0, 4096, WHITE)],
+            verts: vec![vert(-4000, -3000, 0, 4096, WHITE), vert(4000, -3000, 0, 4096, WHITE), vert(4000, 3000, 0, 4096, WHITE), vert(-4000, 3000, 0, 4096, WHITE)].into(),
             attr: ATTR,
             tex_param: 7 << 26, // direct colour, 8x8, offset 0, no repeat
             pltt_base: 0,
@@ -519,7 +519,7 @@ mod tests {
     fn polygons_crossing_the_eye_plane_are_clipped_not_dropped() {
         // one vertex behind the camera (w < 0): the visible part must still be drawn
         let p = Polygon {
-            verts: vec![vert(-2000, -2000, 1000, 4096, RED), vert(2000, -2000, 1000, 4096, RED), vert(0, 8000, -9000, -4096, RED)],
+            verts: vec![vert(-2000, -2000, 1000, 4096, RED), vert(2000, -2000, 1000, 4096, RED), vert(0, 8000, -9000, -4096, RED)].into(),
             attr: ATTR,
             tex_param: 0,
             pltt_base: 0,

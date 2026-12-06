@@ -58,7 +58,13 @@ pub struct Dispatcher {
     /// non-overlay segments last loaded (to rebuild `fixed` when the natives change).
     natives: Cell<&'static [Native]>,
     fixed_loaded: RefCell<Vec<&'static str>>,
+    /// Direct-mapped cache in front of [`Dispatcher::get`]'s two maps: (pc, `cache_gen` when stored, result).
+    /// Every change to `fixed` or `overlay` bumps `cache_gen`, which makes all entries stale at once.
+    cache: Box<[Cell<(u32, u32, Option<LiftedFn>)>]>,
+    cache_gen: Cell<u32>,
 }
+
+const CACHE_SLOTS: usize = 4096;
 
 impl Dispatcher {
     /// Code of the segments in `loaded` (`arm9_main`, `arm9_autoload1_itcm`, and the overlays
@@ -73,6 +79,8 @@ impl Dispatcher {
             windows: RefCell::new(Vec::new()),
             generation: Cell::new(0),
             miss_refresh: Cell::new(u64::MAX),
+            cache: (0..CACHE_SLOTS).map(|_| Cell::new((0, 0, None))).collect(),
+            cache_gen: Cell::new(1),
             interpreted: Cell::new(0),
             error: RefCell::new(None),
             natives: Cell::new(&[]),
@@ -118,16 +126,16 @@ impl Dispatcher {
     pub fn set_natives(&self, natives: &'static [Native]) {
         self.natives.set(natives);
         let fixed = self.fixed_loaded.borrow().clone();
-        *self.fixed.borrow_mut() = self.build(&fixed, false);
+        self.stale(); *self.fixed.borrow_mut() = self.build(&fixed, false);
         let resident = self.resident.borrow().clone();
-        *self.overlay.borrow_mut() = self.build(&resident, true);
+        self.stale(); *self.overlay.borrow_mut() = self.build(&resident, true);
     }
 
     /// Replaces the dispatchable segments with `loaded`.
     pub fn set_loaded(&self, loaded: &[&str]) {
         *self.fixed_loaded.borrow_mut() = self.segment_names(loaded.iter().copied().filter(|s| !crate::residency::is_overlay(s)));
-        *self.fixed.borrow_mut() = self.build(loaded, false);
-        *self.overlay.borrow_mut() = self.build(loaded, true);
+        self.stale(); *self.fixed.borrow_mut() = self.build(loaded, false);
+        self.stale(); *self.overlay.borrow_mut() = self.build(loaded, true);
         *self.resident.borrow_mut() = self.segment_names(loaded.iter().copied().filter(|s| crate::residency::is_overlay(s)));
     }
 
@@ -167,6 +175,7 @@ impl Dispatcher {
     pub fn invalidate_overlays(&self) {
         self.generation.set(self.generation.get().wrapping_add(1));
         if !self.resident.borrow().is_empty() {
+            self.stale();
             self.overlay.borrow_mut().clear();
             self.resident.borrow_mut().clear();
         }
@@ -283,7 +292,7 @@ impl Dispatcher {
             cur.len() == resident.len() && cur.iter().zip(&resident).all(|(a, b)| a == b)
         };
         if !unchanged {
-            *self.overlay.borrow_mut() = self.build(&resident, true);
+            self.stale(); *self.overlay.borrow_mut() = self.build(&resident, true);
             *self.resident.borrow_mut() = resident.clone();
         }
         resident
@@ -292,10 +301,35 @@ impl Dispatcher {
     /// The lifted function containing block `pc`, if any (for flat run loops).
     #[inline]
     pub fn get(&self, pc: u32) -> Option<LiftedFn> {
+        let slot = &self.cache[(pc as usize >> 1) & (CACHE_SLOTS - 1)];
+        let (key, stamp, f) = slot.get();
+        if key == pc && stamp == self.cache_gen.get() {
+            return f;
+        }
+        let f = self.get_uncached(pc);
+        slot.set((pc, self.cache_gen.get(), f));
+        f
+    }
+
+    fn get_uncached(&self, pc: u32) -> Option<LiftedFn> {
         if let Some(&f) = self.fixed.borrow().get(&pc) {
             return Some(f);
         }
         self.overlay.borrow().get(&pc).copied()
+    }
+
+    /// Makes every cached lookup stale (the maps are about to change).
+    fn stale(&self) {
+        let next = self.cache_gen.get().wrapping_add(1);
+        if next == 0 {
+            // After 2^32 changes: old generations come round again, so empty the cache.
+            for slot in self.cache.iter() {
+                slot.set((0, 0, None));
+            }
+            self.cache_gen.set(1);
+        } else {
+            self.cache_gen.set(next);
+        }
     }
 
     #[inline]

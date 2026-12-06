@@ -635,11 +635,7 @@ impl View<'_> {
             crate::hle7::snd::log::read(a, self.s.last_recv, n, self.s.trace_pc, &self.s.wram);
             return self.s.last_recv;
         }
-        let get = |buf: &[u8], o: usize| {
-            (0..n).fold(0u32, |v, i| {
-                v | (buf[(o + i) % buf.len()] as u32) << (8 * i)
-            })
-        };
+        let get = |buf: &[u8], o: usize| crate::ds_mem::rd(buf, o, n);
         match self.region(a) {
             Region::Bios(o) => get(&self.s.bios, o),
             Region::Main(o) => {
@@ -675,12 +671,7 @@ impl View<'_> {
                 self.s.icache[i as usize] = None;
             }
         }
-        let put = |buf: &mut [u8], o: usize| {
-            let len = buf.len();
-            for i in 0..n {
-                buf[(o + i) % len] = (v >> (8 * i)) as u8;
-            }
-        };
+        let put = |buf: &mut [u8], o: usize| crate::ds_mem::wr(buf, o, n, v);
         match self.region(a) {
             Region::Main(o) => {
                 crate::hle7::snd::log::main_write(a, v, n, self.s.trace_pc);

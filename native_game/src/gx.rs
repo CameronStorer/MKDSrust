@@ -53,9 +53,81 @@ pub struct Vertex {
     pub st: [i16; 2],
 }
 
+/// A polygon's vertices, held inline: the geometry engine makes triangles and quads, so a polygon never has more
+/// than four. Reads like a slice (`len`, indexing, `iter`); no allocation per polygon.
+#[derive(Clone, Copy, Default)]
+pub struct Verts {
+    len: u8,
+    v: [Vertex; Verts::MAX],
+}
+
+impl Verts {
+    pub const MAX: usize = 4;
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// Panics past [`Verts::MAX`] vertices.
+    pub fn push(&mut self, v: Vertex) {
+        assert!((self.len as usize) < Self::MAX, "a polygon has at most {} vertices", Self::MAX);
+        self.v[self.len as usize] = v;
+        self.len += 1;
+    }
+}
+
+impl std::ops::Deref for Verts {
+    type Target = [Vertex];
+    fn deref(&self) -> &[Vertex] {
+        &self.v[..self.len as usize]
+    }
+}
+impl std::ops::DerefMut for Verts {
+    fn deref_mut(&mut self) -> &mut [Vertex] {
+        &mut self.v[..self.len as usize]
+    }
+}
+impl PartialEq for Verts {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+impl Eq for Verts {}
+impl std::fmt::Debug for Verts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+impl FromIterator<Vertex> for Verts {
+    fn from_iter<I: IntoIterator<Item = Vertex>>(iter: I) -> Self {
+        let mut out = Verts::new();
+        for v in iter {
+            out.push(v);
+        }
+        out
+    }
+}
+impl From<Vec<Vertex>> for Verts {
+    fn from(v: Vec<Vertex>) -> Self {
+        v.into_iter().collect()
+    }
+}
+impl<'a> IntoIterator for &'a Verts {
+    type Item = &'a Vertex;
+    type IntoIter = std::slice::Iter<'a, Vertex>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+impl<'a> IntoIterator for &'a mut Verts {
+    type Item = &'a mut Vertex;
+    type IntoIter = std::slice::IterMut<'a, Vertex>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Polygon {
-    pub verts: Vec<Vertex>,
+    pub verts: Verts,
     pub attr: u32,
     pub tex_param: u32,
     pub pltt_base: u32,
@@ -203,9 +275,9 @@ impl Gx {
                     }
                     self.params.push(value);
                     if self.params.len() == n {
-                        let p = std::mem::take(&mut self.params);
+                        let (p, n) = self.take_params();
                         self.need = 0;
-                        self.exec(cmd, &p);
+                        self.exec(cmd, &p[..n]);
                     }
                 }
             }
@@ -225,10 +297,10 @@ impl Gx {
         if self.need > 0 {
             self.params.push(w);
             if self.params.len() == self.need {
-                let p = std::mem::take(&mut self.params);
+                let (p, n) = self.take_params();
                 self.need = 0;
                 let c = self.cur;
-                self.exec(c, &p);
+                self.exec(c, &p[..n]);
                 self.advance();
             }
             return;
@@ -243,6 +315,16 @@ impl Gx {
             }
             self.advance();
         }
+    }
+
+    /// The collected parameters, copied out (a command has at most 32), leaving the buffer empty but allocated:
+    /// moving the buffer out freed and re-grew it for every geometry command.
+    fn take_params(&mut self) -> ([u32; 32], usize) {
+        let mut p = [0u32; 32];
+        let n = self.params.len();
+        p[..n].copy_from_slice(&self.params);
+        self.params.clear();
+        (p, n)
     }
 
     /// Start the next queued command; run those without parameters at once.
@@ -811,8 +893,8 @@ mod toon_tests {
         io[0x380 + 2 * 5..0x380 + 2 * 5 + 2].copy_from_slice(&0x7c1fu16.to_le_bytes());
         let v = |color| Vertex { clip: [0; 4], color, st: [0; 2] };
         let mut polys = vec![
-            Polygon { verts: vec![v(5), v(0x03e5)], attr: 2 << 4 | 0x1f << 16, tex_param: 0, pltt_base: 0 },
-            Polygon { verts: vec![v(5)], attr: 0, tex_param: 0, pltt_base: 0 },
+            Polygon { verts: vec![v(5), v(0x03e5)].into(), attr: 2 << 4 | 0x1f << 16, tex_param: 0, pltt_base: 0 },
+            Polygon { verts: vec![v(5)].into(), attr: 0, tex_param: 0, pltt_base: 0 },
         ];
         resolve_toon(&mut polys, &io);
         assert_eq!((polys[0].verts[0].color, polys[0].verts[1].color), (0x7c1f, 0x7c1f), "red 5 -> entry 5");
@@ -822,7 +904,7 @@ mod toon_tests {
         resolve_toon(&mut polys, &io);
         assert_eq!(polys, again, "applying twice changes nothing");
         io[0x60] = 2; // highlight shading: left alone
-        let mut hl = vec![Polygon { verts: vec![v(5)], attr: 2 << 4, tex_param: 0, pltt_base: 0 }];
+        let mut hl = vec![Polygon { verts: vec![v(5)].into(), attr: 2 << 4, tex_param: 0, pltt_base: 0 }];
         resolve_toon(&mut hl, &io);
         assert_eq!(hl[0].verts[0].color, 5);
     }

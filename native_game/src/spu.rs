@@ -180,11 +180,22 @@ impl Spu {
         let mut out = Vec::with_capacity(frames);
         let enabled = self.soundcnt & 0x8000 != 0;
         let master = (self.soundcnt & 0x7F) as i64;
+        let rate = self.output_rate as u64;
+        let (whole, part) = (TIMER_HZ / rate, TIMER_HZ % rate);
         for _ in 0..frames {
-            // timer ticks that elapse during one output sample
-            self.frac += TIMER_HZ;
-            let ticks = self.frac / self.output_rate as u64;
-            self.frac %= self.output_rate as u64;
+            // timer ticks that elapse during one output sample: `(frac + TIMER_HZ) / rate`, remainder kept in
+            // `frac`. With `frac < rate` that is `whole` plus a carry, without a division per sample.
+            let ticks = if self.frac < rate {
+                let f = self.frac + part;
+                let carry = f >= rate;
+                self.frac = if carry { f - rate } else { f };
+                whole + carry as u64
+            } else {
+                self.frac += TIMER_HZ;
+                let ticks = self.frac / rate;
+                self.frac %= rate;
+                ticks
+            };
             let (mut l, mut r) = (0i64, 0i64);
             for n in 0..16 {
                 let c = &mut self.ch[n];
@@ -216,8 +227,14 @@ impl Spu {
     fn advance(c: &mut Channel, n: usize, mem: &mut dyn Mem, ticks: u64) {
         let period = 0x10000u64 - c.tmr as u64;
         c.acc += ticks;
-        let steps = c.acc / period;
-        c.acc %= period;
+        // Usually less than one period has built up: no division then.
+        let steps = if c.acc < period {
+            0
+        } else {
+            let steps = c.acc / period;
+            c.acc %= period;
+            steps
+        };
         for _ in 0..steps {
             if !Self::step(c, n, mem) {
                 c.cnt &= !0x8000_0000; // finished

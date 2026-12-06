@@ -437,7 +437,23 @@ impl Probe {
     }
 }
 
-fn rd(buf: &[u8], off: usize, n: usize) -> u32 {
+/// Little-endian `n`-byte read at `off`, wrapping at the end of `buf`. The common, unwrapped case is one load:
+/// the byte loop with a modulo per byte (a division) was the bus's main cost.
+#[inline]
+pub(crate) fn rd(buf: &[u8], off: usize, n: usize) -> u32 {
+    if let Some(b) = buf.get(off..off.wrapping_add(n)) {
+        return match n {
+            4 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+            2 => u16::from_le_bytes([b[0], b[1]]) as u32,
+            1 => b[0] as u32,
+            _ => rd_wrapping(buf, off, n),
+        };
+    }
+    rd_wrapping(buf, off, n)
+}
+
+#[cold]
+fn rd_wrapping(buf: &[u8], off: usize, n: usize) -> u32 {
     let mut v = 0u32;
     for i in 0..n {
         v |= (buf[(off + i) % buf.len()] as u32) << (8 * i);
@@ -445,7 +461,22 @@ fn rd(buf: &[u8], off: usize, n: usize) -> u32 {
     v
 }
 
-fn wr(buf: &mut [u8], off: usize, n: usize, v: u32) {
+/// Little-endian `n`-byte write at `off`, wrapping at the end of `buf` (see [`rd`]).
+#[inline]
+pub(crate) fn wr(buf: &mut [u8], off: usize, n: usize, v: u32) {
+    if let Some(b) = buf.get_mut(off..off.wrapping_add(n)) {
+        match n {
+            4 => return b.copy_from_slice(&v.to_le_bytes()),
+            2 => return b.copy_from_slice(&(v as u16).to_le_bytes()),
+            1 => return b[0] = v as u8,
+            _ => {}
+        }
+    }
+    wr_wrapping(buf, off, n, v)
+}
+
+#[cold]
+fn wr_wrapping(buf: &mut [u8], off: usize, n: usize, v: u32) {
     let len = buf.len();
     for i in 0..n {
         buf[(off + i) % len] = (v >> (8 * i)) as u8;
@@ -720,7 +751,31 @@ impl Bus {
         }
     }
 
+    /// DTCM or main RAM (0x02xxxxxx), as `locate` resolves them: most guest accesses. `None` elsewhere.
+    #[inline(always)]
+    fn ram_fast(&self, a: u32) -> Option<(bool, usize)> {
+        if a >> 24 != 0x02 {
+            return None;
+        }
+        if let Some(b) = self.dtcm_base {
+            if a >= b && a < b + DTCM_SIZE as u32 {
+                return Some((true, (a - b) as usize));
+            }
+        }
+        Some((false, (a & 0x3F_FFFF) as usize))
+    }
+
+    #[inline]
     fn read(&mut self, a: u32, n: usize) -> u32 {
+        match self.ram_fast(a) {
+            Some((true, off)) => rd(&self.dtcm, off, n),
+            Some((false, off)) => rd(&self.main, off, n),
+            None => self.read_other(a, n),
+        }
+    }
+
+    #[inline(never)]
+    fn read_other(&mut self, a: u32, n: usize) -> u32 {
         if a & !3 == 0x0410_0000 {
             // IPCFIFORECV: pop the oldest word; reading an empty FIFO sets the error flag and repeats the last word
             return match self.fifo_in.pop_front() {
@@ -768,7 +823,20 @@ impl Bus {
         }
     }
 
+    #[inline]
     fn write(&mut self, a: u32, n: usize, v: u32) {
+        match self.ram_fast(a) {
+            Some((true, off)) => wr(&mut self.dtcm, off, n, v),
+            Some((false, off)) => {
+                self.note_main_write(off, n);
+                wr(&mut self.main, off, n, v)
+            }
+            None => self.write_other(a, n, v),
+        }
+    }
+
+    #[inline(never)]
+    fn write_other(&mut self, a: u32, n: usize, v: u32) {
         if a >> 13 == IO_BASE >> 13 {
             return self.write_io((a - IO_BASE) as usize, n, v);
         }
@@ -1083,16 +1151,40 @@ impl Bus {
             _ => 0,
         };
         let (mut s, mut t) = (d.cur_src, d.cur_dst);
-        for _ in 0..d.cur_len {
-            if word {
-                let v = self.read(s & !3, 4);
-                self.write(t & !3, 4, v);
-            } else {
-                let v = self.read(s & !1, 2);
-                self.write(t & !1, 2, v);
+        // Fast path for the common geometry upload: words from plain main RAM (incrementing, clear of DTCM)
+        // into a fixed GX FIFO port. Each word does exactly what `read` + `write` do for those addresses
+        // (main RAM has no read side effects; a FIFO write only logs the word for `sync_gx`), without
+        // decoding both addresses per word.
+        let fifo = t & !3;
+        let span = 4 * d.cur_len as u64;
+        let first = (s & !3) as u64;
+        if word
+            && dst_step == 0
+            && src_step == 4
+            && (0x0400_0400..0x0400_0440).contains(&fifo)
+            && first >> 24 == 2
+            && (first + span - 1) >> 24 == 2
+            && !self.dtcm_base.is_some_and(|b| (b as u64) < first + span && first < b as u64 + DTCM_SIZE as u64)
+        {
+            let off = fifo - IO_BASE;
+            self.gx.reserve(d.cur_len as usize);
+            for _ in 0..d.cur_len {
+                let v = rd(&self.main, ((s & !3) & 0x3F_FFFF) as usize, 4);
+                self.gx.push((off, v, 4));
+                s = s.wrapping_add(4);
             }
-            s = (s as i64 + src_step) as u32;
-            t = (t as i64 + dst_step) as u32;
+        } else {
+            for _ in 0..d.cur_len {
+                if word {
+                    let v = self.read(s & !3, 4);
+                    self.write(t & !3, 4, v);
+                } else {
+                    let v = self.read(s & !1, 2);
+                    self.write(t & !1, 2, v);
+                }
+                s = (s as i64 + src_step) as u32;
+                t = (t as i64 + dst_step) as u32;
+            }
         }
         let d = &mut self.dma[ch];
         d.cur_src = s;

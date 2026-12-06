@@ -197,7 +197,7 @@ pub fn probe(rom: &[u8], image: Vec<u8>, table: &'static [Lifted], budget_m: u64
     machine.sync_gx();
     let layer3d = machine.render_frame3d();
     println!("3D: {} polygons in the last completed frame, {} pending, {} swaps, unknown cmds {:?}, {} 3D pixels", machine.frame_polys.len(), machine.gx.polygons.len(), machine.gx.swaps, machine.gx.unknown.iter().take(8).collect::<Vec<_>>(), layer3d.iter().filter(|c| **c & 0xFF != 0).count());
-    println!("GX: {} command-port writes; offsets {:?}", machine.gx_writes, machine.gx_offsets.iter().take(12).collect::<Vec<_>>());
+    println!("GX: {} command-port writes; offsets {:?}", machine.gx_writes, machine.gx_offsets().iter().take(12).collect::<Vec<_>>());
     let hw = &mut machine.hw;
     // MKDS_SHOT=<dir>: both screens' 2D output at the end of the run (engine A top / B bottom, as PPM)
     if let Ok(dir) = std::env::var("MKDS_SHOT") {

@@ -70,7 +70,10 @@ pub struct Machine<'a> {
     pub profile_time: bool,
     /// Reused buffer for GX command-port writes being fed to the geometry engine.
     gx_scratch: Vec<(u32, u32, u8)>,
+    /// GX writes per I/O offset outside 0x400..0x600 (diagnostics; see [`Machine::gx_offset_counts`]).
     pub gx_offsets: std::collections::BTreeMap<u32, u64>,
+    /// GX writes per I/O offset 0x400..0x600 (a map entry per write cost 2% of a race).
+    gx_offset_counts: Box<[u64; 0x200]>,
     pub frame_polys: Vec<crate::gx::Polygon>,
     pub frame_viewport: [u8; 4],
     /// The SWAP_BUFFERS parameter that ended [`Machine::frame_polys`] (sort and depth mode).
@@ -146,6 +149,7 @@ impl<'a> Machine<'a> {
             profile_time: false,
             gx_scratch: Vec::new(),
             gx_offsets: Default::default(),
+            gx_offset_counts: Box::new([0; 0x200]),
             frame_polys: Vec::new(),
             frame_viewport: [0, 0, 255, 191],
             frame_swap_param: 0,
@@ -522,7 +526,10 @@ impl Machine<'_> {
         }
         self.gx_writes += log.len() as u64;
         for &(off, _, _) in &log {
-            *self.gx_offsets.entry(off).or_insert(0) += 1;
+            match self.gx_offset_counts.get_mut(off.wrapping_sub(0x400) as usize) {
+                Some(n) => *n += 1,
+                None => *self.gx_offsets.entry(off).or_insert(0) += 1,
+            }
         }
         // a swap inside the log ends a frame: feed command by command so polygons are split at the swap
         for &(off, v, n) in &log {
@@ -530,7 +537,9 @@ impl Machine<'_> {
             self.gx.write(off, v);
             let _ = n;
             if self.gx.swaps != before {
-                self.frame_polys = std::mem::take(&mut self.gx.polygons);
+                // Swap, keeping both lists' allocations for the next frames.
+                std::mem::swap(&mut self.frame_polys, &mut self.gx.polygons);
+                self.gx.polygons.clear();
                 self.frame_viewport = self.gx.viewport;
                 self.frame_swap_param = self.gx.swap_param;
                 self.gx_swaps = self.gx.swaps;
@@ -538,6 +547,15 @@ impl Machine<'_> {
         }
         log.clear();
         self.gx_scratch = log;
+    }
+
+    /// GX writes per I/O offset, in offset order (diagnostics).
+    pub fn gx_offsets(&self) -> std::collections::BTreeMap<u32, u64> {
+        let mut all = self.gx_offsets.clone();
+        for (i, &n) in self.gx_offset_counts.iter().enumerate().filter(|(_, n)| **n != 0) {
+            all.insert(0x400 + i as u32, n);
+        }
+        all
     }
 
     /// Renders the last completed 3D frame to packed RGBA (alpha 0 = no 3D pixel), using the texture and
@@ -888,10 +906,10 @@ impl RenderSnapshot {
         let mut polys = Vec::with_capacity(count.min(1 << 16));
         for _ in 0..count {
             let (attr, tex_param, pltt_base, n) = (r.u32()?, r.u32()?, r.u32()?, r.u32()? as usize);
-            if n > 64 {
+            if n > crate::gx::Verts::MAX {
                 return Err("render snapshot polygon has too many vertices".into());
             }
-            let mut verts = Vec::with_capacity(n);
+            let mut verts = crate::gx::Verts::new();
             for _ in 0..n {
                 let b = r.take(22)?;
                 let i = |k: usize| i32::from_le_bytes(b[k..k + 4].try_into().unwrap());
@@ -1200,7 +1218,7 @@ mod snapshot_tests {
         h.oam[2..4].copy_from_slice(&0x8020u16.to_le_bytes());
         h.oam[4..6].copy_from_slice(&0x1004u16.to_le_bytes());
         m.frame_polys = vec![crate::gx::Polygon {
-            verts: vec![
+            verts: crate::gx::Verts::from(vec![
                 crate::gx::Vertex {
                     clip: [-3000, -3000, 0, 4096],
                     color: 31,
@@ -1216,7 +1234,7 @@ mod snapshot_tests {
                     color: 31744,
                     st: [0, 0],
                 },
-            ],
+            ]),
             attr: (31 << 16) | (3 << 6),
             tex_param: 0,
             pltt_base: 0,

@@ -109,6 +109,11 @@ pub fn run_with_tables(
     std::fs::create_dir(dir)?;
     let mut inputs = BufWriter::new(std::fs::File::create(dir.join("inputs.csv"))?);
     let mut telemetry = BufWriter::new(std::fs::File::create(dir.join("telemetry.csv"))?);
+    // MKDS_AUDIO_OUT=FILE: the race's sound output as raw 16-bit stereo PCM, to compare builds sample for sample.
+    let mut audio_out = match std::env::var_os("MKDS_AUDIO_OUT") {
+        Some(path) => Some(BufWriter::new(std::fs::File::create(path)?)),
+        None => None,
+    };
     writeln!(inputs, "frame,buttons,x,y")?;
     writeln!(
         telemetry,
@@ -310,7 +315,16 @@ pub fn run_with_tables(
             }
         }
         session.advance(16_384)?;
-        session.machine.take_audio();
+        let samples = session.machine.take_audio();
+        if let Some(out) = audio_out.as_mut() {
+            for [l, r] in samples {
+                out.write_all(&l.to_le_bytes())?;
+                out.write_all(&r.to_le_bytes())?;
+            }
+        }
+    }
+    if let Some(mut out) = audio_out.take() {
+        out.flush()?;
     }
     capture(&mut session, dir, "last")?;
     inputs.flush()?;
