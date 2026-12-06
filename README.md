@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="assets/branding/logo.png" alt="MKDSrust" width="640" />
+  <a href="https://mkdsrust.com"><img src="assets/branding/logo.png" alt="MKDSrust" width="640" /></a>
 </p>
 
-# MKDSrust: Mario Kart DS native PC port
+# MKDSrust: Mario Kart DS native PC port 
 
-<p align="center"><a href="https://recomplauncher.com/game/mkdsrust"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
+<p align="left"><a  href="https://recomplauncher.com/game/mkdsrust">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg">
+  <img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="30"></picture></a>
+</p>
 
 **Play Mario Kart DS natively on Windows and Linux, in widescreen, and mod it.**
 
