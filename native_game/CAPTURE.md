@@ -11,8 +11,8 @@ Python reader: `tools/capture_read.py`.
 
 ```
 MKDS_CAPTURE=C:/out/cap acceptance.exe rom.nds route.csv race 15000
-python 2_native_game/tools/capture_read.py C:/out/cap            # summary
-python 2_native_game/tools/capture_read.py C:/out/cap/arm9_main_02012345.cap -v
+python native_game/tools/capture_read.py C:/out/cap            # summary
+python native_game/tools/capture_read.py C:/out/cap/arm9_main_02012345.cap -v
 ```
 
 - `MKDS_CAPTURE=<dir>`: on (unset or empty: off; nothing is hooked and the run is unchanged).

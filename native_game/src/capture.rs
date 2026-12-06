@@ -15,7 +15,7 @@
 //! Recording is passive: it only observes values the bus returns and never accesses guest memory
 //! itself. It works in the fiber runtime (the default of `acceptance`); `MKDS_FLAT=1` records nothing.
 //! Files: `<dir>/<segment>_<ENTRY>.cap`, one per function, plus `index.csv` and `summary.txt`.
-//! Format: `2_native_game/CAPTURE.md`; reader: [`read_file`] and `2_native_game/tools/capture_read.py`.
+//! Format: `native_game/CAPTURE.md`; reader: [`read_file`] and `native_game/tools/capture_read.py`.
 use crate::mem::Lifted;
 use crate::rt::Cpu;
 use std::collections::{BTreeMap, HashMap};

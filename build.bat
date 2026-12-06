@@ -9,9 +9,9 @@ if errorlevel 1 (
   if "%~1"=="" pause
   exit /b 1
 )
-set "BUILDER=%~dp01_build_tool\target\release\mkds_builder.exe"
+set "BUILDER=%~dp0build_tool\target\release\mkds_builder.exe"
 echo Preparing the MKDSrust builder (the first time this takes a few minutes)...
-cargo build --release --locked --quiet --manifest-path "%~dp01_build_tool\Cargo.toml"
+cargo build --release --locked --quiet --manifest-path "%~dp0build_tool\Cargo.toml"
 if errorlevel 1 (
   echo Could not build the builder. See the messages above.
   if "%~1"=="" pause

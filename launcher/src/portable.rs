@@ -122,11 +122,11 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let dir = source(data.path(), &mut |_| {}).unwrap();
         for file in [
-            "1_build_tool/Cargo.toml",
-            "2_native_game/Cargo.lock",
-            "2_native_game/native/Cargo.lock",
+            "build_tool/Cargo.toml",
+            "native_game/Cargo.lock",
+            "native_game/native/Cargo.lock",
             "dictionary/FUNCTION_BOUNDARIES.csv",
-            "2_native_game/native/src/lib.rs",
+            "native_game/native/src/lib.rs",
         ] {
             assert!(dir.join(file).is_file(), "{file}");
         }
@@ -135,7 +135,7 @@ mod tests {
         let mut assets: Vec<_> = walk(&dir.join("assets"));
         assets.sort();
         assert_eq!(assets, vec![dir.join("assets/branding/icon.ico"), dir.join("assets/branding/icon.png")]);
-        assert!(!dir.join("2_native_game/target").exists());
+        assert!(!dir.join("native_game/target").exists());
         assert_eq!(
             dir,
             source(data.path(), &mut |_| panic!("must reuse extracted source")).unwrap()

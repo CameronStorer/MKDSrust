@@ -30,7 +30,7 @@ Mods/<id>/
 }
 ```
 Today a mod switches on runtime features that ship with MKDSrust (the list is `FEATURES` in
-`1_build_tool/src/mods_repo.rs`; currently `widescreen`). Mods that bring their own game code (replacing a game
+`build_tool/src/mods_repo.rs`; currently `widescreen`). Mods that bring their own game code (replacing a game
 function with an improved one) come next; their code will live in the mod's folder.
 
 After adding or changing a mod, run `mkds_builder --mods-index --write` to update `Mods/index.json` (a test checks

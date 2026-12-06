@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reader for MKDS_CAPTURE function-input files (format: 2_native_game/CAPTURE.md).
+"""Reader for MKDS_CAPTURE function-input files (format: native_game/CAPTURE.md).
 
     python capture_read.py <dir>               coverage and size summary of a capture directory
     python capture_read.py <file.cap> [-v]     the calls in one file (-v: every read, event, write)

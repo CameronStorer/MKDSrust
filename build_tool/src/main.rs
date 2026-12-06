@@ -135,7 +135,7 @@ fn find_source(explicit: Option<PathBuf>) -> Result<PathBuf, BuildError> {
         .ok()
         .and_then(|e| build::find_source(&e));
     cwd.or(exe).map_or_else(
-        || err("No checkout found (needs 2_native_game/Cargo.toml). Run from inside the repository or pass --source."),
+        || err("No checkout found (needs native_game/Cargo.toml). Run from inside the repository or pass --source."),
         Ok,
     )
 }

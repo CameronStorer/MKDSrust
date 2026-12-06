@@ -89,6 +89,9 @@ _Status: draft of 2026-11-11, based on four research reports in [docs/research/]
 | 4 | One app | Docking egui app: Build page with obvious component toggles (sizes, times), Toolbox rebuilt as tabs, mod projects as tabs (open/save), tied to profiles | Planned |
 | 5 | Mod API with two backends | Hooks on named functions (replace/before/after/decision/events), `mod.toml`, conflict check; PC build; DS backend first via NCPatcher with generated C stubs, then our own injector on ds-rom; DS-compatibility check (code size, heap, hardware limits); BPS/xdelta export | Planned |
 | 5b | First-party example mods | Smarter CPU racers (DS tier + extra features when the 133 MHz DSi clock is detected), tricks anywhere (when the kart gets real air, no track edits), real 200cc, item-distribution editor, alt skins, speedrun quality-of-life, music/cup tables as data | Planned |
+| 4a | Couch (split screen) | 2-4 players on one screen with their own controllers: the game's own local multiplayer between game copies over an emulated DS wireless link, shared map, one soundtrack; based on vbinot100's MKDSrust-Couch, credited; a built-in mod | Next |
+| 4b | Android | An APK release next to Windows and Linux (the game built for Android from your own ROM; touch screen and controllers) | Planned |
+| 4c | Online play | Races with friends over the internet, building on the emulated wireless link from Couch | Planned |
 | 6 | Community | Mod sharing, templates, docs for modders and their AI tools | Planned |
 | ∞ | Readability and decoupling | More functions as plain, typed, structured Rust without the simulated DS; smaller, faster builds as a result | Ongoing |
 

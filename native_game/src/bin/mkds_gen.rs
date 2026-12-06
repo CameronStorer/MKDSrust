@@ -2141,7 +2141,7 @@ edition = \"2024\"
     members.push("layout".into());
     eprintln!("mkds_gen: {} field accessors in layout", used.len());
     if args.game {
-        let builder = recomp_path.parent().unwrap().join("1_build_tool");
+        let builder = recomp_path.parent().unwrap().join("build_tool");
         let gdir = args.out.join("game");
         std::fs::create_dir_all(gdir.join("src")).map_err(|e| e.to_string())?;
         put(gdir.join("Cargo.toml"), &format!("[package]\nname = \"game\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{recomp_dep}\nlifted = {{ path = \"../lifted\" }}\nmkds_builder = {{ path = {} }}\n", toml_path(&builder)))?;

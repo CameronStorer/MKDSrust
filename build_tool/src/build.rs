@@ -66,7 +66,7 @@ pub fn find_source(start: &Path) -> Option<PathBuf> {
     start
         .ancestors()
         .find(|d| {
-            d.join("2_native_game/Cargo.toml").is_file()
+            d.join("native_game/Cargo.toml").is_file()
                 || d.join("3_hand_port/game/Cargo.toml").is_file()
         })
         .map(Path::to_path_buf)
@@ -117,7 +117,7 @@ pub struct RecompileOptions {
     pub allow_incomplete: bool,
     /// Keep the generated Rust workspace in the bundle as `source/` (viewable, rebuildable).
     pub keep_source: bool,
-    /// Also build the acceptance executable: the adaptive race driver (2_native_game/native/src/bin/race_check.rs)
+    /// Also build the acceptance executable: the adaptive race driver (native_game/native/src/bin/race_check.rs)
     /// running on this build's generated table. Verification only; not part of a normal bundle.
     pub with_acceptance: bool,
     /// Parallel compiler jobs for the generated workspace (`None`: half the logical CPUs, 2..=8).
@@ -505,8 +505,8 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), BuildError> {
     Ok(())
 }
 
-/// Makes a staged `source/` folder self-contained: copies the runtime crates it builds against (`1_build_tool`,
-/// `2_native_game`) into `source/runtime/` and rewrites every absolute path into the checkout as a relative one,
+/// Makes a staged `source/` folder self-contained: copies the runtime crates it builds against (`build_tool`,
+/// `native_game`) into `source/runtime/` and rewrites every absolute path into the checkout as a relative one,
 /// so the folder can be moved and rebuilt anywhere with `cargo build --release`.
 fn vendor_runtime(checkout: &Path, source: &Path) -> Result<(), BuildError> {
     fn copy_crate(from: &Path, to: &Path) -> Result<(), BuildError> {
@@ -539,7 +539,7 @@ exclude = [\"runtime\"]
         }
     }
     // The crates plus what they embed from outside themselves (the window icon).
-    for name in ["1_build_tool", "2_native_game", "assets/branding"] {
+    for name in ["build_tool", "native_game", "assets/branding"] {
         if checkout.join(name).is_dir() {
             copy_crate(&checkout.join(name), &runtime.join(name))?;
         }
@@ -740,12 +740,12 @@ pub fn recompile_with_toolchain(
             output.display()
         ));
     }
-    let recomp_manifest = opts.source.join("2_native_game/Cargo.toml");
-    let seed_lock = opts.source.join("2_native_game/Cargo.lock");
+    let recomp_manifest = opts.source.join("native_game/Cargo.toml");
+    let seed_lock = opts.source.join("native_game/Cargo.lock");
     let metadata = opts.source.join("dictionary/FUNCTION_BOUNDARIES.csv");
     if !recomp_manifest.is_file() || !seed_lock.is_file() || !metadata.is_file() {
         return err(
-            "Source checkout needs 2_native_game/Cargo.toml, 2_native_game/Cargo.lock, and address-only dictionary/FUNCTION_BOUNDARIES.csv.",
+            "Source checkout needs native_game/Cargo.toml, native_game/Cargo.lock, and address-only dictionary/FUNCTION_BOUNDARIES.csv.",
         );
     }
     // Resolved lazily: a source-only build with a ready generator never needs (or runs) Cargo.
@@ -876,7 +876,7 @@ pub fn recompile_with_toolchain(
         .arg("--out")
         .arg(&ws)
         .arg("--recomp")
-        .arg(opts.source.join("2_native_game"))
+        .arg(opts.source.join("native_game"))
         .arg("--no-game") // the builder writes the game crate: it must link the native host
         .arg("--allow-incomplete") // coverage is judged below so rejects can be reported
         .current_dir(&opts.source);
@@ -947,10 +947,10 @@ pub fn recompile_with_toolchain(
         ));
     }
     // 3. Game crate linking the generated table to the native host, then lock + compile.
-    let native = opts.source.join("2_native_game/native");
+    let native = opts.source.join("native_game/native");
     let native_lock = native.join("Cargo.lock");
     if !native.join("Cargo.toml").is_file() || !native_lock.is_file() {
-        return err("Source checkout needs 2_native_game/native (Cargo.toml and Cargo.lock).");
+        return err("Source checkout needs native_game/native (Cargo.toml and Cargo.lock).");
     }
     let toml_path = |p: &Path| {
         let s = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
@@ -974,8 +974,8 @@ pub fn recompile_with_toolchain(
         gdir.join("Cargo.toml"),
         format!(
             "[package]\nname = \"game\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nrecomp = {{ path = {} }}\nlifted = {{ path = \"../lifted\" }}\nmkds_builder = {{ path = {}, default-features = false }}\nmkds_native = {{ path = {} }}\n",
-            toml_path(&opts.source.join("2_native_game")),
-            toml_path(&opts.source.join("1_build_tool")),
+            toml_path(&opts.source.join("native_game")),
+            toml_path(&opts.source.join("build_tool")),
             toml_path(&native),
         ),
     )?;
@@ -1024,10 +1024,10 @@ pub fn recompile_with_toolchain(
     if opts.with_acceptance {
         let driver = opts
             .source
-            .join("2_native_game/native/src/bin/race_check.rs");
+            .join("native_game/native/src/bin/race_check.rs");
         if !driver.is_file() {
             return err(
-                "--with-acceptance needs 2_native_game/native/src/bin/race_check.rs in the checkout.",
+                "--with-acceptance needs native_game/native/src/bin/race_check.rs in the checkout.",
             );
         }
         let driver = driver.canonicalize()?;
@@ -1165,7 +1165,7 @@ pub fn recompile_with_toolchain(
             fields.insert("playable".into(), json!(false));
             fields.insert(
                 "cargo_lock".into(),
-                json!("seeded from 2_native_game/native; the first build adds the generated crates"),
+                json!("seeded from native_game/native; the first build adds the generated crates"),
             );
         }
         Some((exe, acceptance)) => {
@@ -1719,18 +1719,18 @@ mod tests {
         let checkout = d.path().join("checkout");
         for (file, text) in [
             (
-                "1_build_tool/Cargo.toml",
+                "build_tool/Cargo.toml",
                 "[package]\nname = \"mkds_builder\"\n",
             ),
-            ("1_build_tool/src/lib.rs", ""),
-            ("1_build_tool/target/junk", "x"),
-            ("2_native_game/Cargo.toml", "[package]\nname = \"recomp\"\n"),
-            ("2_native_game/tests/t.rs", ""),
+            ("build_tool/src/lib.rs", ""),
+            ("build_tool/target/junk", "x"),
+            ("native_game/Cargo.toml", "[package]\nname = \"recomp\"\n"),
+            ("native_game/tests/t.rs", ""),
             (
-                "2_native_game/native/Cargo.toml",
+                "native_game/native/Cargo.toml",
                 "[package]\nname = \"mkds_native\"\n",
             ),
-            ("2_native_game/native/src/bin/race_check.rs", ""),
+            ("native_game/native/src/bin/race_check.rs", ""),
             ("LICENSE", "GPL"),
             ("assets/branding/icon.png", "png"),
             ("assets/other/big.bin", "x"),
@@ -1759,14 +1759,14 @@ resolver = \"3\"
 ").unwrap();
         std::fs::write(
             source.join("game/Cargo.toml"),
-            format!("[dependencies]\nrecomp = {{ path = {} }}\nlifted = {{ path = \"../lifted\" }}\nmkds_native = {{ path = {} }}\n", q("2_native_game"), q("2_native_game/native")),
+            format!("[dependencies]\nrecomp = {{ path = {} }}\nlifted = {{ path = \"../lifted\" }}\nmkds_native = {{ path = {} }}\n", q("native_game"), q("native_game/native")),
         )
         .unwrap();
         std::fs::write(
             source.join("game/src/bin/acceptance.rs"),
             format!(
                 "#[path = {}]\nmod race_check;\n",
-                q("2_native_game/native/src/bin/race_check.rs")
+                q("native_game/native/src/bin/race_check.rs")
             ),
         )
         .unwrap();
@@ -1774,33 +1774,33 @@ resolver = \"3\"
             source.join("code_kart_1/Cargo.toml"),
             format!(
                 "[dependencies]\nrecomp = {{ path = {} }}\n",
-                q("2_native_game")
+                q("native_game")
             ),
         )
         .unwrap();
         vendor_runtime(&checkout, &source).unwrap();
         let game = std::fs::read_to_string(source.join("game/Cargo.toml")).unwrap();
         assert!(
-            game.contains("recomp = { path = \"../runtime/2_native_game\" }"),
+            game.contains("recomp = { path = \"../runtime/native_game\" }"),
             "{game}"
         );
         assert!(
-            game.contains("mkds_native = { path = \"../runtime/2_native_game/native\" }"),
+            game.contains("mkds_native = { path = \"../runtime/native_game/native\" }"),
             "{game}"
         );
         assert!(game.contains("lifted = { path = \"../lifted\" }"));
         let acc = std::fs::read_to_string(source.join("game/src/bin/acceptance.rs")).unwrap();
         assert!(
             acc.contains(
-                "#[path = \"../../../runtime/2_native_game/native/src/bin/race_check.rs\"]"
+                "#[path = \"../../../runtime/native_game/native/src/bin/race_check.rs\"]"
             ),
             "{acc}"
         );
         let kart = std::fs::read_to_string(source.join("code_kart_1/Cargo.toml")).unwrap();
-        assert!(kart.contains("\"../runtime/2_native_game\""), "{kart}");
+        assert!(kart.contains("\"../runtime/native_game\""), "{kart}");
         assert!(
             source
-                .join("runtime/2_native_game/native/src/bin/race_check.rs")
+                .join("runtime/native_game/native/src/bin/race_check.rs")
                 .is_file()
         );
         assert!(source.join("runtime/LICENSE").is_file());
@@ -1810,8 +1810,8 @@ resolver = \"3\"
         assert!(ws.starts_with("[workspace]
 exclude = [\"runtime\"]
 "), "{ws}");
-        assert!(!source.join("runtime/1_build_tool/target").exists());
-        assert!(source.join("runtime/2_native_game/tests/t.rs").is_file());
+        assert!(!source.join("runtime/build_tool/target").exists());
+        assert!(source.join("runtime/native_game/tests/t.rs").is_file());
     }
 
 

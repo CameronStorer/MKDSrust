@@ -45,4 +45,4 @@ GPU renderer keeps those parts and draws them into extra columns on each side (2
   ceremony, multiplayer) show both screens side by side.
 
 ## Files
-`mod.json` only: the renderer code ships with MKDSrust (`2_native_game/native/src/gpu`), and this mod switches it on.
+`mod.json` only: the renderer code ships with MKDSrust (`native_game/native/src/gpu`), and this mod switches it on.

@@ -88,7 +88,7 @@ The launcher checks ROM compatibility and verifies the bundle before play.
 Rebuilding into a nonempty destination stages a sibling folder and switches only after success.
 
 Release downloads need no source checkout, Rust installation, or Visual Studio. The launcher embeds
-an allowlisted compressed archive of `1_build_tool`, `2_native_game`, the address dictionary and `Mods/`;
+an allowlisted compressed archive of `build_tool`, `native_game`, the address dictionary and `Mods/`;
 it extracts a versioned copy in its data folder. No ROM, extracted assets, generated workspace,
 or compiled game is embedded. Rust 1.96.0 GNU components are downloaded from the official Rust
 distribution server and checked against its SHA-256 files. Toolchain downloads support retry

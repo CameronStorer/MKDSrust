@@ -134,7 +134,7 @@ fn open_folder(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(test)]
-#[path = "../../1_build_tool/tests/common/mod.rs"]
+#[path = "../../build_tool/tests/common/mod.rs"]
 mod format3_fixtures;
 
 #[test]

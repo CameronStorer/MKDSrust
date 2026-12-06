@@ -9,7 +9,7 @@ name = "MKDSrust"
 path = "src/main.rs"
 
 [dependencies]
-mkds_builder = { path = "../1_build_tool" }
+mkds_builder = { path = "../build_tool" }
 eframe = "0.29"
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }

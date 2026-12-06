@@ -10,7 +10,7 @@ use std::{
 };
 type Result<T> = modpkg::Result<T>;
 #[cfg(test)]
-#[path = "../../../1_build_tool/tests/common/mod.rs"]
+#[path = "../../../build_tool/tests/common/mod.rs"]
 mod format3_fixtures;
 
 pub fn allowed(headless: bool) -> bool {

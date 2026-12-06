@@ -8,11 +8,11 @@ if errorlevel 1 (
   exit /b 1
 )
 echo Preparing the MKDSrust menu (the first time this takes a few minutes)...
-cargo build --release --locked --quiet --manifest-path "%~dp01_build_tool\Cargo.toml"
+cargo build --release --locked --quiet --manifest-path "%~dp0build_tool\Cargo.toml"
 if errorlevel 1 (
   echo Could not build the builder. See the messages above.
   pause
   exit /b 1
 )
-"%~dp01_build_tool\target\release\mkds_builder.exe" %*
+"%~dp0build_tool\target\release\mkds_builder.exe" %*
 if errorlevel 1 pause

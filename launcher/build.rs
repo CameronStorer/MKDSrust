@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-#[path = "../1_build_tool/src/winres.rs"]
+#[path = "../build_tool/src/winres.rs"]
 mod resources;
 
 // Strict allowlist: never embed a ROM, generated workspace, target tree or game assets.
@@ -45,7 +45,7 @@ fn main() {
         println!("cargo:rustc-link-arg={}", res.display());
     }
     let mut paths = Vec::new();
-    for name in ["1_build_tool", "2_native_game", "dictionary", "Mods"] {
+    for name in ["build_tool", "native_game", "dictionary", "Mods"] {
         files(&root, &root.join(name), &mut paths);
     }
     // Project branding (not game assets): the game window embeds the icon.
@@ -96,7 +96,7 @@ fn embed_generator(root: &Path, out: &Path) {
     }
     let status = cargo
         .args(["build", "--release", "--locked", "--features", "gen", "--bin", "mkds_gen", "--manifest-path"])
-        .arg(root.join("2_native_game/Cargo.toml"))
+        .arg(root.join("native_game/Cargo.toml"))
         .arg("--target-dir")
         .arg(&target)
         .status()

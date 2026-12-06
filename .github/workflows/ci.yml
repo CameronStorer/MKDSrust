@@ -33,12 +33,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            1_build_tool
+            build_tool
             launcher
-            2_native_game/native
+            native_game/native
       - name: Builder tests
-        run: cargo test --locked --manifest-path 1_build_tool/Cargo.toml
+        run: cargo test --locked --manifest-path build_tool/Cargo.toml
       - name: Launcher tests
         run: cargo test --locked --manifest-path launcher/Cargo.toml
       - name: Game host compiles
-        run: cargo check --locked --manifest-path 2_native_game/native/Cargo.toml
+        run: cargo check --locked --manifest-path native_game/native/Cargo.toml
