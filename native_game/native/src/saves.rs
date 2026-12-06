@@ -25,10 +25,16 @@ pub fn configure_couch_guest(backup: &mut recomp::peripherals::Backup, id: &str,
     let dir = root.join(format!("players/J{}/saves",slot+1)); // MKDS_COUCH_V10
     std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
     let path=dir.join(format!("{}.sav",id.to_ascii_lowercase()));
-    // New players start from a private copy of the already initialized J2 profile.
-    let seed=root.join("players/J2/saves").join(format!("{}.sav",id.to_ascii_lowercase()));
-    if slot>1 && !path.exists() && seed.is_file() {
-        std::fs::copy(&seed,&path).map_err(|e|format!("Cannot seed J{} save: {e}",slot+1))?;
+    // A new player starts from a private copy of player 1's save: the same unlocks, and a profile that already
+    // answered the game's first-time multiplayer questions (nickname, emblem), so joining needs no extra taps.
+    // Without one, from player 2's (as in MKDSrust-Couch).
+    let name=format!("{}.sav",id.to_ascii_lowercase());
+    let seed=mkds_builder::settings::save_folder().map(|f|f.join(&name)).filter(|p|p.is_file())
+        .or_else(|| Some(root.join("players/J2/saves").join(&name)).filter(|p|slot>1 && p.is_file()));
+    if !path.exists() {
+        if let Some(seed)=seed {
+            std::fs::copy(&seed,&path).map_err(|e|format!("Cannot seed J{} save: {e}",slot+1))?;
+        }
     }
     backup.attach_save(path,None).map_err(|e|format!("Cannot load J{} save: {e}",slot+1))
 }

@@ -20,7 +20,11 @@ pub fn finish_exit(){reset_choice();EXIT.store(false,Ordering::Release);}
 // MKDS_COUCH_V13: use the learned coordinates, but wait for actual scene/WM events,
 // not the 19-second idle prefix of a recorded trace. Other traces retain legacy replay.
 struct FastJoin { first:(u8,u8), second:(u8,u8), title_since:Option<u64>, found_since:Option<u64>, next:u64, hold_until:u64, touch:Option<(u8,u8)> }
+/// Frames the built-in join may take before the guest's controller is handed back (plus the 900-frame grace).
+const DEFAULT_JOIN_FRAMES: u64 = 2700;
 impl FastJoin {
+    /// The USA game's touch targets: Multiplayer on the main menu, then the first group in the join list.
+    fn usa()->Self { Self{first:(130,70),second:(128,23),title_since:None,found_since:None,next:0,hold_until:0,touch:None} }
     fn parse(text:&str)->Option<Self>{
         if std::env::var("MKDS_COUCH_LEGACY_JOIN").as_deref()==Ok("1"){return None;}
         let mut rows=Vec::new();
@@ -78,7 +82,13 @@ impl JoinAssistant {
                     if end>0 {out.fast=FastJoin::parse(&text);out.replay=Some(script);out.end=end;out.replaying=true;eprintln!("[couch] J{} automatic multiplayer/session join from {}",slot+1,q.display());break;}
                 }
             }
-            if out.replay.is_none(){eprintln!("[couch] first join: use J{} pad or touch its view; successful join will be remembered",slot+1);}
+            if out.replay.is_none(){
+                // No learned join yet: the USA game's own touch targets (Multiplayer on the main menu, which also
+                // passes the title screen; then the first group in the list). A guest that has not joined within a
+                // minute gets its controller back for a manual join, which is then remembered.
+                out.fast=Some(FastJoin::usa());out.end=DEFAULT_JOIN_FRAMES;out.replaying=true;
+                eprintln!("[couch] J{} automatic join (built-in targets); a manual join is learned if it fails",slot+1);
+            }
         }
         out
     }
@@ -107,9 +117,9 @@ impl JoinAssistant {
         }
         // While replay is running, physical pad/touch input must not cancel it or
         // choose the wrong menu. A genuine timeout still leaves a manual recovery.
-        if self.replay.is_some() && frame>self.end.saturating_add(900) {
+        if (self.replay.is_some() || self.fast.is_some()) && frame>self.end.saturating_add(900) {
             eprintln!("[couch] automatic join timed out; manual guest input enabled");
-            self.replay=None;self.can_learn=false;self.done=true;self.release_guard=true;self.replaying=true;
+            self.replay=None;self.fast=None;self.can_learn=self.path.is_some();self.done=self.path.is_none();self.release_guard=true;self.replaying=true;
             return (0,None);
         }
         if let Some(fast)=self.fast.as_mut(){self.replaying=true;return (0,fast.sample(frame,scene));}

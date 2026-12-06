@@ -131,7 +131,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             let ox = min(116u + (gid.x - r.x) * 140u / r.z, 255u); // TRACK_X0 in compose.rs
             let fg = top[49152u + oy * 256u + ox];
             // `track_hide`: bit n leaves out layer n (0-3 BG0-BG3, 4 sprites), e.g. the positions list's bars.
-            if (fg & 255u) != 0u && (frame.track_hide & (1u << ((fg & 255u) - 1u))) == 0u { c = mix_weights(fg, frame.overlay_alpha, c, 255u - frame.overlay_alpha, 255u); }
+            // Rows above TRACK_Y0 hold the race clock (TIME), not the map.
+            if oy >= 16u && (fg & 255u) != 0u && (frame.track_hide & (1u << ((fg & 255u) - 1u))) == 0u { c = mix_weights(fg, frame.overlay_alpha, c, 255u - frame.overlay_alpha, 255u); }
         } else {
             let ox = min((gid.x - r.x) * 256u / r.z, 255u);
             let mini = screen_pixel(1u, ox, oy, 0u);

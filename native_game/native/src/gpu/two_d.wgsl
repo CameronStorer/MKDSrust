@@ -201,7 +201,9 @@ fn sprite(x: u32, y: u32, window: bool) -> vec4<u32> {
             // FINISH, anything spanning the middle) stays centred.
             let middle = ox + i32(bounds.x / 2u);
             let side = select(select(2u, 3u, middle > 176), 1u, middle < 80);
-            found = vec4(priority,color,u32(mode == 1u),side | (u32(ox < LIST_X) << 2u));
+            // bit 3: smaller than a racer's 16 x 16 head (labels such as START, the start-line flag, digits).
+            let small = bounds.x < 16u || bounds.y < 16u;
+            found = vec4(priority,color,u32(mode == 1u),side | (u32(ox < LIST_X) << 2u) | (u32(small) << 3u));
         }
     }
     return found;
@@ -314,7 +316,9 @@ fn split(@builtin(global_invocation_id) id: vec3<u32>) {
     // The alpha byte names the layer (1-4 BG0-BG3, 5 sprites, 6 sprites of the positions list), so the map overlay
     // can leave some out.
     if without[0].x != 5u && without[0].x != back {
-        let layer = select(without[0].x + 1u, 6u, without[0].x == 4u && (sp.w & 4u) != 0u);
+        var layer = without[0].x + 1u;
+        if without[0].x == 4u && (sp.w & 4u) != 0u { layer = 6u; }       // sprite of the positions list
+        else if without[0].x == 4u && (sp.w & 8u) != 0u { layer = 7u; }  // small sprite (label, marker)
         top[index] = (without[0].y & 0xffffff00u) | layer;
     }
     if (d & 0x108u) != 0x108u || (mask & 1u) == 0u { return; }

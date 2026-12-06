@@ -12,6 +12,37 @@ const RACE_MANAGER_PTR: usize = 0x0217_55FC - 0x0200_0000;
 pub const FINISHED: u32 = 1 << 16;
 /// [`Phase`] bit: the race clock runs (from GO; not during the course flyover and the countdown).
 pub const RACING: u32 = 1 << 17;
+/// [`Phase`] bit, set by the game thread (see [`PauseWatch`]): the race is paused (START), its menu on the touch screen.
+pub const PAUSED: u32 = 1 << 18;
+
+/// The race clock in frames (0 until GO), or `None` outside a race.
+pub fn race_clock(main: &[u8]) -> Option<u32> {
+    let r32 = |a: usize| main.get(a..a + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let race = r32(RACE_MANAGER_PTR)?;
+    (0x0200_0000..0x0240_0000 - 0x500).contains(&race).then(|| r32(race as usize - 0x0200_0000 + 0x18)).flatten()
+}
+
+/// Notices the game's pause: the race has started but its clock stands still.
+#[derive(Default)]
+pub struct PauseWatch {
+    last: Option<u32>,
+    still: u32,
+}
+
+impl PauseWatch {
+    /// `phase` from [`phase`] plus [`PAUSED`] while the race clock has not moved for a few looks.
+    pub fn phase(&mut self, main: &[u8]) -> u32 {
+        let p = phase(main);
+        let clock = race_clock(main);
+        if p & RACING != 0 && clock.is_some() && clock == self.last {
+            self.still += 1;
+        } else {
+            self.still = 0;
+        }
+        self.last = clock;
+        if self.still >= 3 { p | PAUSED } else { p }
+    }
+}
 /// No scene known yet.
 pub const UNKNOWN: u32 = 0xFFFF;
 
@@ -100,6 +131,8 @@ impl Scene {
         match (phase & 0xFFFF, phase & FINISHED != 0) {
             (0, _) => Scene::Title,
             (1, _) => Scene::Select,
+            // Paused: the race and its menu on the touch screen side by side, as for the results.
+            (2, false) if phase & PAUSED != 0 => Scene::Results,
             (2, false) => Scene::Race,
             (2, true) => Scene::Results,
             (9, _) => Scene::Splash,

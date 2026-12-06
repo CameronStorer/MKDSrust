@@ -572,6 +572,9 @@ fn emulate(
     // the Track-style map overlay's tap (see `arrange::WholeCourseTap`), also held through the guest's idle polls
     let injected_touch: Rc<std::cell::Cell<Option<(u8, u8)>>> = Rc::new(std::cell::Cell::new(None));
     let mut whole_course = arrange::WholeCourseTap::default();
+    let mut pause_watch = arrange::PauseWatch::default();
+    // The last published phase: no automatic map taps while the race is paused (they could press its menu).
+    let mut paused = false;
     let mut map_gameplay = options.race.is_some();
     // MKDS_COUCH_V14_REAR: keep title demos and diagnostic flat mode unchanged.
     let camera_mod = options.mods.iter().any(|m| m == "camera");
@@ -667,7 +670,16 @@ fn emulate(
                 }
                 if let Some(script) = scripted.as_mut() {
                     let snapshot = script.at(session.frame_number());
-                    session.machine.set_input(snapshot.buttons, snapshot.touch);
+                    let mut touch = snapshot.touch;
+                    // The map overlay's whole-course lock holds with scripted input too (as with a player's).
+                    if let Some(w) = window.as_ref() {
+                        let shown = widescreen_mod && (couch_native::shared_map() || w.preferences.lock().unwrap().as_ref().is_some_and(|(s, _)| track_overlay_shown(s)));
+                        let race = arrange::Scene::of(arrange::phase(&session.machine.hw.main)) == arrange::Scene::Race;
+                        let tap = if shown && race && !paused { whole_course.frame(&session.machine.hw.main, true, touch) } else { whole_course = arrange::WholeCourseTap::default(); None };
+                        injected_touch.set(tap);
+                        touch = touch.or(tap);
+                    }
+                    session.machine.set_input(snapshot.buttons, touch);
                 }
                 if let Some(w) = window.as_ref() {
                     let mut pads = pads.borrow_mut();
@@ -696,7 +708,7 @@ fn emulate(
                         let actual_race = map_gameplay || couch_native::active();
                         session.machine.rear_view.set_enabled(rear_view_allowed && actual_race && scene == arrange::Scene::Race);
                         session.machine.rear_view.set_visibility(visibility_allowed && actual_race && scene==arrange::Scene::Race, w.visibility_view.load(Ordering::Acquire));
-                        let wanted = wanted && actual_race && scene == arrange::Scene::Race;
+                        let wanted = wanted && actual_race && scene == arrange::Scene::Race && !paused;
                         if scene != last_input_scene && slot == 0 && scene == arrange::Scene::Race && !actual_race {
                             eprintln!("[couch-demo] title/demo race: automatic map touches disabled");
                         }
@@ -712,7 +724,8 @@ fn emulate(
                     n.saturating_sub(session.stats.instructions).min(16_384) as u32
                 });
                 if let Some(b) = script_input.get() {
-                    session.machine.set_input(b, None);
+                    // A mod script's buttons replace the player's; the map overlay's lock tap stays.
+                    session.machine.set_input(b, injected_touch.get());
                 }
                 // Stop at a new frame so every frame is presented: without an instruction budget one step can
                 // hold a whole frame of guest work, and `advance(remaining)` then ran past frames unseen.
@@ -864,7 +877,9 @@ fn emulate(
                             let snap_started = Instant::now();
                             let job = session.render_snapshot();
                             // Combined layout: which scene this frame shows (a plain RAM read).
-                            w.set_phase(arrange::phase(&session.machine.hw.main));
+                            let phase = pause_watch.phase(&session.machine.hw.main);
+                            paused = phase & arrange::PAUSED != 0;
+                            w.set_phase(phase);
                             stats.snapshot_time += snap_started.elapsed();
                             if options.stats && options.software_renderer == Some(true) && jobs % 120 == 0 {
                                 parity = Some(session.screens());
