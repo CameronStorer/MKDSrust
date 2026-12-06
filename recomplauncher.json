@@ -6,101 +6,303 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your Mario Kart DS (USA) cartridge dump (.nds), game code AMCE, revision 0",
+      "label": "Your Mario Kart DS (USA) cartridge dump (.nds, or a .zip with it), game code AMCE, revision 0",
       "help": "A clean dump of your own cartridge. Other regions and revisions are not supported yet.",
-      "formats": [{ "type": "file", "extensions": ["nds"] }],
-      "check": { "ids": ["AMCE"] },
-      "dumps": [{ "name": "USA (revision 0)", "size": 33554432, "crc32": "d47555be" }]
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "nds",
+            "zip"
+          ]
+        }
+      ],
+      "check": {
+        "ids": [
+          "AMCE"
+        ]
+      },
+      "dumps": [
+        {
+          "name": "USA (revision 0)",
+          "size": 33554432,
+          "crc32": "d47555be"
+        }
+      ]
     }
   ],
   "prepare": {
-    "program": ["MKDSrust.exe", "MKDSrust"],
-    "args": ["--prepare", "--rom={input:game}"],
+    "program": [
+      "MKDSrust.exe",
+      "MKDSrust"
+    ],
+    "args": [
+      "--prepare",
+      "--rom={input:game}"
+    ],
     "label": "Building the game from your cartridge (the first build takes several minutes)",
-    "done": ["{data}/Game/manifest.json"],
+    "done": [
+      "{data}/Game/manifest.json"
+    ],
     "keeps_copy": true
   },
   "start": {
-    "program": ["MKDSrust.exe", "MKDSrust"],
-    "args": ["--play"]
+    "program": [
+      "MKDSrust.exe",
+      "MKDSrust"
+    ],
+    "args": [
+      "--play"
+    ]
   },
-  "saves": ["{data}/Saves"],
+  "saves": [
+    "{data}/Saves"
+  ],
   "folders": {
-    "game": [{ "path": "{data}/Game" }],
-    "logs": [{ "path": "{data}/Game/logs" }],
-    "mods": [{ "path": "{data}/Game/mods" }]
+    "game": [
+      {
+        "path": "{data}/Game"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{data}/Game/logs"
+      }
+    ]
   },
   "actions": [
-    { "id": "mods", "label": "Open Mods Folder", "open": "mods" },
-    { "id": "logs", "label": "Open Logs", "open": "logs" }
+    {
+      "id": "logs",
+      "label": "Open Logs",
+      "open": "logs"
+    }
   ],
   "config": [
-    { "id": "main", "format": "ini", "file": [{ "path": "{data}/System/settings.txt" }] }
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{data}/System/settings.txt"
+        }
+      ]
+    }
   ],
   "settings": [
     {
       "id": "mods",
       "label": "Built-in mods",
-      "help": "The game starts vanilla, like the DS. Also in the game's F10 menu (Mods).",
+      "help": "The game starts vanilla, like the DS. Also in the game's F10 menu (Mods), which can switch on any mix.",
       "choices": [
-        { "label": "Vanilla", "set": { "Mods": "None" } },
-        { "label": "Widescreen", "set": { "Mods": "widescreen" } },
-        { "label": "Widescreen + Camera", "set": { "Mods": "camera, widescreen" } },
-        { "label": "Couch split screen (experimental)", "set": { "Mods": "couch, widescreen" } },
-        { "label": "Couch + Camera (experimental)", "set": { "Mods": "camera, couch, widescreen" } }
+        {
+          "label": "Vanilla",
+          "set": {
+            "Mods": "None"
+          }
+        },
+        {
+          "label": "Widescreen",
+          "set": {
+            "Mods": "widescreen"
+          }
+        },
+        {
+          "label": "Widescreen + Camera",
+          "set": {
+            "Mods": "camera, widescreen"
+          }
+        },
+        {
+          "label": "Online play (Nintendo WFC through WiiLink)",
+          "set": {
+            "Mods": "online"
+          }
+        },
+        {
+          "label": "Online play + Widescreen",
+          "set": {
+            "Mods": "online, widescreen"
+          }
+        },
+        {
+          "label": "Local network play",
+          "set": {
+            "Mods": "lan"
+          }
+        },
+        {
+          "label": "Local network play + Widescreen",
+          "set": {
+            "Mods": "lan, widescreen"
+          }
+        },
+        {
+          "label": "Couch split screen (experimental)",
+          "set": {
+            "Mods": "couch, widescreen"
+          }
+        },
+        {
+          "label": "Couch + Camera (experimental)",
+          "set": {
+            "Mods": "camera, couch, widescreen"
+          }
+        }
       ],
-      "defaults": { "Mods": "None" }
+      "defaults": {
+        "Mods": "None"
+      }
     },
     {
       "id": "widescreen",
       "label": "Widescreen shape",
       "help": "With the Widescreen mod: how much more of the track you see.",
       "choices": [
-        { "label": "Off (4:3)", "set": { "Widescreen": "Off" } },
-        { "label": "16:10", "set": { "Widescreen": "16:10" } },
-        { "label": "16:9", "set": { "Widescreen": "16:9" } },
-        { "label": "21:9", "set": { "Widescreen": "21:9" } }
+        {
+          "label": "Off (4:3)",
+          "set": {
+            "Widescreen": "Off"
+          }
+        },
+        {
+          "label": "16:10",
+          "set": {
+            "Widescreen": "16:10"
+          }
+        },
+        {
+          "label": "16:9",
+          "set": {
+            "Widescreen": "16:9"
+          }
+        },
+        {
+          "label": "21:9",
+          "set": {
+            "Widescreen": "21:9"
+          }
+        }
       ],
-      "defaults": { "Widescreen": "Off" }
+      "defaults": {
+        "Widescreen": "Off"
+      }
     },
     {
       "id": "layout",
       "label": "Screen layout",
       "help": "Combined (with Widescreen) puts the whole game in one widescreen picture.",
       "choices": [
-        { "label": "Stacked, like the DS", "set": { "Layout": "Stacked" } },
-        { "label": "Side by side", "set": { "Layout": "SideBySide" } },
-        { "label": "Combined", "set": { "Layout": "Combined" } }
+        {
+          "label": "Stacked, like the DS",
+          "set": {
+            "Layout": "Stacked"
+          }
+        },
+        {
+          "label": "Side by side",
+          "set": {
+            "Layout": "SideBySide"
+          }
+        },
+        {
+          "label": "Combined",
+          "set": {
+            "Layout": "Combined"
+          }
+        }
       ],
-      "defaults": { "Layout": "Stacked" }
+      "defaults": {
+        "Layout": "Stacked"
+      }
     },
     {
       "id": "hud",
       "label": "Race HUD at the screen edges",
       "help": "With the Widescreen mod: item box, place and laps against the edges.",
       "choices": [
-        { "label": "On", "set": { "HudToEdges": "Yes" } },
-        { "label": "Off", "set": { "HudToEdges": "No" } }
+        {
+          "label": "On",
+          "set": {
+            "HudToEdges": "Yes"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "HudToEdges": "No"
+          }
+        }
       ],
-      "defaults": { "HudToEdges": "Yes" }
+      "defaults": {
+        "HudToEdges": "Yes"
+      }
     },
     {
       "id": "filter",
       "label": "Pixels",
       "choices": [
-        { "label": "Sharp", "set": { "Filter": "Sharp" } },
-        { "label": "Smooth", "set": { "Filter": "Smooth" } }
+        {
+          "label": "Sharp",
+          "set": {
+            "Filter": "Sharp"
+          }
+        },
+        {
+          "label": "Smooth",
+          "set": {
+            "Filter": "Smooth"
+          }
+        }
       ],
-      "defaults": { "Filter": "Sharp" }
+      "defaults": {
+        "Filter": "Sharp"
+      }
     },
     {
       "id": "fullscreen",
       "label": "Start in fullscreen",
       "choices": [
-        { "label": "No", "set": { "Fullscreen": "No" } },
-        { "label": "Yes", "set": { "Fullscreen": "Yes" } }
+        {
+          "label": "No",
+          "set": {
+            "Fullscreen": "No"
+          }
+        },
+        {
+          "label": "Yes",
+          "set": {
+            "Fullscreen": "Yes"
+          }
+        }
       ],
-      "defaults": { "Fullscreen": "No" }
+      "defaults": {
+        "Fullscreen": "No"
+      }
+    },
+    {
+      "id": "testsave",
+      "label": "Everything unlocked",
+      "help": "Plays a separate copy of your save with every cup, class, character and kart unlocked. Your own save is not changed. Also in the game's F10 menu (System).",
+      "choices": [
+        {
+          "label": "Off: my save",
+          "set": {
+            "TestSave": "No"
+          }
+        },
+        {
+          "label": "On: test save",
+          "set": {
+            "TestSave": "Yes"
+          }
+        }
+      ],
+      "defaults": {
+        "TestSave": "No"
+      }
     }
-  ]
+  ],
+  "exit_codes": {
+    "3": "The game needs to be built again for this version. Set it up again: it builds from the copy of your ROM it kept."
+  }
 }

@@ -26,8 +26,8 @@ tar -C pkg -czf MKDSrust-linux-x64.tar.gz MKDSrust
 pkg/MKDSrust/MKDSrust --export-runtime "$PWD/runtime"
 test -f runtime/manifest.json
 ls runtime/linkkit
-(cd runtime && zip -qr -5 ../MKDSrust-runtime-linux-x64.zip .)
-sha256sum MKDSrust-runtime-linux-x64.zip | cut -d' ' -f1 > MKDSrust-runtime-linux-x64.zip.sha256
-ls -l MKDSrust-runtime-linux-x64.zip*
+(cd runtime && zip -qr -5 ../MKDSrust-runtime-linux-x64.pack .)
+sha256sum MKDSrust-runtime-linux-x64.pack | cut -d' ' -f1 > MKDSrust-runtime-linux-x64.pack.sha256
+ls -l MKDSrust-runtime-linux-x64.pack*
 # Files written in the container belong to root; let the runner clean up.
-chmod -R a+rwX pkg launcher/target runtime MKDSrust-linux-x64.tar.gz MKDSrust-runtime-linux-x64.zip*
+chmod -R a+rwX pkg launcher/target runtime MKDSrust-linux-x64.tar.gz MKDSrust-runtime-linux-x64.pack*

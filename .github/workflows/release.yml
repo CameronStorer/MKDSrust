@@ -2,7 +2,7 @@
 # built, packaged (MKDSrust-windows-x64.zip, MKDSrust-linux-x64.tar.gz) and published as the release, with the notes
 # in docs/releases/<tag>.md (a draft when that file is missing). Packages contain the launcher, README.txt, LICENSE
 # and recomplauncher.json (RecompLauncher's setup and launch: https://recomplauncher.com).
-# Each platform also publishes its precompiled runtime (MKDSrust-runtime-<platform>-x64.zip and .sha256), made by
+# Each platform also publishes its precompiled runtime (MKDSrust-runtime-<platform>-x64.pack and .sha256), made by
 # the packaged launcher itself from its own source and toolchain: players' launchers of that version download it, so
 # a first build compiles only the code generated from their ROM (and Linux needs no C compiler).
 name: Release
@@ -56,16 +56,16 @@ jobs:
         run: |
           ./launcher/target/release/MKDSrust.exe --export-runtime "$PWD/runtime" | tee export.log
           test -f runtime/manifest.json
-          (cd runtime && 7z a -tzip -mx=5 -bd ../MKDSrust-runtime-windows-x64.zip . > /dev/null)
-          sha256sum MKDSrust-runtime-windows-x64.zip | cut -d' ' -f1 > MKDSrust-runtime-windows-x64.zip.sha256
-          ls -l MKDSrust-runtime-windows-x64.zip*
+          (cd runtime && 7z a -tzip -mx=5 -bd ../MKDSrust-runtime-windows-x64.pack . > /dev/null)
+          sha256sum MKDSrust-runtime-windows-x64.pack | cut -d' ' -f1 > MKDSrust-runtime-windows-x64.pack.sha256
+          ls -l MKDSrust-runtime-windows-x64.pack*
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
             MKDSrust-windows-x64.zip
-            MKDSrust-runtime-windows-x64.zip
-            MKDSrust-runtime-windows-x64.zip.sha256
+            MKDSrust-runtime-windows-x64.pack
+            MKDSrust-runtime-windows-x64.pack.sha256
 
   linux:
     runs-on: ubuntu-latest
@@ -81,8 +81,8 @@ jobs:
           name: linux
           path: |
             MKDSrust-linux-x64.tar.gz
-            MKDSrust-runtime-linux-x64.zip
-            MKDSrust-runtime-linux-x64.zip.sha256
+            MKDSrust-runtime-linux-x64.pack
+            MKDSrust-runtime-linux-x64.pack.sha256
 
   draft:
     needs: [windows, linux]
@@ -100,10 +100,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files="MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz MKDSrust-runtime-windows-x64.zip MKDSrust-runtime-windows-x64.zip.sha256 MKDSrust-runtime-linux-x64.zip MKDSrust-runtime-linux-x64.zip.sha256"
+          files="MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz MKDSrust-runtime-windows-x64.pack MKDSrust-runtime-windows-x64.pack.sha256 MKDSrust-runtime-linux-x64.pack MKDSrust-runtime-linux-x64.pack.sha256"
           ls -l $files
           # Checksums of every download, for players to compare (docs/ANTIVIRUS.md).
-          sha256sum MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz MKDSrust-runtime-windows-x64.zip MKDSrust-runtime-linux-x64.zip > SHA256SUMS.txt
+          sha256sum MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz MKDSrust-runtime-windows-x64.pack MKDSrust-runtime-linux-x64.pack > SHA256SUMS.txt
           cat SHA256SUMS.txt
           files="$files SHA256SUMS.txt"
           notes="src/docs/releases/$TAG.md"

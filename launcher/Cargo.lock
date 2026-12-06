@@ -2475,17 +2475,17 @@ dependencies = [
 
 [[package]]
 name = "mkds_launcher"
-version = "1.0.1"
+version = "2.0.0"
 dependencies = [
  "eframe",
  "image",
  "mkds_builder",
  "rfd",
- "semver",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "tempfile",
+ "zip",
 ]
 
 [[package]]
