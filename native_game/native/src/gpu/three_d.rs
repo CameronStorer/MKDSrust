@@ -78,7 +78,12 @@ pub(crate) mod camera_zoom {
             Mutex::new(v)
         })
     }
+    static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    /// The Camera mod: without it the camera is the DS's (100%) and nothing is read or written.
+    pub(crate) fn set_enabled(on: bool) { ENABLED.store(on, std::sync::atomic::Ordering::Release); }
+    pub(crate) fn enabled() -> bool { ENABLED.load(std::sync::atomic::Ordering::Acquire) }
     pub(crate) fn current(multiplayer:bool)->u32 {
+        if !enabled() { return 100; }
         values().lock().unwrap()[usize::from(multiplayer)]
     }
     pub(crate) fn set(multiplayer:bool,percent:u32)->Result<(),String> {

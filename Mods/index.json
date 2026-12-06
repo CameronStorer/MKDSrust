@@ -3,6 +3,40 @@
   "mods": [
     {
       "authors": [
+        "vbinot100"
+      ],
+      "category": "Gameplay",
+      "description": "Race camera options the DS never had. Zoom: in the pause menu, set the camera from 100% (the DS) out to 40% in solo races (70% in Couch), so you see more of the track; far scenery and racers stay visible. Rear view: hold Y during a race to look behind you, release to look ahead again.\n\nThese change what you see, not how the game plays, but a rear view is information the DS did not give, so the mod is off by default. Made by vbinot100 (MKDSrust-Couch).",
+      "features": [
+        "camera"
+      ],
+      "id": "camera",
+      "license": "GPL-3.0-or-later",
+      "name": "Camera",
+      "path": "Mods/camera",
+      "summary": "Zoom the race camera out (40-100%) and hold Y for a rear view.",
+      "tier": "official",
+      "version": "1.0.0"
+    },
+    {
+      "authors": [
+        "vbinot100"
+      ],
+      "category": "Multiplayer",
+      "description": "Play Mario Kart DS's own local multiplayer on one screen. Each player runs their own copy of the game, joined over an emulated DS wireless link exactly as DS consoles would be, so races, battles and missions work as the game made them.\n\nHow to start: switch Couch on, start the game, open Multiplayer and create a group as on a DS. The pause menu then asks how many players (2, 3 or 4); the other players' games join on their own (the first time, each guest's join is done by hand once and remembered). Each player uses their own controller: the first controller is player 1, the second player 2, and so on (Controls maps the keys). The views split 2 side by side or 4 in quadrants, with one shared course map and one soundtrack plus every player's sound effects. Return to solo from the pause menu.\n\nNeeds the GPU renderer; switches on Widescreen (its Combined picture arranges the views). Made by vbinot100 (MKDSrust-Couch), upstreamed into MKDSrust.",
+      "features": [
+        "couch"
+      ],
+      "id": "couch",
+      "license": "GPL-3.0-or-later",
+      "name": "Couch (split screen)",
+      "path": "Mods/couch",
+      "summary": "Local split screen for 2-4 players in one window, each with their own controller.",
+      "tier": "official",
+      "version": "1.5.0"
+    },
+    {
+      "authors": [
         "MKDSrust"
       ],
       "category": "Graphics",

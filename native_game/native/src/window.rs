@@ -1372,7 +1372,7 @@ mod tests {
     #[test]
     fn present_and_combined_shaders_compile() {
         let gpu = crate::gpu::Gpu::headless().expect("GPU required for shader validation");
-        gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let _ = gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("present"),
             source: wgpu::ShaderSource::Wgsl(PRESENT_WGSL.into()),
         });

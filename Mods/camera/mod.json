@@ -1,0 +1,15 @@
+{
+  "id": "camera",
+  "name": "Camera",
+  "version": "1.0.0",
+  "authors": [
+    "vbinot100"
+  ],
+  "license": "GPL-3.0-or-later",
+  "category": "Gameplay",
+  "summary": "Zoom the race camera out (40-100%) and hold Y for a rear view.",
+  "description": "Race camera options the DS never had. Zoom: in the pause menu, set the camera from 100% (the DS) out to 40% in solo races (70% in Couch), so you see more of the track; far scenery and racers stay visible. Rear view: hold Y during a race to look behind you, release to look ahead again.\n\nThese change what you see, not how the game plays, but a rear view is information the DS did not give, so the mod is off by default. Made by vbinot100 (MKDSrust-Couch).",
+  "features": [
+    "camera"
+  ]
+}

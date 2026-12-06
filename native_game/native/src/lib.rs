@@ -413,6 +413,11 @@ fn run_internal(
     if let Some(mods) = &settings.mods {
         options.mods = mods.clone();
     }
+    // Couch (split screen) arranges its players in Widescreen's Combined picture: it needs that mod.
+    if options.mods.iter().any(|m| m == "couch") && !options.mods.iter().any(|m| m == "widescreen") {
+        options.mods.push("widescreen".into());
+    }
+    switch_on_mods(&options.mods);
     options.software_renderer = Some(options.software_renderer.unwrap_or(settings.renderer == Renderer::Software));
     let display = window::Display {
         settings: settings.clone(),
@@ -428,7 +433,7 @@ fn run_internal(
     };
     // The window needs the main thread; the game runs on a second one and meets it through `HostLink`.
     if couch_native::enabled() && (!display.widescreen_mod || options.software_renderer == Some(true)) {
-        return Err("Native couch mode requires GPU renderer and the Widescreen mod".into());
+        return Err("Couch (split screen) needs the GPU renderer: set Renderer = GPU in Settings.".into());
     }
     window::run(&title, display, move |link, slot| {
         recomp::hle7::couch_set_slot(slot as u8);
@@ -436,6 +441,30 @@ fn run_internal(
         let player_options = options.clone();
         emulate(rom, image, table, signatures, table7, &player_options, Some(link), bindings.clone())
     })?
+}
+
+/// The built-in mods that bring game-side services switch them on here, before the window and game threads start.
+/// Couch (vbinot100's split screen) reads its switches from the environment (as in MKDSrust-Couch): local
+/// wireless between the players' games, the couch session, and its data folder (join traces, players' saves).
+/// Camera (vbinot100's zoom and rear view) is off unless its mod is on.
+fn switch_on_mods(mods: &[String]) {
+    let on = |id: &str| mods.iter().any(|m| m == id);
+    crate::gpu::three_d::camera_zoom::set_enabled(on("camera"));
+    if on("couch") {
+        let data = mkds_builder::paths::data_dir()
+            .or_else(|| mkds_builder::settings::default_path().and_then(|p| p.parent().map(|p| p.to_path_buf())))
+            .map(|d| d.join("couch"));
+        // SAFETY: called once at start-up, before the window, audio and game threads exist.
+        unsafe {
+            std::env::set_var("MKDS_COUCH_NATIVE", "1");
+            std::env::set_var("MKDS_LOCAL_WM", "1");
+            if std::env::var_os("MKDS_COUCH_DATA").is_none() {
+                if let Some(d) = data {
+                    std::env::set_var("MKDS_COUCH_DATA", d);
+                }
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -545,9 +574,10 @@ fn emulate(
     let mut whole_course = arrange::WholeCourseTap::default();
     let mut map_gameplay = options.race.is_some();
     // MKDS_COUCH_V14_REAR: keep title demos and diagnostic flat mode unchanged.
-    let rear_view_allowed = std::env::var("MKDS_COUCH_REAR_VIEW").as_deref()!=Ok("0") && std::env::var_os("MKDS_FLAT").is_none();
+    let camera_mod = options.mods.iter().any(|m| m == "camera");
+    let rear_view_allowed = camera_mod && std::env::var("MKDS_COUCH_REAR_VIEW").as_deref()!=Ok("0") && std::env::var_os("MKDS_FLAT").is_none();
     // MKDS_COUCH_V15_VISIBILITY: independent from the rear camera toggle.
-    let visibility_allowed=std::env::var("MKDS_COUCH_VISIBILITY").as_deref()!=Ok("0") && std::env::var_os("MKDS_FLAT").is_none();
+    let visibility_allowed=camera_mod && std::env::var("MKDS_COUCH_VISIBILITY").as_deref()!=Ok("0") && std::env::var_os("MKDS_FLAT").is_none();
     let mut last_input_scene = arrange::Scene::Other;
     let mut join = couch_native::JoinAssistant::new(slot);
     let auto_input = Rc::new(std::cell::Cell::new(if join.replaying(){Some((0u16,None::<(u8,u8)>))}else{None})); // MKDS_COUCH_V11

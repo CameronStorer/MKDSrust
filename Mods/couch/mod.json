@@ -1,0 +1,15 @@
+{
+  "id": "couch",
+  "name": "Couch (split screen)",
+  "version": "1.5.0",
+  "authors": [
+    "vbinot100"
+  ],
+  "license": "GPL-3.0-or-later",
+  "category": "Multiplayer",
+  "summary": "Local split screen for 2-4 players in one window, each with their own controller.",
+  "description": "Play Mario Kart DS's own local multiplayer on one screen. Each player runs their own copy of the game, joined over an emulated DS wireless link exactly as DS consoles would be, so races, battles and missions work as the game made them.\n\nHow to start: switch Couch on, start the game, open Multiplayer and create a group as on a DS. The pause menu then asks how many players (2, 3 or 4); the other players' games join on their own (the first time, each guest's join is done by hand once and remembered). Each player uses their own controller: the first controller is player 1, the second player 2, and so on (Controls maps the keys). The views split 2 side by side or 4 in quadrants, with one shared course map and one soundtrack plus every player's sound effects. Return to solo from the pause menu.\n\nNeeds the GPU renderer; switches on Widescreen (its Combined picture arranges the views). Made by vbinot100 (MKDSrust-Couch), upstreamed into MKDSrust.",
+  "features": [
+    "couch"
+  ]
+}

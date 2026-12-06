@@ -174,7 +174,7 @@ impl Menu {
                 ui.add_space(4.0);
                 ui.small("Esc / B: resume   Arrows + Enter / A: choose");
                 // MKDS_COUCH_V12_ZOOM: direct adjustment from the couch, no mouse needed.
-                if !crate::couch_native::selecting() {
+                if !crate::couch_native::selecting() && crate::gpu::three_d::camera_zoom::enabled() {
                     ui.separator();
                     let multi=crate::couch_native::active();
                     let mut percent=crate::gpu::three_d::camera_zoom::current(multi);

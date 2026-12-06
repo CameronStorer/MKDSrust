@@ -14,7 +14,7 @@ fn main() {
         dump_textures: None,
         widescreen_mod: true,
     };
-    window::run("MKDSrust menu preview (no ROM) — F10", display, |link| {
+    window::run("MKDSrust menu preview (no ROM) — F10", display, |link, _slot| {
         while link.is_open() {
             link.present(Frame::Pixels(vec![
                 0x18202a;
