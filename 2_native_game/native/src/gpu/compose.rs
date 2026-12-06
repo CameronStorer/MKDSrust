@@ -30,7 +30,10 @@ struct Frame {
     overlay: [u32; 4],
     overlay_alpha: u32,
     overlay_style: u32,
-    pad2: [u32; 2],
+    /// Widescreen races: draw engine A's sprites from `hud` at the sides.
+    hud_spread: u32,
+    /// Track style: layers left out of the overlay (bit n = layer n, 4 = sprites).
+    track_hide: u32,
 }
 
 /// How the map overlay shows the other screen.
@@ -59,10 +62,19 @@ pub const TRACK_X0: u32 = 116;
 
 const PIXELS: usize = 256 * 192;
 
+/// Track style: the touch-screen layers the map overlay leaves out (bit n = layer code n + 1 in `top`: bits 0-3
+/// BG0-BG3, 4 sprites, 5 sprites of the positions list). The positions list's bars are BG3 and, while they slide in,
+/// sprites that start left of `TRACK_X0`; leaving those out removes the list instead of cropping it. The course
+/// outline (BG2 for the whole course, another background in the close-up) and the heads, timer and labels stay.
+const TRACK_HIDE: u32 = 0b10_1000;
+fn track_hide() -> u32 {
+    TRACK_HIDE
+}
+
 pub struct Compositor {
     scale: u32,
     margin: u32,
-    /// Map overlay rectangle in DS pixels of the (wide) 3D screen, its opacity 0-255 and style; `None` = off.
+    /// Map overlay rectangle in output pixels of the (wide) 3D screen, its opacity 0-255 and style; `None` = off.
     overlay: Option<([u32; 4], u32, OverlayStyle)>,
     pipeline: wgpu::ComputePipeline,
     base: wgpu::Buffer,
@@ -70,6 +82,10 @@ pub struct Compositor {
     info: wgpu::Buffer,
     /// Per pixel, the top layer's colour without the backdrop/background layer (0 = see-through), for the map overlay.
     top: wgpu::Buffer,
+    /// Widescreen races: engine A's sprites with their side (see `two_d.wgsl`).
+    hud: wgpu::Buffer,
+    /// Spread the HUD to the sides of the wide 3D screen (Widescreen mod, races).
+    hud_spread: bool,
     uniform: wgpu::Buffer,
     output: wgpu::Texture,
     staging: Vec<u32>,
@@ -155,6 +171,8 @@ impl Compositor {
             other: storage("compositor other"),
             info: storage("compositor info"),
             top: storage("compositor top"),
+            hud: storage("compositor hud"),
+            hud_spread: false,
             uniform: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("compositor frame"),
                 size: std::mem::size_of::<Frame>() as u64,
@@ -219,14 +237,19 @@ impl Compositor {
         self.margin
     }
 
-    /// Shows the other screen inside `rect` (x, y, width, height in DS pixels of the 3D screen) at `alpha`.
+    /// Shows the other screen inside `rect` (x, y, width, height in output pixels of the 3D screen) at `alpha`.
+    /// Widescreen races: moves the HUD's left and right parts against the edges of the wide 3D screen.
+    pub fn set_hud_spread(&mut self, on: bool) {
+        self.hud_spread = on && self.margin > 0;
+    }
+
     pub fn set_overlay(&mut self, overlay: Option<([u32; 4], u32, OverlayStyle)>) {
         self.overlay = overlay.filter(|(r, a, _)| *a > 0 && r[2] > 0 && r[3] > 0);
     }
 
     fn overlay_fields(&self) -> ([u32; 4], u32, u32) {
         match self.overlay {
-            Some((r, a, style)) => (r.map(|v| v * self.scale), a.min(255), style as u32),
+            Some((r, a, style)) => (r, a.min(255), style as u32),
             None => ([0; 4], 0, 0),
         }
     }
@@ -260,7 +283,7 @@ impl Compositor {
             pad: [0; 2],
         };
         let (overlay, overlay_alpha, style) = self.overlay_fields();
-        let frame = Frame { engines: [engine(a), engine(b)], scale: self.scale, a_top: a_top as u32, margin: self.margin, alpha_mode: 0, overlay, overlay_alpha, overlay_style: style, pad2: [0; 2] };
+        let frame = Frame { engines: [engine(a), engine(b)], scale: self.scale, a_top: a_top as u32, margin: self.margin, alpha_mode: 0, overlay, overlay_alpha, overlay_style: style, hud_spread: 0, track_hide: track_hide() };
         gpu.queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&frame));
         self.dispatch(gpu, layer3d)
     }
@@ -273,7 +296,7 @@ impl Compositor {
     pub fn render_raw(&mut self, gpu: &Gpu, snap: &recomp::machine::RenderSnapshot, layer3d: &wgpu::Texture) -> &wgpu::Texture {
         assert_eq!((layer3d.width(), layer3d.height()), ((256 + 2 * self.margin) * self.scale, 192 * self.scale), "3D layer scale");
         let renderer = self.two_d.get_or_insert_with(|| super::two_d::Renderer2d::new(gpu));
-        renderer.render(gpu, snap, &self.base, &self.other, &self.info, &self.top);
+        renderer.render(gpu, snap, &self.base, &self.other, &self.info, &self.top, &self.hud, self.hud_spread);
         if let Some(back) = &self.backdrop {
             renderer.render_backdrop(gpu, back);
         }
@@ -288,7 +311,8 @@ impl Compositor {
         };
         let (overlay, overlay_alpha, style) = self.overlay_fields();
         let frame = Frame { engines: [engine(0), engine(0x1000)], scale: self.scale,
-            a_top: ((snap.io[0x305] >> 7) & 1) as u32, margin: self.margin, alpha_mode: self.backdrop.is_some() as u32, overlay, overlay_alpha, overlay_style: style, pad2: [0; 2] };
+            a_top: ((snap.io[0x305] >> 7) & 1) as u32, margin: self.margin, alpha_mode: self.backdrop.is_some() as u32, overlay, overlay_alpha, overlay_style: style,
+            hud_spread: self.hud_spread as u32, track_hide: track_hide() };
         gpu.queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&frame));
         self.dispatch(gpu, layer3d);
         self.carry_capture(gpu, snap);
@@ -369,6 +393,7 @@ impl Compositor {
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&out) },
                 wgpu::BindGroupEntry { binding: 5, resource: self.uniform.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 6, resource: self.top.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 8, resource: self.hud.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&mask) },
             ],
         });

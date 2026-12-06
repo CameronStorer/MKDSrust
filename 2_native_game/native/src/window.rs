@@ -43,6 +43,44 @@ pub fn banner_icon(rom: &[u8]) -> Option<Vec<u8>> {
     rgba.iter().skip(3).step_by(4).any(|&a| a != 0).then_some(rgba)
 }
 
+/// Windows: the taskbar shows a window's large icon, and Windows 11 showed a generic one for icons built from pixels
+/// (winit's). The game's exe carries the MKDSrust icon (icon group 1, embedded by the builder): load it at the size
+/// the taskbar wants and make it the large icon, as the launcher's framework does. Games built before the exe had an
+/// icon keep the default.
+#[cfg(windows)]
+fn taskbar_icon_from_exe(window: &Window) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn LoadImageW(instance: isize, name: *const u16, kind: u32, cx: i32, cy: i32, flags: u32) -> isize;
+        fn GetSystemMetrics(index: i32) -> i32;
+        fn SendMessageW(window: isize, message: u32, w: usize, l: isize) -> isize;
+        fn SetClassLongPtrW(window: isize, index: i32, value: isize) -> isize;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleW(name: *const u16) -> isize;
+    }
+    const SM_CXICON: i32 = 11;
+    const IMAGE_ICON: u32 = 1;
+    const WM_SETICON: u32 = 0x80;
+    const ICON_BIG: usize = 1;
+    let Ok(handle) = window.window_handle() else { return };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else { return };
+    // SAFETY: plain Win32 calls on this process's module and our own window; resource id 1 as MAKEINTRESOURCE.
+    unsafe {
+        let size = GetSystemMetrics(SM_CXICON).max(32) * 2;
+        let icon = LoadImageW(GetModuleHandleW(std::ptr::null()), 1 as *const u16, IMAGE_ICON, size, size, 0);
+        if icon != 0 {
+            // Also the window class's icon: the taskbar reads that without waiting for the window, whose thread is
+            // busy while the game starts (its icon request then timed out and the taskbar kept a generic icon).
+            const GCLP_HICON: i32 = -14;
+            SetClassLongPtrW(handle.hwnd.get(), GCLP_HICON, icon);
+            SendMessageW(handle.hwnd.get(), WM_SETICON, ICON_BIG, icon);
+        }
+    }
+}
+
 /// The cartridge icon at `factor` times its size, pixels kept square (the icon is pixel art).
 fn scaled_icon(rgba: &[u8], factor: usize) -> Option<winit::window::Icon> {
     let n = 32 * factor;
@@ -414,10 +452,10 @@ impl App {
         let enabled = !self.link.menu_open.load(Ordering::Acquire) && self.link.preferences.lock().unwrap().as_ref().is_none_or(|(s,_)| s.touch_mouse);
         let touch = match (self.mouse_down && enabled, self.cursor, &self.gfx) {
             (true, Some(c), Some(g)) if g.combined_active() => crate::arrange::touch(&g.shown, c.x as f32, c.y as f32)
-                .or_else(|| overlay_touch(&g.display, &g.layout, c.x, c.y)),
+                .or_else(|| overlay_touch(&g.display, &g.layout, g.scale, c.x, c.y)),
             (true, Some(c), Some(g)) => {
                 let l = g.classic_layout();
-                l.touch(c.x, c.y).or_else(|| overlay_touch(&g.display, &l, c.x, c.y))
+                l.touch(c.x, c.y).or_else(|| overlay_touch(&g.display, &l, g.scale, c.x, c.y))
             }
             _ => None,
         };
@@ -442,12 +480,6 @@ impl ApplicationHandler for App {
             .with_inner_size(LogicalSize::new(w * factor, h * factor))
             .with_min_inner_size(LogicalSize::new(w / 2, h / 2))
             .with_fullscreen(self.display.fullscreen.then_some(Fullscreen::Borderless(None)));
-        // The taskbar shows the large icon, which Windows does not take from the small title-bar one.
-        #[cfg(windows)]
-        let attrs = {
-            use winit::platform::windows::WindowAttributesExtWindows;
-            attrs.with_taskbar_icon(Some(icon(2)))
-        };
         // Wayland has no window icons: the compositor takes the icon of the .desktop file named like the app id,
         // which `desktop_entry` installs. X11 gets the same class name.
         #[cfg(all(unix, not(target_os = "macos")))]
@@ -457,6 +489,8 @@ impl ApplicationHandler for App {
             winit::platform::x11::WindowAttributesExtX11::with_name(attrs, APP_ID, APP_ID)
         };
         let made = event_loop.create_window(attrs).map_err(|e| format!("Cannot open game window: {e}")).and_then(|w| {
+            #[cfg(windows)]
+            taskbar_icon_from_exe(&w);
             let w = Arc::new(w);
             Presenter::new(Arc::clone(&w), self.display.clone()).map(|p| (w, p))
         });
@@ -657,28 +691,41 @@ fn physical_name(code: KeyCode) -> Option<&'static str> {
     })
 }
 
-/// The map overlay's rectangle (DS pixels of the 3D screen, bottom-right with a small inset), opacity 0-255 and
-/// style, when the Widescreen mod's MapOverlay is on.
+/// The map overlay's rectangle (compositor output pixels of the 3D screen at `scale`, bottom-right with a small
+/// inset), opacity 0-255 and style, when the Widescreen mod's MapOverlay is on.
 /// `force`: the Combined layout's race, which always shows it.
-pub fn map_overlay(display: &Display, margin: u32, force: bool) -> Option<([u32; 4], u32, OverlayStyle)> {
+///
+/// Pixel-exact: when the chosen size reaches one output pixel per touch-screen pixel, the overlay snaps to the nearest
+/// whole multiple (every touch-screen pixel the same number of output pixels, none dropped or doubled). Smaller
+/// overlays (low scales) have to shrink the touch screen and keep the chosen size.
+pub fn map_overlay(display: &Display, margin: u32, force: bool, scale: u32) -> Option<([u32; 4], u32, OverlayStyle)> {
     let s = &display.settings;
     if !display.widescreen_mod || !(s.map_overlay || force) {
         return None;
     }
     let style = if s.map_overlay_track { OverlayStyle::Track } else { OverlayStyle::Picture };
-    let h = 192 * s.map_overlay_size.clamp(25, 75) / 100;
-    let w = h * style.source_columns().1 / 192;
-    let inset = 4;
-    let width = 256 + 2 * margin;
-    Some(([width - w - inset, 192 - h - inset, w, h], s.map_overlay_opacity.clamp(30, 100) * 255 / 100, style))
+    let scale = scale.max(1);
+    let cols = style.source_columns().1;
+    let screen_h = 192 * scale;
+    let want = screen_h * s.map_overlay_size.clamp(25, 75) / 100;
+    let (w, h) = if want >= 192 {
+        let k = ((want + 96) / 192).clamp(1, scale);
+        (cols * k, 192 * k)
+    } else {
+        (want * cols / 192, want)
+    };
+    let inset = (4 * scale).min(screen_h - h);
+    let width = (256 + 2 * margin) * scale;
+    Some(([width - w - inset, screen_h - h - inset, w, h], s.map_overlay_opacity.clamp(30, 100) * 255 / 100, style))
 }
 
 /// Window pixel inside the map overlay -> the touch-screen pixel it shows (clicking the overlay taps the map).
-fn overlay_touch(display: &Display, layout: &Layout, px: f64, py: f64) -> Option<(u8, u8)> {
-    let (r, _, style) = map_overlay(display, layout.margin, layout.force_overlay)?;
+fn overlay_touch(display: &Display, layout: &Layout, scale: u32, px: f64, py: f64) -> Option<(u8, u8)> {
+    let (r, _, style) = map_overlay(display, layout.margin, layout.force_overlay, scale)?;
     let t = layout.top;
-    let sw = 256.0 + 2.0 * layout.margin as f64;
-    let (x, y) = ((px - t.x) / t.w * sw, (py - t.y) / t.h * 192.0);
+    let s = scale.max(1) as f64;
+    let sw = (256.0 + 2.0 * layout.margin as f64) * s;
+    let (x, y) = ((px - t.x) / t.w * sw, (py - t.y) / t.h * 192.0 * s);
     let (rx, ry, rw, rh) = (r[0] as f64, r[1] as f64, r[2] as f64, r[3] as f64);
     if t.w <= 0.0 || x < rx || x >= rx + rw || y < ry || y >= ry + rh {
         return None;
@@ -760,18 +807,29 @@ impl Layout {
 const PRESENT_WGSL: &str = r#"
 @group(0) @binding(0) var screens: texture_2d<f32>;
 @group(0) @binding(1) var nearest: sampler;
-struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) @interpolate(flat) soft: u32 };
 // Instance 0: the whole texture (stacked screens); 1: its top half; 2: its bottom half (side by side).
-@vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) part: u32) -> Out {
+// Instances 3-5: the same with the Smooth filter.
+@vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) instance: u32) -> Out {
+    let part = instance % 3u;
     let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
     var o: Out;
     o.pos = vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
     let v = 1.0 - p.y;
     o.uv = vec2<f32>(p.x, select(select(0.5 + v * 0.5, v * 0.5, part == 1u), v, part == 0u));
+    o.soft = instance / 3u;
     return o;
 }
+// Sharp (default): sharp bilinear. Every texel covers the same width on screen at any window size, crisp inside and
+// blended over one screen pixel at its edges, so no pixel is dropped or drawn wider than its neighbours.
 @fragment fn fs(o: Out) -> @location(0) vec4<f32> {
-    return textureSample(screens, nearest, o.uv);
+    let size = vec2<f32>(textureDimensions(screens));
+    let t = o.uv * size;
+    let per_texel = 1.0 / max(fwidth(t), vec2<f32>(1e-5)); // screen pixels per texel
+    if o.soft != 0u { return textureSampleLevel(screens, nearest, o.uv, 0.0); }
+    let q = t - 0.5;
+    let f = clamp((fract(q) - 0.5) * max(per_texel, vec2<f32>(1.0)) + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+    return textureSampleLevel(screens, nearest, (floor(q) + f + 0.5) / size, 0.0);
 }
 "#;
 
@@ -835,9 +893,10 @@ impl Presenter {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
+        // Linear for both filters: Sharp is sharp bilinear in the shader (see `PRESENT_WGSL`).
         let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-            mag_filter: if display.smooth { wgpu::FilterMode::Linear } else { wgpu::FilterMode::Nearest },
-            min_filter: if display.smooth { wgpu::FilterMode::Linear } else { wgpu::FilterMode::Nearest },
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
         let bind_layout = gpu.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -950,15 +1009,7 @@ impl Presenter {
             let _ = self.window.request_inner_size(LogicalSize::new(w * settings.window_size, h * settings.window_size));
         }
         self.config.present_mode = if settings.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
-        if settings.smooth != old.smooth {
-            self.sampler = self.gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-                mag_filter: if settings.smooth { wgpu::FilterMode::Linear } else { wgpu::FilterMode::Nearest },
-                min_filter: if settings.smooth { wgpu::FilterMode::Linear } else { wgpu::FilterMode::Nearest },
-                ..Default::default()
-            });
-            self.bind = self.bind_texture(&self.screens, false);
-            self.gpu_path = None;
-        }
+        // (Sharp or Smooth is chosen per draw, see `PRESENT_WGSL`; the sampler stays linear.)
         self.display.settings = settings;
         self.resize(self.window.inner_size());
         let scale = self.display.scale.unwrap_or_else(|| self.layout.auto_scale());
@@ -1027,8 +1078,12 @@ impl Presenter {
             self.a_top = f.snap.a_top();
             let (renderer, compositor, _) = self.gpu_path.as_mut().unwrap();
             compositor.set_combined(&self.gpu, combined);
-            let overlay = map_overlay(&self.display, self.layout.margin, self.layout.force_overlay);
+            let overlay = map_overlay(&self.display, self.layout.margin, self.layout.force_overlay, compositor.scale());
             compositor.set_overlay(if combined && scene != crate::arrange::Scene::Race { None } else { overlay });
+            // Widescreen races: the HUD's left and right parts move against the edges of the wider screen.
+            // Only while the race clock runs: the course flyover's name banner and the like stay whole.
+            let racing = link.phase.load(Ordering::Acquire) & crate::arrange::RACING != 0;
+            compositor.set_hud_spread(scene == crate::arrange::Scene::Race && racing && self.display.settings.hud_to_edges);
             let layer = renderer.render(&self.gpu, &f.snap);
             let start = std::time::Instant::now();
             compositor.render_raw(&self.gpu, &f.snap, layer);
@@ -1087,7 +1142,8 @@ impl Presenter {
                 for (part, r) in [(1u32, l.top), (2, l.bottom)] {
                     if r.w < 1.0 || r.h < 1.0 { continue; }
                     pass.set_viewport(r.x as f32, r.y as f32, r.w as f32, r.h as f32, 0.0, 1.0);
-                    pass.draw(0..3, part..part + 1);
+                    let instance = part + 3 * self.display.smooth as u32;
+                    pass.draw(0..3, instance..instance + 1);
                 }
             }
         }
@@ -1138,6 +1194,7 @@ impl Presenter {
             margin: compositor.margin(),
             backdrop,
             a_top: self.a_top,
+            smooth: self.display.smooth,
         };
         let pieces = self.pieces.get_or_insert_with(|| crate::gpu::pieces::PiecesPass::new(&self.gpu, self.config.format));
         pieces.draw(&self.gpu, pass, &inputs, &self.shown, w, h);
@@ -1147,6 +1204,17 @@ impl Presenter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The window's own shaders compile (an invalid one panics when its module is created, i.e. only at start-up).
+    #[test]
+    fn present_and_combined_shaders_compile() {
+        let gpu = crate::gpu::Gpu::headless().expect("GPU required for shader validation");
+        gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("present"),
+            source: wgpu::ShaderSource::Wgsl(PRESENT_WGSL.into()),
+        });
+        crate::gpu::pieces::PiecesPass::new(&gpu, wgpu::TextureFormat::Bgra8Unorm);
+    }
 
     #[test]
     fn overlay_blocks_all_input_until_closed() {
@@ -1175,12 +1243,24 @@ mod tests {
         assert_eq!(w.touch(20.0,192.0),None);
         // Clicking the map overlay taps the touch screen: single 16:9 screen, overlay at 50% height, Track style.
         let settings = mkds_builder::settings::Settings { single_screen: true, map_overlay: true, map_overlay_size: 50, map_overlay_track: true, ..s.clone() };
-        let display = Display { settings: settings.clone(), controls_path: None, scale: None, smooth: false, side_by_side: false, fullscreen: false, texture_pack: None, dump_textures: None, widescreen_mod: true };
+        let display = Display { settings: settings.clone(), controls_path: None, scale: None, smooth: false, side_by_side: false, fullscreen: false, texture_pack: None, dump_textures: None, widescreen_mod: true, icon: None };
         let l = Layout::configured(336,192,&settings,40);
-        let (r, _, _) = map_overlay(&display, 40, false).unwrap();
-        assert_eq!(r, [336 - 70 - 4, 192 - 96 - 4, 70, 96]);
-        assert_eq!(overlay_touch(&display, &l, (r[0] + 35) as f64, (r[1] + 48) as f64), Some((116 + 70, 96)));
-        assert_eq!(overlay_touch(&display, &l, 10.0, 10.0), None);
+        let (r, _, _) = map_overlay(&display, 40, false, 1).unwrap();
+        assert_eq!(r, [336 - 70 - 4, 192 - 96 - 4, 70, 96], "scale 1: smaller than 1:1, the chosen size");
+        assert_eq!(overlay_touch(&display, &l, 1, (r[0] + 35) as f64, (r[1] + 48) as f64), Some((116 + 70, 96)));
+        assert_eq!(overlay_touch(&display, &l, 1, 10.0, 10.0), None);
+        // Scale 4: 50% of 768 rows is 384 = 2 output pixels per touch-screen pixel, exactly.
+        let (r, _, _) = map_overlay(&display, 40, false, 4).unwrap();
+        assert_eq!((r[2], r[3]), (140 * 2, 192 * 2));
+        // 45% (345 rows) snaps to the same whole multiple; 70% (537) to 3.
+        let d45 = Display { settings: mkds_builder::settings::Settings { map_overlay_size: 45, ..settings.clone() }, ..display.clone() };
+        assert_eq!(map_overlay(&d45, 40, false, 4).unwrap().0[3], 384);
+        let d70 = Display { settings: mkds_builder::settings::Settings { map_overlay_size: 70, ..settings.clone() }, ..display.clone() };
+        assert_eq!(map_overlay(&d70, 40, false, 4).unwrap().0[3], 576);
+        // A click maps through the snapped rectangle (the window shows the scale-4 output 1:1 here).
+        let l4 = Layout::configured(336 * 4, 192 * 4, &settings, 40);
+        let (r, _, _) = map_overlay(&display, 40, false, 4).unwrap();
+        assert_eq!(overlay_touch(&display, &l4, 4, (r[0] + 140) as f64, (r[1] + 192) as f64), Some((116 + 70, 96)));
         s.gap = 32;
         let l = Layout::configured(256,416,&s,0);
         assert_eq!(l.touch(128.0,200.0),None);

@@ -661,7 +661,7 @@ impl Launcher {
             if play.clicked() {
                 self.play();
             }
-            ui.small("In game, press F10 for settings: screen layout, renderer, controls and audio. You can also start the game by double-clicking game.exe in the Game folder. Your saves are in the Saves folder beside it.");
+            ui.small("In game, press F10 for settings: screen layout, renderer, controls and audio. You can also start the game by double-clicking Mario Kart DS.exe in the Game folder. Your saves are in the Saves folder beside it.");
         });
         ui.add_space(10.);
 

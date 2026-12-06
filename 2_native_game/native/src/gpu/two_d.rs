@@ -31,17 +31,20 @@ impl Renderer2d {
         Self {
             raw: buffer("2D raw", RAW_SIZE as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST),
             mapped: buffer("2D mapped", STRIDE as u64 * 2, wgpu::BufferUsages::STORAGE),
-            maps: buffer("2D mappings", 9 * 16, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST),
+            maps: buffer("2D mappings", 10 * 16, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST),
             mapping: pipeline("map_memory"), pipeline: pipeline("split"), backdrop: pipeline("backdrop"), previous: Vec::new(), uploaded: 0,
         }
     }
 
-    pub fn render(&mut self, gpu: &Gpu, snap: &RenderSnapshot, base: &wgpu::Buffer, other: &wgpu::Buffer, info: &wgpu::Buffer, top: &wgpu::Buffer) {
+    /// `spread`: engine A's sprites go to `hud` instead of its layers (widescreen races, see `two_d.wgsl`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn render(&mut self, gpu: &Gpu, snap: &RenderSnapshot, base: &wgpu::Buffer, other: &wgpu::Buffer, info: &wgpu::Buffer, top: &wgpu::Buffer, hud: &wgpu::Buffer, spread: bool) {
         let mut bytes = vec![0; RAW_SIZE];
         bytes[..0x1070].copy_from_slice(&snap.io[..0x1070]);
         bytes[0x1100..0x1900].copy_from_slice(&snap.palette[..0x800]);
         bytes[0x1900..0x2100].copy_from_slice(&snap.oam[..0x800]);
-        let mut maps = [[0u32; 4]; 9];
+        let mut maps = [[0u32; 4]; 10];
+        maps[9][0] = spread as u32;
         let mut offset = 0x2100;
         for bank in 0..9 {
             let data = &snap.vram[bank];
@@ -95,7 +98,7 @@ impl Renderer2d {
             wgpu::BindGroupEntry { binding, resource: buffer.as_entire_binding() }
         }
         let mapping = bind(&self.mapping, &[entry(0, &self.raw), entry(1, &self.mapped), entry(2, &self.maps)]);
-        let split = bind(&self.pipeline, &[entry(0, &self.raw), entry(1, &self.mapped), entry(3, base), entry(4, other), entry(5, info), entry(6, top)]);
+        let split = bind(&self.pipeline, &[entry(0, &self.raw), entry(1, &self.mapped), entry(2, &self.maps), entry(3, base), entry(4, other), entry(5, info), entry(6, top), entry(8, hud)]);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());

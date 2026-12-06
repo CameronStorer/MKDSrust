@@ -25,12 +25,15 @@ impl Drop for GameConsole {
     fn drop(&mut self) { if self.0 { unsafe { FreeConsole(); } } }
 }
 
+/// The game's file name in a Windows build folder.
+pub const GAME_EXE: &str = "Mario Kart DS.exe";
+
 /// Moves the finished `bundle` to `output`. An earlier build there is replaced in place: whatever the new build does
 /// not make (saves in `data/`, `logs/`, installed `mods/`, the player's own files) is carried over, the rest of the
 /// old build goes to `previous` (deleted with the staging folder). If the swap fails the old build is put back.
 fn replace_bundle(bundle: &Path, output: &Path, previous: &Path) -> Result<(), BuildError> {
     // Made by earlier builds only: a launcher copy (before 0.9) and generated source of a build that kept it.
-    const STALE: [&str; 3] = ["play.exe", "play", "source"];
+    const STALE: [&str; 4] = ["play.exe", "play", "source", "game.exe"];
     if output.exists() && std::fs::read_dir(output)?.next().is_none() {
         std::fs::remove_dir(output)?; // only an empty directory is ever removed
     }
@@ -963,7 +966,7 @@ pub fn recompile_with_toolchain(
             include_bytes!("../../assets/branding/icon.ico"),
             env!("CARGO_PKG_VERSION"),
             "Mario Kart DS (built by MKDSrust)",
-            "game.exe",
+            GAME_EXE,
         ),
     )?;
     std::fs::write(gdir.join("build.rs"), GAME_BUILD_RS)?;
@@ -1166,7 +1169,9 @@ pub fn recompile_with_toolchain(
             );
         }
         Some((exe, acceptance)) => {
-            let exe_name = exe.file_name().unwrap().to_string_lossy().into_owned();
+            // Windows: a name players recognise (and a fresh one: Windows caches an exe's name and icon by its path,
+            // and `game.exe` was cached by earlier builds without an icon).
+            let exe_name = if cfg!(windows) { GAME_EXE.to_string() } else { exe.file_name().unwrap().to_string_lossy().into_owned() };
             std::fs::copy(exe, bundle.join(&exe_name))?;
             // Saves and settings live in the install's Saves/ and System/ (see `paths`). A game folder copied on its own
             // keeps them beside it once a `data/` folder is created there.

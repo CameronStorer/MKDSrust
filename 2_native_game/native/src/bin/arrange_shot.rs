@@ -71,7 +71,7 @@ fn run() -> Result<(), String> {
     let mut compositor = Compositor::new_wide(&gpu, scale, margin);
     compositor.set_combined(&gpu, true);
     let race = scene == arrange::Scene::Race;
-    compositor.set_overlay(if race { window::map_overlay(&display, margin, true) } else { None });
+    compositor.set_overlay(if race { window::map_overlay(&display, margin, true, scale) } else { None });
     let layer = renderer.render(&gpu, &snap);
     compositor.render_raw(&gpu, &snap, layer);
     if let Some(path) = &dump {
@@ -123,6 +123,7 @@ fn run() -> Result<(), String> {
         margin,
         backdrop: compositor.backdrop().ok_or("no backdrop")?,
         a_top: snap.a_top(),
+        smooth: false,
     };
     let view = texture.create_view(&Default::default());
     let mut encoder = gpu.device.create_command_encoder(&Default::default());

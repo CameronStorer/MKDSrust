@@ -98,7 +98,7 @@ a separately downloadable archive of vendored lockfile dependencies for offline 
 **Home** is the whole flow: choose your ROM, **Build**, **Play**, and **View source** (the readable Rust generated
 from your ROM, a self-contained folder you can rebuild anywhere with `cargo build --release`). Each built game folder
 lives in the install's `Game/` folder, next to `Saves/` (your saves) and `System/` (settings, toolchain, cache), and you
-can also start it by double-clicking its `game.exe`. Rebuilding updates the game in place and keeps your saves. **Settings > Built-in mods** lists the official
+can also start it by double-clicking `Mario Kart DS.exe` (Linux: `./game`). Rebuilding updates the game in place and keeps your saves. **Settings > Built-in mods** lists the official
 and community mods from [`Mods/`](Mods/README.md): every one ships inside the game, and its switch writes `Mods = ...`
 in settings.txt, so no rebuild is needed (`mkds_builder --mod widescreen` chooses the ones on by default). After the
 first build the launcher keeps a private copy of your ROM in `System/`, so moving or deleting the original

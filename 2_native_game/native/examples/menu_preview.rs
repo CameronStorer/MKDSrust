@@ -7,6 +7,7 @@ fn main() {
         controls_path: mkds_builder::controls::default_path(),
         scale: None,
         smooth: false,
+        icon: None,
         side_by_side: false,
         fullscreen: false,
         texture_pack: None,

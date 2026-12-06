@@ -394,7 +394,7 @@ fn run() -> Result<i32, BuildError> {
     }
     // ROM builds start by double-clicking the game itself; the legacy hand-port bundle still has a play launcher.
     let launcher = bundle.join(if cfg!(windows) { "play.exe" } else { "play" });
-    let game = bundle.join(if cfg!(windows) { "game.exe" } else { "game" });
+    let game = bundle.join(if cfg!(windows) { build::GAME_EXE } else { "game" });
     println!("Launch: {}", if launcher.is_file() { launcher } else { game }.display());
     Ok(0)
 }

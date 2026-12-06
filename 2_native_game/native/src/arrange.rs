@@ -10,6 +10,8 @@ const SCENE_HISTORY: usize = 0x0216_53B8 - 0x0200_0000;
 const RACE_MANAGER_PTR: usize = 0x0217_55FC - 0x0200_0000;
 /// [`Phase`] bit: the race is over (results on the touch screen).
 pub const FINISHED: u32 = 1 << 16;
+/// [`Phase`] bit: the race clock runs (from GO; not during the course flyover and the countdown).
+pub const RACING: u32 = 1 << 17;
 /// No scene known yet.
 pub const UNKNOWN: u32 = 0xFFFF;
 
@@ -19,10 +21,11 @@ pub fn phase(main: &[u8]) -> u32 {
     let r32 = |a: usize| main.get(a..a + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let scene = r16(SCENE_HISTORY + 2);
     let race = r32(RACE_MANAGER_PTR);
-    let finished = scene == 2
-        && (0x0200_0000..0x0240_0000 - 0x500).contains(&race)
-        && r32(race as usize - 0x0200_0000 + 0x14) != 0;
-    scene | if finished { FINISHED } else { 0 }
+    let valid = scene == 2 && (0x0200_0000..0x0240_0000 - 0x500).contains(&race);
+    let finished = valid && r32(race as usize - 0x0200_0000 + 0x14) != 0;
+    // +0x18: the race clock in frames, 0 until GO.
+    let racing = valid && !finished && r32(race as usize - 0x0200_0000 + 0x18) != 0;
+    scene | if finished { FINISHED } else { 0 } | if racing { RACING } else { 0 }
 }
 
 /// Pointer to the race's 2D screen object; its +0x828 is the touch-screen map's view (1 close-up with the
@@ -33,7 +36,7 @@ const MAP_VIEW: u32 = 0x828;
 /// The touch-screen map shows its close-up view (`Some(false)`), the whole course (`Some(true)`), or no race map.
 pub fn whole_course_map(main: &[u8]) -> Option<bool> {
     let r32 = |a: usize| main.get(a..a + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    if phase(main) != 2 {
+    if phase(main) & !RACING != 2 {
         return None; // not racing, or finished (results)
     }
     let p = r32(RACE_SCREEN_PTR)?;

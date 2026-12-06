@@ -353,6 +353,7 @@ impl Menu {
                     {
                         ui.small("Widescreen needs the GPU renderer.");
                     }
+                    ui.checkbox(&mut self.settings.hud_to_edges, "Race HUD against the screen edges");
                     ui.checkbox(&mut self.settings.map_overlay, "Map in the corner of the 3D screen (F9)");
                     if self.settings.map_overlay {
                         ui.horizontal(|ui| {

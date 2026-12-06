@@ -42,7 +42,15 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
     if kind == 0u {
         var u = s.x;
         if p.wrap.y > p.wrap.x { u = p.wrap.x + fract((u - p.wrap.x) / (p.wrap.y - p.wrap.x)) * (p.wrap.y - p.wrap.x); }
-        c = textureSampleLevel(screens, linear_sampler, vec2<f32>(u, s.y), 0.0);
+        var uv = vec2<f32>(u, s.y);
+        if p.wrap.z > 0.0 {
+            // Sharp bilinear (Sharp filter): `wrap.zw` = screen pixels per texel; even texel widths at any size.
+            let size = vec2<f32>(textureDimensions(screens));
+            let q = uv * size - 0.5;
+            let f = clamp((fract(q) - 0.5) * max(p.wrap.zw, vec2<f32>(1.0)) + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+            uv = (floor(q) + f + 0.5) / size;
+        }
+        c = textureSampleLevel(screens, linear_sampler, uv, 0.0);
         if p.params.z == 0.0 { c.a = 1.0; }
         let mode = u32(p.color.x);
         if mode != 0u {
@@ -121,6 +129,8 @@ pub struct Inputs<'a> {
     pub backdrop: &'a wgpu::Buffer,
     /// Engine A shows on the top screen.
     pub a_top: bool,
+    /// The Smooth filter (plain linear); otherwise screen pieces are sharp bilinear.
+    pub smooth: bool,
 }
 
 pub struct PiecesPass {
@@ -215,7 +225,11 @@ impl PiecesPass {
                     let row = if bottom { 192.0 } else { 0.0 };
                     let ux = |v: f32| (v + inputs.margin as f32) * s / tw;
                     let src = [ux(x), (y + row) * s / th, w * s / tw, h * s / th];
-                    let wrap = p.wrap.map_or([0.0; 4], |[a, b]| [ux(a), ux(b), 0.0, 0.0]);
+                    let mut wrap = p.wrap.map_or([0.0; 4], |[a, b]| [ux(a), ux(b), 0.0, 0.0]);
+                    if !inputs.smooth {
+                        // window pixels per texel, for sharp bilinear
+                        (wrap[2], wrap[3]) = ((p.dst[2] / (w * s)).max(1e-3), (p.dst[3] / (h * s)).max(1e-3));
+                    }
                     let mask = match p.mask {
                         Mask::None => [0.0; 4],
                         Mask::ThreeDAbove(rows) => [1.0, (rows + row) * s / th, 0.0, 0.0],

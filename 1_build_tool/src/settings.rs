@@ -54,6 +54,9 @@ pub struct Settings {
     pub map_overlay_opacity: u32,
     /// `false`: the whole touch screen; `true`: only the course map's track and heads, see-through elsewhere.
     pub map_overlay_track: bool,
+    /// Widescreen mod, races: the HUD's left and right parts sit against the edges of the wider screen (`false`: they
+    /// stay where the DS draws them, around the middle).
+    pub hud_to_edges: bool,
     pub fullscreen: bool,
     /// Folder of replacement textures (`<id>.png`).
     pub texture_pack: Option<PathBuf>,
@@ -79,6 +82,7 @@ impl Default for Settings {
             map_overlay_size: 45,
             map_overlay_opacity: 85,
             map_overlay_track: false,
+            hud_to_edges: true,
             fullscreen: false,
             texture_pack: None,
             dump_textures: None,
@@ -215,6 +219,7 @@ impl Settings {
                     if key == "mapoverlaysize" { s.map_overlay_size = n } else { s.map_overlay_opacity = n }
                 }
                 "fullscreen" => s.fullscreen = yes_no(value).ok_or_else(|| bad("Fullscreen must be Yes or No"))?,
+                "hudtoedges" => s.hud_to_edges = yes_no(value).ok_or_else(|| bad("HudToEdges must be Yes or No"))?,
                 "texturepack" => s.texture_pack = (!value.is_empty()).then(|| PathBuf::from(value)),
                 "dumptextures" => s.dump_textures = (!value.is_empty()).then(|| PathBuf::from(value)),
                 "mods" => s.mods = Some(parse_mods(value)),
@@ -266,6 +271,9 @@ impl Settings {
              # Picture: the whole touch screen. Track: only the course map's track, heads and timer over the 3D view\n\
              # (the touch screen is kept on the game's whole-course map while it shows). F9 cycles Off, Picture, Track.\n\
              MapOverlayStyle = {}\n\
+             # Widescreen mod, races: Yes puts the HUD (item box, place, laps) against the edges of the wider screen;\n\
+             # No keeps it where the DS draws it, around the middle.\n\
+             HudToEdges = {}\n\
              \n\
              # Yes: start in fullscreen. F11 switches between window and fullscreen at any time.\n\
              Fullscreen = {}\n\
@@ -286,6 +294,7 @@ impl Settings {
             self.map_overlay_size,
             self.map_overlay_opacity,
             if self.map_overlay_track { "Track" } else { "Picture" },
+            if self.hud_to_edges { "Yes" } else { "No" },
             if self.fullscreen { "Yes" } else { "No" },
             path(&self.texture_pack),
             path(&self.dump_textures),
@@ -355,6 +364,9 @@ mod tests {
         assert_eq!((back.map_overlay, back.map_overlay_size, back.map_overlay_opacity), (true, 60, 70));
         let t = Settings { map_overlay_track: true, ..Settings::default() };
         assert!(Settings::parse(&t.to_text()).unwrap().map_overlay_track);
+        assert!(Settings::default().hud_to_edges, "the HUD goes to the edges by default");
+        let h = Settings { hud_to_edges: false, ..Settings::default() };
+        assert!(!Settings::parse(&h.to_text()).unwrap().hud_to_edges);
         assert!(Settings::parse("MapOverlaySize = 90").is_err());
     }
 

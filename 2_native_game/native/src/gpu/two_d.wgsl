@@ -1,13 +1,17 @@
 // Integer translation of Engine2d's scan/fold. Zero colour denotes a transparent sample.
 @group(0) @binding(0) var<storage, read> raw: array<u32>;
 @group(0) @binding(1) var<storage, read_write> memory: array<u32>;
-@group(0) @binding(2) var<uniform> maps: array<vec4<u32>, 9>;
+// Entries 0-8: VRAM bank mappings. Entry 9: x = spread the HUD (widescreen races, see `split`).
+@group(0) @binding(2) var<uniform> maps: array<vec4<u32>, 10>;
 @group(0) @binding(3) var<storage, read_write> base: array<u32>;
 @group(0) @binding(4) var<storage, read_write> other: array<u32>;
 @group(0) @binding(5) var<storage, read_write> info: array<u32>;
 // Map overlay (Widescreen mod): the top layer's own colour, 0 where it is the backdrop or the background layer
 // (the enabled background drawn furthest back), so a map can be shown without its backdrop pattern.
 @group(0) @binding(6) var<storage, read_write> top: array<u32>;
+// Widescreen races: engine A's sprites, taken out of the screen's layer stack so the compositor can move them to the
+// sides. Colour in RGB, the alpha byte says which side the sprite belongs to: 0 none, 1 left, 2 centre, 3 right.
+@group(0) @binding(8) var<storage, read_write> hud: array<u32>;
 // Combined layout (Widescreen mod): each engine's background layer alone over a whole 512x512 map period, so the
 // window can extend the menus' backdrop (BG maps wrap) beyond the screen's 256 x 192 pixels.
 @group(0) @binding(7) var<storage, read_write> back: array<u32>;
@@ -126,9 +130,14 @@ fn background(bg: u32, x: u32, y: u32) -> u32 {
     if (mode >= 3u && mode <= 5u && bg == 3u) || (mode == 5u && bg == 2u) { return affine_pixel(bg,x,y,true); }
     return 0u;
 }
-// priority, colour, semitransparent; transparent colour also marks no sprite.
-fn sprite(x: u32, y: u32, window: bool) -> vec3<u32> {
-    var found = vec3<u32>(4u,0u,0u);
+// priority, colour, semitransparent, side (bits 0-1: 1 left, 2 centre, 3 right, where the sprite's middle is; bit 2:
+// the sprite starts left of the race map's half, `LIST_X`); transparent colour also marks no sprite.
+// The race touch screen's map half starts here (`TRACK_X0` in compose.rs): sprites starting further left belong to
+// the positions list (its bars slide in as sprites), which the map overlay's Track style leaves out.
+const LIST_X: i32 = 116;
+fn side_of(x: u32) -> u32 { return select(select(2u, 3u, x >= 176u), 1u, x < 80u); }
+fn sprite(x: u32, y: u32, window: bool) -> vec4<u32> {
+    var found = vec4<u32>(4u,0u,0u,0u);
     for (var i = 0u; i < 128u; i++) {
         let a0 = oam(i * 8u); let a1 = oam(i * 8u + 2u); let a2 = oam(i * 8u + 4u);
         let affine = (a0 & 0x100u) != 0u;
@@ -187,7 +196,13 @@ fn sprite(x: u32, y: u32, window: bool) -> vec3<u32> {
             let index = select(b & 15u,b >> 4u,(ix & 1u) != 0u);
             if index != 0u { color = rgb(pal(256u + (a2 >> 12u) * 16u + index)); }
         }
-        if color != 0u { found = vec3(priority,color,u32(mode == 1u)); }
+        if color != 0u {
+            // HUD pieces left of column 80 hug the left edge, right of 176 the right edge; the rest (countdown,
+            // FINISH, anything spanning the middle) stays centred.
+            let middle = ox + i32(bounds.x / 2u);
+            let side = select(select(2u, 3u, middle > 176), 1u, middle < 80);
+            found = vec4(priority,color,u32(mode == 1u),side | (u32(ox < LIST_X) << 2u));
+        }
     }
     return found;
 }
@@ -243,31 +258,51 @@ fn split(@builtin(global_invocation_id) id: vec3<u32>) {
     engine = id.z;
     d = reg(0u) | (reg(2u) << 16u);
     let x = id.x; let y = id.y; let index = engine * 49152u + y * 256u + x;
-    base[index] = 0xffffffffu; other[index] = 0u; info[index] = 0u; top[index] = 0u;
+    base[index] = 0xffffffffu; other[index] = 0u; info[index] = 0u; top[index] = 0u; hud[index] = 0u;
     let display = (d >> 16u) & 3u;
     if display == 0u || (d & 0x80u) != 0u { return; }
     if display != 1u { base[index] = 0u; return; }
-    var sp = vec3<u32>(4u,0u,0u); var object = false;
+    var sp = vec4<u32>(4u,0u,0u,0u); var object = false;
     if (d & 0x1000u) != 0u { sp = sprite(x,y,false); }
     if (d & 0x9000u) == 0x9000u { object = sprite(x,y,true).y != 0u; }
-    let mask = window_mask(x,y,object);
+    // Widescreen races (engine A, 3D on): every 2D pixel in front of the 3D layer is HUD. Its topmost one leaves the
+    // stack for `hud` with its side (a sprite's middle, or this column for a background layer); the compositor draws
+    // it at that side of the wider screen. 2D layers behind the 3D layer stay where they are.
+    let spread = maps[9].x != 0u && engine == 0u && (d & 8u) != 0u;
+    var reached3d = false;
+    var hud_pixel = 0u;
+    // A DS window that switches the 3D off here (the item box's black inside) is HUD too: the 3D shows through at
+    // the old place, and the compositor draws the hole, in the backdrop colour, with the rest of its side.
+    var mask = window_mask(x,y,object);
+    let hole = spread && (d & 0x100u) != 0u && (mask & 1u) == 0u;
+    if hole { mask = mask | 1u; }
     var scanned: array<vec4<u32>,3>; var n = 0u;
     for (var priority = 0u; priority < 4u; priority++) {
-        if sp.y != 0u && (mask & 16u) != 0u && sp.x == priority { scanned[n] = vec4<u32>(4u,sp.y,sp.z,0u); n++; }
+        if sp.y != 0u && (mask & 16u) != 0u && sp.x == priority {
+            if spread && !reached3d {
+                if hud_pixel == 0u { hud_pixel = (sp.y & 0xffffff00u) | (sp.w & 3u); }
+            } else { scanned[n] = vec4<u32>(4u,sp.y,sp.z,0u); n++; }
+        }
         if n == 3u { break; }
         for (var bg = 0u; bg < 4u; bg++) {
             if (mask & (1u << bg)) == 0u { continue; }
             if (d & (0x100u << bg)) == 0u || (reg(8u + bg * 2u) & 3u) != priority { continue; }
-            if bg == 0u && (d & 8u) != 0u { scanned[n] = vec4<u32>(0u,0u,1u,1u); }
+            if bg == 0u && (d & 8u) != 0u { scanned[n] = vec4<u32>(0u,0u,1u,1u); reached3d = true; }
             else {
                 let color = background(bg,x,y);
                 if color == 0u { continue; }
+                if spread && !reached3d {
+                    if hud_pixel == 0u { hud_pixel = (color & 0xffffff00u) | side_of(x); }
+                    continue;
+                }
                 scanned[n] = vec4<u32>(bg,color,0u,0u);
             }
             n++; if n == 3u { break; }
         }
         if n == 3u { break; }
     }
+    if hud_pixel == 0u && hole { hud_pixel = (rgb(pal(0u)) & 0xffffff00u) | side_of(x); }
+    hud[index] = hud_pixel;
     let without = fold(mask,scanned,n,false);
     base[index] = blend_stack(mask,without[0],without[1]);
     var back = 5u; var back_key = 0u;
@@ -276,7 +311,12 @@ fn split(@builtin(global_invocation_id) id: vec3<u32>) {
         let key = ((reg(8u + bg * 2u) & 3u) << 2u) | bg;
         if back == 5u || key >= back_key { back = bg; back_key = key; }
     }
-    if without[0].x != 5u && without[0].x != back { top[index] = without[0].y | 255u; }
+    // The alpha byte names the layer (1-4 BG0-BG3, 5 sprites, 6 sprites of the positions list), so the map overlay
+    // can leave some out.
+    if without[0].x != 5u && without[0].x != back {
+        let layer = select(without[0].x + 1u, 6u, without[0].x == 4u && (sp.w & 4u) != 0u);
+        top[index] = (without[0].y & 0xffffff00u) | layer;
+    }
     if (d & 0x108u) != 0x108u || (mask & 1u) == 0u { return; }
     let stack3 = fold(mask,scanned,n,true);
     let effects = (mask & 32u) != 0u; let blend = reg(0x50u); let mode = (blend >> 6u) & 3u;

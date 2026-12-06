@@ -26,7 +26,7 @@ Portable storage
 By default keep MKDSrust.exe in a short writable folder, such as
 C:\Games\MKDSrust. Everything belongs to this install:
   MKDSrust.exe   the launcher
-  Game\          your game. Double-click game.exe to play without the
+  Game\          your game. Double-click Mario Kart DS.exe to play without the
                  launcher. Rebuilding updates it in place.
   Saves\         your saves (back this folder up)
   System\        settings, controls, the toolchain, the build cache and a
