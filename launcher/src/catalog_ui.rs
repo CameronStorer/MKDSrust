@@ -118,9 +118,9 @@ impl Launcher {
         Some(ids)
     }
 
-    /// The built-in mods that are on: `Mods` in settings.txt, else the ones the game was built with.
+    /// The built-in mods that are on: `Mods` in settings.txt (none: the game is vanilla).
     pub fn mods_on(&self) -> Vec<String> {
-        self.settings.mods.clone().or_else(|| self.built_mods()).unwrap_or_else(|| self.prefs.mods.clone())
+        self.settings.mods.clone().unwrap_or_default()
     }
 
     /// The selected mods' manifests (the build writes any the embedded project lacks into its copy).

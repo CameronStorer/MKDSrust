@@ -8,6 +8,7 @@ fn main() {
         scale: None,
         smooth: false,
         icon: None,
+        mods_on: Vec::new(),
         side_by_side: false,
         fullscreen: false,
         texture_pack: None,

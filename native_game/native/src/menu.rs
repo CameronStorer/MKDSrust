@@ -43,13 +43,49 @@ pub struct Menu {
     fps: f32,
     /// The Widescreen mod is part of this build: show its setting.
     widescreen_mod: bool,
+    /// The built-in mods this run started with (the Mods tab says what changes at the next start).
+    running_mods: Vec<String>,
 }
 const PAUSE: [&str; 3] = ["Resume", "Settings (F10)", "Quit game"];
 // MKDS_COUCH_V10
 const COUCH_PAUSE:[&str;4]=["Resume","Settings (F10)","Return to solo / Retour au solo","Quit game"];
 const COUNT:[&str;4]=["2 players / joueurs","3 players / joueurs","4 players / joueurs","Cancel / Annuler"];
 
+/// Built-in mods the F10 menu can switch (id, name, what it does). The game starts vanilla: none is on until chosen.
+const BUILT_IN_MODS: [(&str, &str, &str); 3] = [
+    ("widescreen", "Widescreen", "16:10, 16:9 or 21:9 races, the map in the corner, the Combined layout and the HUD at the screen edges."),
+    ("couch", "Couch (split screen)", "2-4 players on one screen, one controller each. Switches Widescreen on. By vbinot100."),
+    ("camera", "Camera", "Zoom the race camera out and hold Y for a rear view. By vbinot100."),
+];
+
 impl Menu {
+    /// Mods tab: switches for the built-in mods, saved in settings.txt (`Mods`), applied at the next start.
+    fn mods_page(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Built-in mods");
+        ui.label("The game starts vanilla, exactly like the DS. Switch mods on here; they apply the next time you start the game.");
+        ui.add_space(6.0);
+        let mut on = self.settings.mods.clone().unwrap_or_default();
+        let mut changed = false;
+        for (id, name, about) in BUILT_IN_MODS {
+            let mut checked = on.iter().any(|m| m == id);
+            if ui.checkbox(&mut checked, egui::RichText::new(name).strong()).changed() {
+                if checked { on.push(id.to_string()); } else { on.retain(|m| m != id); }
+                changed = true;
+            }
+            ui.label(egui::RichText::new(about).small());
+            let running = self.running_mods.iter().any(|m| m == id);
+            if running != checked {
+                ui.colored_label(egui::Color32::YELLOW, if checked { "On after a restart." } else { "Off after a restart." });
+            }
+            ui.add_space(4.0);
+        }
+        if changed {
+            on.sort();
+            on.dedup();
+            self.settings.mods = Some(on);
+        }
+    }
+
     fn choices(&self)->&'static [&'static str] {
         if crate::couch_native::selecting() {&COUNT}
         else if crate::couch_native::active() || (crate::couch_native::enabled() && recomp::hle7::couch_parent_open()) {&COUCH_PAUSE}
@@ -81,6 +117,7 @@ impl Menu {
         settings.fullscreen = display.fullscreen;
         Self {
             widescreen_mod: display.widescreen_mod,
+            running_mods: display.mods_on.clone(),
             open: false,
             pause: false,
             pause_choice: 0,
@@ -300,7 +337,7 @@ impl Menu {
             if self.open {
                 egui::Window::new("MKDSrust • Settings").default_width(610.0).default_height(490.0).resizable(true).collapsible(false).show(ctx, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        for (i, name) in ["Graphics", "Performance", "Controls", "Controller", "Audio", "System"].iter().enumerate() {
+                        for (i, name) in ["Graphics", "Performance", "Controls", "Controller", "Audio", "System", "Mods"].iter().enumerate() {
                             if ui.selectable_label(self.tab == i, *name).clicked() { self.tab = i; self.cancel_capture(); }
                         }
                     });
@@ -359,6 +396,10 @@ impl Menu {
         link.menu_open.store(self.open || self.pause, Ordering::Release);
     }
     fn page(&mut self, ui: &mut egui::Ui, link: &HostLink) {
+        if self.tab == 6 {
+            self.mods_page(ui);
+            return;
+        }
         match self.tab {
             0 => {
                 ui.heading("Graphics");
@@ -643,6 +684,7 @@ mod tests {
         let controls = Controls::default();
         let mut menu = Menu {
             widescreen_mod: false,
+            running_mods: Vec::new(),
             open: true,
             pause: false,
             pause_choice: 0,

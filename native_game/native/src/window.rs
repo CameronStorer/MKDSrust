@@ -361,6 +361,8 @@ pub struct Display {
     pub dump_textures: Option<std::path::PathBuf>,
     /// The Widescreen mod is compiled into this build: `settings.widescreen` applies (GPU renderer).
     pub widescreen_mod: bool,
+    /// The built-in mods this run started with.
+    pub mods_on: Vec<String>,
     /// The cartridge's 32 x 32 RGBA icon ([`banner_icon`]) for the window and taskbar; `None` = the MKDSrust logo.
     pub icon: Option<Vec<u8>>,
 }
@@ -1406,7 +1408,7 @@ mod tests {
         assert_eq!(w.touch(20.0,192.0),None);
         // Clicking the map overlay taps the touch screen: single 16:9 screen, overlay at 50% height, Track style.
         let settings = mkds_builder::settings::Settings { single_screen: true, map_overlay: true, map_overlay_size: 50, map_overlay_track: true, ..s.clone() };
-        let display = Display { settings: settings.clone(), controls_path: None, scale: None, smooth: false, side_by_side: false, fullscreen: false, texture_pack: None, dump_textures: None, widescreen_mod: true, icon: None };
+        let display = Display { settings: settings.clone(), controls_path: None, scale: None, smooth: false, side_by_side: false, fullscreen: false, texture_pack: None, dump_textures: None, widescreen_mod: true, icon: None, mods_on: Vec::new() };
         let l = Layout::configured(336,192,&settings,40);
         let (r, _, _) = map_overlay(&display, 40, false, 1).unwrap();
         assert_eq!(r, [336 - 70 - 4, 192 - 96 - 4, 70, 96], "scale 1: smaller than 1:1, the chosen size");

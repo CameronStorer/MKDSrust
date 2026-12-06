@@ -409,10 +409,9 @@ fn run_internal(
         settings.widescreen = w;
     }
     let mut options = options;
-    // Built-in mods switched on in settings.txt (the launcher's Mods switches) replace the ones chosen at build time.
-    if let Some(mods) = &settings.mods {
-        options.mods = mods.clone();
-    }
+    // Built-in mods: only the ones switched on in settings.txt (F10 > Mods, or the launcher). Without that line the
+    // game is vanilla, whatever was chosen at build time.
+    options.mods = settings.mods.clone().unwrap_or_default();
     // Couch (split screen) arranges its players in Widescreen's Combined picture: it needs that mod.
     if options.mods.iter().any(|m| m == "couch") && !options.mods.iter().any(|m| m == "widescreen") {
         options.mods.push("widescreen".into());
@@ -429,6 +428,7 @@ fn run_internal(
         texture_pack: settings.texture_pack.clone(),
         dump_textures: settings.dump_textures.clone(),
         widescreen_mod: options.mods.iter().any(|m| m == "widescreen"),
+        mods_on: options.mods.clone(),
         icon: window::banner_icon(rom),
     };
     // The window needs the main thread; the game runs on a second one and meets it through `HostLink`.

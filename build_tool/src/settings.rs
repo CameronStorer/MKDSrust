@@ -62,8 +62,8 @@ pub struct Settings {
     pub texture_pack: Option<PathBuf>,
     /// Folder to save every texture the game uses into.
     pub dump_textures: Option<PathBuf>,
-    /// Built-in mods switched on (ids such as `widescreen`); `None` = the ones chosen when the game was built.
-    /// The launcher's switches write this, so turning a built-in mod on or off needs no rebuild.
+    /// Built-in mods switched on (ids such as `widescreen`); `None` = none, the game is vanilla. F10 > Mods and the
+    /// launcher's switches write this, so turning a built-in mod on or off needs no rebuild.
     pub mods: Option<Vec<String>>,
 }
 
@@ -306,7 +306,7 @@ impl Settings {
         if let Some(mods) = &self.mods {
             text += &format!(
                 "\n# Built-in mods that are switched on, separated by commas (e.g. widescreen), or None.\n\
-                 # The launcher's Settings page sets this; delete the line to use the mods chosen when the game was built.\n\
+                 # The game's F10 menu (Mods) and the launcher set this; without the line the game is vanilla.\n\
                  Mods = {}\n",
                 if mods.is_empty() { "None".to_string() } else { mods.join(", ") }
             );
