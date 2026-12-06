@@ -137,27 +137,49 @@ pub fn literal_addresses(f: &Func) -> Vec<u32> {
         .collect()
 }
 
-/// Case targets of the compiler's Thumb switch, ending at `bx rX` (`pc` = its address):
-/// `add rX, rX, rX; add rX, pc; ldrh rX, [rX, #k]; lsl rX, #16; asr rX, #16; add rX, pc; bx rX`.
-/// The table holds signed halfword offsets from the second `add rX, pc` base (bit 0 set: Thumb);
-/// it has `n + 1` entries for a guarding `cmp rX, #n`, and in any case ends where the first case's
+/// Thumb `add pc, rX` (a hi-register add to pc; it stays in Thumb state).
+fn is_thumb_add_pc(d: &Decoded) -> bool {
+    d.thumb && matches!(d.inst, Inst::Dp { op: 4, rn: 15, rd: 15, op2: Op2::Reg { kind: 0, amt: 0, .. }, .. })
+}
+
+/// Case targets of the compiler's Thumb switch, ending at `bx rX` or `add pc, rX` (`pc` = its address):
+/// `add rX, rX, rX; add rX, pc; ldrh rX, [rX, #k]; lsl rX, #16; asr rX, #16; add rX, pc; bx rX`, or the same
+/// with `add pc, rX` in place of the last two. The table holds signed halfword offsets from the second
+/// `add rX, pc` base (bit 0 set: Thumb), or from the `add pc, rX`'s own pc value (even: the result stays
+/// Thumb); it has `n + 1` entries for a guarding `cmp rX, #n`, and in any case ends where the first case's
 /// code begins (case code follows the table).
 pub fn thumb_switch_targets(img: &Image, insts: &BTreeMap<u32, Decoded>, pc: u32) -> Vec<u32> {
-    let Some(Inst::Bx { rm, link: false }) = insts.get(&pc).map(|d| d.inst) else { return Vec::new() };
     if pc & 1 == 0 {
         return Vec::new();
     }
+    let Some(last) = insts.get(&pc) else { return Vec::new() };
+    // `bx rX` comes after the second base `add rX, pc`; `add pc, rX` is itself the second add.
+    let (rm, short) = match last.inst {
+        Inst::Bx { rm, link: false } => (rm, 0u32),
+        Inst::Dp { op2: Op2::Reg { rm, .. }, .. } if is_thumb_add_pc(last) && rm < 15 => (rm, 1u32),
+        _ => return Vec::new(),
+    };
     // The ldrh .. bx core must be this function's code; the table base (`add rX, pc`) and the guard
     // may sit before its entry when metadata splits the switch in two, so they are read from the
     // image when the function does not contain them.
     let at = |back: u32| {
+        let back = back - short;
         let q = pc.wrapping_sub(2 * back);
         insts.get(&q).map(|d| d.inst).or_else(|| if back >= 5 { decode_at(img, q).map(|d| d.inst) } else { None })
     };
-    let (Some(Inst::Dp { op: 4, rd: a, rn: b, op2: Op2::Const(base2), .. }), Some(Inst::Dp { op: 13, rd: c, op2: Op2::Reg { kind: 2, amt: 16, .. }, .. })) = (at(1), at(2)) else {
+    let base2 = if short == 1 {
+        pc_read(pc, true)
+    } else {
+        let Some(Inst::Dp { op: 4, rd: a, rn: b, op2: Op2::Const(base2), .. }) = at(1) else { return Vec::new() };
+        if a != rm || b != rm {
+            return Vec::new();
+        }
+        base2
+    };
+    let Some(Inst::Dp { op: 13, rd: c, op2: Op2::Reg { kind: 2, amt: 16, .. }, .. }) = at(2) else {
         return Vec::new();
     };
-    if a != rm || b != rm || c != rm {
+    if c != rm {
         return Vec::new();
     }
     // ldrh rX, [rX, #k] and add rX, pc (base1) before the sign extension
@@ -181,7 +203,7 @@ pub fn thumb_switch_targets(img: &Image, insts: &BTreeMap<u32, Decoded>, pc: u32
             Some(Inst::Dp { op: 10, rn, op2: Op2::Const(n), .. })
                 if rn == idx
                     && !matches!(
-                        decode_at(img, pc.wrapping_sub(2 * (back - 1))),
+                        decode_at(img, pc.wrapping_sub(2 * (back - 1 - short))),
                         Some(Decoded {
                             cond: 11,
                             inst: Inst::B { .. },
@@ -197,7 +219,13 @@ pub fn thumb_switch_targets(img: &Image, insts: &BTreeMap<u32, Decoded>, pc: u32
     while q < end && out.len() < limit {
         let Some(h) = img.read16(q) else { break };
         let t = base2.wrapping_add(h as i16 as i32 as u32);
-        if t & 1 == 0 || img.read16(t & !1).is_none() {
+        // `bx` needs bit 0 set to stay in Thumb; `add pc` lands on an even address and stays Thumb
+        let t = match short {
+            0 if t & 1 == 0 => break,
+            1 if t & 1 == 1 => break,
+            _ => t | 1,
+        };
+        if img.read16(t & !1).is_none() {
             break;
         }
         // cases may also lie before the table (a loop back); only code after it bounds the table
@@ -294,7 +322,7 @@ pub fn discover_seeded(img: &Image, entry: u32, extra: &[u32], inside: &dyn Fn(u
                 }
             }
         }
-        if d.thumb && matches!(d.inst, Inst::Bx { link: false, .. }) {
+        if d.thumb && (matches!(d.inst, Inst::Bx { link: false, .. }) || is_thumb_add_pc(&d)) {
             for t in thumb_switch_targets(img, &insts, pc) {
                 if inside(t) {
                     leaders.insert(t);
@@ -349,7 +377,7 @@ pub fn computed_targets(f: &Func, img: &Image, pc: u32) -> Vec<u32> {
         if out.is_empty() {
             out = jump_run(img, pc.wrapping_add(8)).into_iter().take_while(|t| f.insts.contains_key(t)).collect();
         }
-    } else if d.thumb && matches!(d.inst, Inst::Bx { link: false, .. }) {
+    } else if d.thumb && (matches!(d.inst, Inst::Bx { link: false, .. }) || is_thumb_add_pc(d)) {
         out = thumb_switch_targets(img, &f.insts, pc);
     }
     let mut seen = BTreeSet::new();
@@ -367,6 +395,9 @@ pub fn references(f: &Func, img: &Image) -> Vec<(u32, bool)> {
             Inst::Call { target } => out.push((target, false)),
             Inst::B { target } if !f.blocks.contains(&target) => out.push((target, false)),
             Inst::Bx { link: false, .. } if d.thumb => {
+                out.extend(thumb_switch_targets(img, &f.insts, pc).into_iter().filter(|t| !f.blocks.contains(t)).map(|t| (t, false)));
+            }
+            _ if is_thumb_add_pc(d) => {
                 out.extend(thumb_switch_targets(img, &f.insts, pc).into_iter().filter(|t| !f.blocks.contains(t)).map(|t| (t, false)));
             }
             _ if is_switch_add(d) => {
@@ -908,6 +939,26 @@ mod switch_tests {
         for entry in [0xC, 0x10, 0x14] {
             assert!(f.blocks.contains(&(base + entry)), "table entry {entry:#x} must be a block");
         }
+    }
+
+    #[test]
+    fn thumb_switch_ending_in_add_pc_becomes_blocks() {
+        // cmp r0, #3; bhi default; adds r0, r0, r0; add r0, pc; ldrh r0, [r0, #6]; lsls r0, #16;
+        // asrs r0, #16; add pc, r0; four signed halfword offsets from the add's pc; four cases; default.
+        // (The Nintendo WFC connection code in overlay 9_000 has this form.)
+        let base = 0x0200_0000u32;
+        let mut h: Vec<u16> = vec![0x2803, 0xD811, 0x1800, 0x4478, 0x88C0, 0x0400, 0x1400, 0x4487, 6, 10, 14, 18];
+        for v in 1..=4u16 {
+            h.extend([0x2100 | v, 0x4770]); // movs r1, #v; bx lr
+        }
+        h.extend([0x2100, 0x4770]); // default
+        let bytes: Vec<u8> = h.iter().flat_map(|x| x.to_le_bytes()).collect();
+        let img = Image::new(base, &bytes);
+        let f = discover(&img, base | 1, Some((base, base + bytes.len() as u32)), 100).unwrap();
+        for case in [24u32, 28, 32, 36, 40] {
+            assert!(f.blocks.contains(&(base + case | 1)), "case body {case:#x} must be a block");
+        }
+        assert_eq!(computed_targets(&f, &img, base + 14 | 1), [24u32, 28, 32, 36].map(|c| base + c | 1));
     }
 
     #[test]
