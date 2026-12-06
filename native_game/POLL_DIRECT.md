@@ -6,6 +6,13 @@ opts out), typed signatures (`MKDS_TYPED_SIG=0`) and the default flag locals. Ex
 ignores the switch. ARM7 is unchanged, and selection adds no direct functions in
 the online area.
 
+Flat-mode copies (the pre-poll graph that flat dispatch selects, `*_flat_t1` and `direct::__poll_flat_*`) are
+emitted only with `MKDS_FLAT_COPIES=1`: play runs in fibers, where every bus can suspend, so they only serve the
+`MKDS_FLAT=1` diagnostic mode. Without them flat dispatch falls back to T0 (different native timing in flat mode
+only). They were about 30% of the generated code: a first build is 2 minutes shorter and the game 15% smaller, and
+the native fiber race is IDENTICAL (1st at frame 11,260, 335,036,416 instructions, telemetry, inputs and 38
+captures byte-equal, 2026-12-06).
+
 A poll still uses `R::spend` and `Bus::slice_end`, with the same charge and block
 address. A suspending bus keeps the direct Rust frame alive. Flat dispatch selects
 a separately emitted copy of the previous T1/direct graph; it cannot unwind a

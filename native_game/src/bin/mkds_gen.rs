@@ -1893,7 +1893,14 @@ fn run() -> Result<ExitCode, String> {
         if boundary_requested { unsafe { std::env::set_var("MKDS_BOUNDARY", "1"); } }
     }
     if poll_selected { raise_emit::add_typed_info(std::mem::take(&mut flat_info)); }
-    let mut flat = if poll_selected { poll_flat::emit(&jobs, &image, &flat_sig) } else { HashMap::new() };
+    // Flat-mode copies (`*_flat_t1`, `direct::__poll_flat_*`) serve only flat dispatch (MKDS_FLAT=1, a diagnostic
+    // mode: play runs in fibers, where every bus can suspend). They are about 30% of the generated code, so they are
+    // emitted only on request (MKDS_FLAT_COPIES=1); without them flat dispatch falls back to the T0 functions.
+    let flat_copies = std::env::var("MKDS_FLAT_COPIES").as_deref() == Ok("1");
+    if poll_selected && !flat_copies {
+        eprintln!("mkds_gen: flat-mode copies skipped (MKDS_FLAT_COPIES=1 emits them for MKDS_FLAT=1 diagnostics)");
+    }
+    let mut flat = if poll_selected && flat_copies { poll_flat::emit(&jobs, &image, &flat_sig) } else { HashMap::new() };
     if poll_selected {
         raise_emit::set_direct(poll_flat::table(&own_sig));
         raise_emit::set_boundary(poll_boundary);
