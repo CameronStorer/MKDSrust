@@ -2,6 +2,9 @@
 # Linux release launcher, run inside ubuntu:20.04 (glibc 2.31) by .github/workflows/release.yml.
 # Output: MKDSrust-linux-x64.tar.gz (MKDSrust/MKDSrust, README.txt, LICENSE) in the checkout.
 set -euo pipefail
+# On failure, the end of the log also becomes an annotation (readable on the run's page and through the public API).
+exec > >(tee /tmp/build-linux.log) 2>&1
+trap 'sleep 1; echo "::error title=build-linux.sh failed (line $LINENO)::$(tail -n 40 /tmp/build-linux.log | sed -e "s/%/%25/g" -e "s/\r//g" | sed -e ":a;N;\$!ba;s/\n/%0A/g")"' ERR
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config \

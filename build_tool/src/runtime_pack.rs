@@ -183,11 +183,11 @@ pub fn export(source: &Path, out: &Path, toolchain: Option<&Toolchain>, log: &mu
             continue; // e.g. a system folder named by pkg-config
         }
         let dest = out.join("native").join(i.to_string());
-        if dir.starts_with(&target) {
-            copy_dir(dir, &dest)?;
-            native_dirs.push(format!("native/{i}"));
-        } else {
-            // Outside the build (a crate's own bundled import libraries): copy too, so the pack stands alone.
+        // Libraries the build made, and those crates bring along (winapi's import libraries, in Cargo's registry):
+        // copied so the pack stands alone. A system folder named by pkg-config (/usr/lib/...) is not copied; the
+        // Linux link kit carries what the game links from there.
+        let bundled = dir.components().any(|c| c.as_os_str() == "registry");
+        if dir.starts_with(&target) || bundled {
             copy_dir(dir, &dest)?;
             native_dirs.push(format!("native/{i}"));
         }
@@ -221,9 +221,11 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), BuildError> {
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let dest = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
+        // Links are followed; anything that is neither a file nor a folder (or a broken link) is left out.
+        let Ok(meta) = std::fs::metadata(entry.path()) else { continue };
+        if meta.is_dir() {
             copy_dir(&entry.path(), &dest)?;
-        } else {
+        } else if meta.is_file() {
             std::fs::copy(entry.path(), dest)?;
         }
     }
@@ -664,7 +666,7 @@ mod link_kit {
     ) -> Result<(), BuildError> {
         std::fs::create_dir_all(kit_dir)?;
         let mut c = Command::new(cargo);
-        c.args(["rustc", "--release", "--locked", "--bin", "runtime_pack", "--manifest-path"])
+        c.args(["rustc", "--release", "--locked", "-p", "runtime_pack", "--bin", "runtime_pack", "--manifest-path"])
             .arg(ws.join("Cargo.toml"))
             .arg("--target-dir")
             .arg(target)
