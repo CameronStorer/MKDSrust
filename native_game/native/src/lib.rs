@@ -446,7 +446,8 @@ fn run_internal(
 /// The built-in mods that bring game-side services switch them on here, before the window and game threads start.
 /// Couch (vbinot100's split screen) reads its switches from the environment (as in MKDSrust-Couch): local
 /// wireless between the players' games, the couch session, and its data folder (join traces, players' saves).
-/// Camera (vbinot100's zoom and rear view) is off unless its mod is on.
+/// Camera (vbinot100's zoom and rear view) is off unless its mod is on. Local network play runs the same emulated
+/// wireless over the network instead (`MKDS_LAN`); Couch, which keeps its players on this PC, takes precedence.
 fn switch_on_mods(mods: &[String]) {
     let on = |id: &str| mods.iter().any(|m| m == id);
     crate::gpu::three_d::camera_zoom::set_enabled(on("camera"));
@@ -464,6 +465,13 @@ fn switch_on_mods(mods: &[String]) {
                 }
             }
         }
+    } else if on("lan") {
+        // SAFETY: as above, before any other thread exists.
+        unsafe {
+            std::env::set_var("MKDS_LOCAL_WM", "1");
+            std::env::set_var("MKDS_LAN", "1");
+        }
+        eprintln!("Local network play: groups on this network show in Multiplayer (UDP port 28471).");
     }
 }
 

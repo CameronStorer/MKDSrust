@@ -14,6 +14,42 @@ use std::time::{Duration, Instant};
 
 // MKDS_LOCAL_DISCOVERY_V03: loopback-only experiment, two processes.
 const DISCOVERY_ADDR: &str = "127.0.0.1:28471";
+/// The host's port, on this PC (Couch) or, with local network play, on every interface.
+const PORT: u16 = 28471;
+
+/// Local network play (the `lan` built-in mod, `MKDS_LAN=1`): groups on other PCs of the same network are found and
+/// joined as nearby DS consoles would be. Without it everything stays on this PC (loopback), as Couch needs.
+fn lan() -> bool {
+    static LAN: OnceLock<bool> = OnceLock::new();
+    *LAN.get_or_init(|| std::env::var("MKDS_LAN").as_deref() == Ok("1"))
+}
+/// Where a group's host listens: loopback only, or every interface with local network play.
+fn host_bind() -> &'static str {
+    if lan() { "0.0.0.0:28471" } else { DISCOVERY_ADDR }
+}
+/// Where a scan's probe goes: this PC, and with local network play the network too (the limited broadcast and the
+/// broadcast of the interface that reaches other machines, which Windows needs with several network adapters).
+fn probe_targets() -> Vec<SocketAddr> {
+    let mut out = vec![SocketAddr::from(([127, 0, 0, 1], PORT))];
+    if lan() {
+        out.push(SocketAddr::from(([255, 255, 255, 255], PORT)));
+        static SUBNET: OnceLock<Option<SocketAddr>> = OnceLock::new();
+        let subnet = *SUBNET.get_or_init(|| {
+            // Connecting a UDP socket sends nothing; it only picks the interface (TEST-NET-1 address).
+            let s = UdpSocket::bind("0.0.0.0:0").ok()?;
+            s.connect("192.0.2.1:9").ok()?;
+            match s.local_addr().ok()?.ip() {
+                std::net::IpAddr::V4(ip) if !ip.is_loopback() => {
+                    let o = ip.octets();
+                    Some(SocketAddr::from(([o[0], o[1], o[2], 255], PORT)))
+                }
+                _ => None,
+            }
+        });
+        out.extend(subnet);
+    }
+    out
+}
 const PROBE: &[u8] = b"MKD3?";
 const ANNOUNCE: &[u8] = b"MKD3!";
 // MKDS_LOCAL_ASSOC_V04
@@ -47,7 +83,7 @@ pub fn couch_set_count(n:usize) {
     COUCH_COUNT.store(n,Ordering::Release);
     for m in boxes().lock().unwrap().values_mut(){*m=Mailbox::default();}
 }
-fn direct()->bool { COUCH_COUNT.load(Ordering::Acquire)>=3 && std::env::var("MKDS_COUCH_UDP").as_deref()!=Ok("1") }
+fn direct()->bool { !lan() && COUCH_COUNT.load(Ordering::Acquire)>=3 && std::env::var("MKDS_COUCH_UDP").as_deref()!=Ok("1") }
 fn slot()->u8 {COUCH_SLOT.with(|s|s.get())}
 fn send_mp(s:&UdpSocket,data:&[u8],to:SocketAddr)->bool {
     if !direct(){return s.send_to(data,to).is_ok();}
@@ -92,6 +128,18 @@ fn couch_signal_guest(value: bool) {
 }
 pub(crate) fn local_mac() -> [u8; 6] {
     if std::env::var("MKDS_COUCH_NATIVE").as_deref()==Ok("1") {return [0x02,0x4d,0x44,0x53,0,slot().wrapping_add(1)];}
+    // Local network play: process ids repeat between PCs, so each game draws its own address once.
+    if lan() {
+        static MAC: OnceLock<[u8; 6]> = OnceLock::new();
+        return *MAC.get_or_init(|| {
+            use std::hash::{BuildHasher, Hasher};
+            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+            h.write_u32(std::process::id());
+            h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+            let r = h.finish().to_le_bytes();
+            [0x02, 0x4d, r[0], r[1], r[2], r[3]]
+        });
+    }
     let id=std::process::id().to_le_bytes();
     [0x02,0x4d,id[0],id[1],id[2],id[3] ^ COUCH_SLOT.with(|s| s.get())]
 }
@@ -111,11 +159,14 @@ fn write_bytes(hw: &mut Bus, addr: u32, bytes: &[u8]) {
 }
 
 
+#[derive(Clone)]
 struct Group {
     mac: [u8; 6],
     param: [u8; 64],
     info: Vec<u8>,
     seen: Instant,
+    /// Where its host answered from (joins and race data go there).
+    addr: SocketAddr,
 }
 
 fn u16_at(b: &[u8], i: usize) -> u16 {
@@ -165,6 +216,9 @@ pub(super) struct Wireless {
     discovery: Option<UdpSocket>,
     discovery_host: bool,
     group: Option<Group>,
+    /// Local network play: every group heard recently, reported one per scan as a DS lists nearby groups.
+    groups: Vec<Group>,
+    scan_next: usize,
     last_poll: Option<Instant>,
     pending_join: Option<PendingJoin>,
     peers: [Option<Peer>; 3],
@@ -192,6 +246,24 @@ impl Drop for Wireless {
     fn drop(&mut self) { self.stop_discovery(); }
 }
 impl Wireless {
+    /// The host of the group this game joins (or asks to join).
+    fn host_addr(&self) -> SocketAddr {
+        self.group.as_ref().filter(|_| lan()).map_or_else(|| DISCOVERY_ADDR.parse().unwrap(), |g| g.addr)
+    }
+    /// Local network play: the next group to report in a scan on `channel` (0: any), in turn.
+    fn next_group(&mut self, channel: u16) -> Option<Group> {
+        self.groups.retain(|g| g.seen.elapsed() < Duration::from_secs(3));
+        let n = self.groups.len();
+        for i in 0..n {
+            let g = &self.groups[(self.scan_next + i) % n];
+            let host_channel = u16_at(&g.param, 0x32);
+            if channel == 0 || host_channel == 0 || channel == host_channel {
+                self.scan_next = (self.scan_next + i + 1) % n;
+                return Some(g.clone());
+            }
+        }
+        None
+    }
     fn child_mask(&self) -> u16 {
         self.peers.iter().enumerate().fold(0, |mask,(i,p)| mask | if p.is_some() {1u16 << (i+1)} else {0})
     }
@@ -209,7 +281,7 @@ impl Wireless {
             if self.discovery_host {
                 for peer in self.peers.iter().flatten() { let _=s.send_to(&bye,peer.addr); }
             } else if self.joined || self.pending_join.is_some() {
-                let _=s.send_to(&bye,DISCOVERY_ADDR);
+                let _=s.send_to(&bye,self.host_addr());
             }
         }
         self.discovery = None;
@@ -226,8 +298,8 @@ impl Wireless {
         if self.discovery.is_some() && self.discovery_host == host { return; }
         self.stop_discovery();
         if host { self.group=None; }
-        let address = if host { DISCOVERY_ADDR } else { "127.0.0.1:0" };
-        match UdpSocket::bind(address).and_then(|s| { s.set_nonblocking(true)?; Ok(s) }) {
+        let address = if host { host_bind() } else if lan() { "0.0.0.0:0" } else { "127.0.0.1:0" };
+        match UdpSocket::bind(address).and_then(|s| { s.set_nonblocking(true)?; if lan() { s.set_broadcast(true)?; } Ok(s) }) {
             Ok(s) => {
                 eprintln!("[local-wm] discovery {} socket {:?}", if host { "host" } else { "guest" }, s.local_addr());
                 if let Ok(a)=s.local_addr(){boxes().lock().unwrap().insert(a,Mailbox::default());}
@@ -276,6 +348,7 @@ impl Wireless {
         // The game can return a receive slot between two socket polls. Drain then,
         // not only every 5 ms, so the three guest streams do not starve each other.
         if direct(){self.deliver_mp(hw);}
+        let host = self.host_addr();
         let Some(s) = self.discovery.as_ref() else { return; };
         let now=Instant::now();
         let period=if direct(){1}else{5};
@@ -291,14 +364,14 @@ impl Wireless {
         }
         if let Some(j)=self.pending_join.as_mut() {
             if now.duration_since(j.last_sent)>=Duration::from_millis(150) {
-                let _=s.send_to(&j.packet,DISCOVERY_ADDR);
+                let _=s.send_to(&j.packet,host);
                 j.last_sent=now;
             }
         }
         let mut packet=[0u8; 600];
         for _ in 0..16 {
             let Ok((n, from))=s.recv_from(&mut packet) else { break; };
-            if !from.ip().is_loopback() { continue; }
+            if !from.ip().is_loopback() && !lan() { continue; }
             if n>=MP_HEADER && &packet[..5]==MP_DATA {
                 let port=u16_at(&packet,11);
                 let aid=u16_at(&packet,13);
@@ -308,7 +381,7 @@ impl Wireless {
                     (1..=3).contains(&aid) && self.peers[(aid-1) as usize].as_ref().is_some_and(|p| p.addr==from && p.mac==mac)
                 } else {
                     aid==0 && from.port()==28471 && self.joined
-                        && self.group.as_ref().is_some_and(|g| g.mac==mac)
+                        && self.group.as_ref().is_some_and(|g| g.mac==mac && (!lan() || g.addr.ip()==from.ip()))
                 };
                 if valid && port<16 && len<=MAX_PAYLOAD && n==MP_HEADER+len {
                     if self.mp_queue.len()<192 {
@@ -411,7 +484,16 @@ impl Wireless {
                 if self.group.as_ref().is_none_or(|g| g.mac!=mac) {
                     eprintln!("[local-wm] discovered host {:02x?}, channel={}, info_len={len}",mac,u16_at(&param,0x32));
                 }
-                if !self.joined { self.group=Some(Group{mac,param,info:packet[76..n].to_vec(),seen:now}); }
+                let g=Group{mac,param,info:packet[76..n].to_vec(),seen:now,addr:from};
+                if lan() {
+                    // The same host can answer twice (this PC's loopback and its network address): one entry.
+                    match self.groups.iter().position(|x| x.mac==mac) {
+                        Some(i) => { let x=&mut self.groups[i]; x.param=g.param; x.info=g.info.clone(); x.seen=now; }
+                        None if self.groups.len()<16 => self.groups.push(g.clone()),
+                        None => {}
+                    }
+                }
+                if !self.joined && (!lan() || self.group.as_ref().is_none_or(|x| x.mac==mac)) { self.group=Some(g); }
             }
         }
         self.deliver_mp(hw);
@@ -538,7 +620,7 @@ impl Wireless {
                                 }
                             }
                         } else if old_state==10 && self.joined && mask&1!=0 {
-                            if send_mp(s,&data,DISCOVERY_ADDR.parse().unwrap()) { sent=1; }
+                            if send_mp(s,&data,self.host_addr()) { sent=1; }
                         }
                     }
                     self.mp_tx_count+=1;
@@ -574,15 +656,21 @@ impl Wireless {
 
             0x0c => {
                 // START_CONNECT: BSS pointer at +4, 24-byte SSID inline at +8.
-                let group=self.group.as_ref().filter(|g| ram(p[0],0x40) && (0..6).all(|i| hw.r8(p[0]+4+i as u32)==g.mac[i]));
+                let bss_mac:Option<[u8;6]>=ram(p[0],0x40).then(|| std::array::from_fn(|i| hw.r8(p[0]+4+i as u32)));
+                let bss=|g:&Group| bss_mac==Some(g.mac);
+                // Local network play: the group the player picked from the list.
+                if lan() {
+                    if let Some(g)=self.groups.iter().find(|g| bss(g)).cloned() { self.group=Some(g); }
+                }
+                let group=self.group.as_ref().filter(|g| bss(g));
                 if let Some(g)=group {
-                    let mac=g.mac;
+                    let (mac,host)=(g.mac,if lan() {g.addr} else {DISCOVERY_ADDR.parse().unwrap()});
                     let max_child=u16_at(&g.param,0x36);
                     self.open_discovery(false);
                     if let Some(s)=self.discovery.as_ref().filter(|_| self.pending_join.is_none() && ram(self.status,0x190)) {
                         let mut packet=JOIN.to_vec(); packet.extend_from_slice(&local_mac());
                         for i in 0..24 { packet.push(hw.r8(dir+8+i)); }
-                        if s.send_to(&packet,DISCOVERY_ADDR).is_ok() {
+                        if s.send_to(&packet,host).is_ok() {
                             let now=Instant::now();
                             state(hw,self.status,6);
                             self.pending_join=Some(PendingJoin{callback:b,mac,max_child,packet,started:now,last_sent:now});
@@ -604,8 +692,9 @@ impl Wireless {
                 hw.w16(b + 0x10, channel);
                 self.open_discovery(false);
                 self.poll_discovery(hw);
-                if let Some(s)=self.discovery.as_ref() { let _=s.send_to(PROBE,DISCOVERY_ADDR); }
-                if let Some(g)=self.group.as_ref().filter(|g| g.seen.elapsed()<Duration::from_secs(3)) {
+                if let Some(s)=self.discovery.as_ref() { for t in probe_targets() { let _=s.send_to(PROBE,t); } }
+                let found=if lan() { self.next_group(channel) } else { self.group.clone().filter(|g| g.seen.elapsed()<Duration::from_secs(3)) };
+                if let Some(g)=found.as_ref() {
                     let host_channel=u16_at(&g.param,0x32);
                     if (channel==0 || host_channel==0 || channel==host_channel) && ram(p[0],0xc0) {
                         let desc=descriptor(g,if channel==0 {host_channel} else {channel});

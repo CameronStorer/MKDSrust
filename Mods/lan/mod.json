@@ -1,0 +1,15 @@
+{
+  "id": "lan",
+  "name": "Local network play",
+  "version": "1.0.0",
+  "authors": [
+    "MKDSrust"
+  ],
+  "license": "GPL-3.0-or-later",
+  "category": "Multiplayer",
+  "summary": "Race and battle against players on other PCs of the same network, as nearby DS consoles would.",
+  "description": "Mario Kart DS's own local multiplayer between PCs (and Steam Decks) on one network. Each player runs MKDSrust with this mod on; the games talk over the network exactly as DS consoles talk over the air, so races, battles and missions work as the game made them.\n\nHow to play: one player opens Multiplayer and creates a group; the others open Multiplayer, join a group and pick it from the list, which shows every group on the network. Allow MKDSrust through your firewall when Windows asks (private networks are enough).\n\nEvery player needs a game built from the same cartridge by the same MKDSrust version. Off while Couch is on (Couch keeps its players on one PC). The emulated wireless is built on Couch's, by vbinot100, which follows DS-Kart-Recompiled's documented protocol.",
+  "features": [
+    "lan"
+  ]
+}
