@@ -5,10 +5,12 @@
 //! answers the scan with one access point (SSID `MKDSrust`, open), and this module is the router behind it:
 //!
 //! - ARP: every address but the DS's own belongs to the router.
-//! - DHCP: the DS gets 10.a.b.2, the router is 10.a.b.1, and the DNS server is the WFC replacement's (WiiLink WFC
-//!   by default; `MKDS_WFC_DNS` names another), as a DS owner types it into the console's settings. That server
-//!   answers Nintendo's WFC names with its own addresses, so DNS is plain forwarded UDP.
-//! - UDP: each DS port gets a socket on this PC (a home router's NAT, so GameSpy's NAT negotiation works).
+//! - DHCP: the DS gets this PC's own LAN address (else 10.a.b.2), and the DNS server is the WFC replacement's
+//!   (WiiLink WFC by default; `MKDS_WFC_DNS` names another), as a DS owner types it into the console's settings.
+//!   That server answers Nintendo's WFC names with its own addresses, so DNS is plain forwarded UDP.
+//! - UDP: each DS port gets a socket on this PC, on the same port number when it is free. With the PC's address
+//!   that makes the router transparent: the address and port the game reports for peer-to-peer play are this PC's
+//!   (players on one network reach each other directly), and GameSpy's NAT negotiation sees only the home router.
 //! - TCP: ended here and continued over a socket of this PC. The link to the DS cannot lose frames, so the DS side
 //!   needs no congestion control; unacknowledged data is still resent after a second.
 //!
@@ -245,6 +247,21 @@ fn overflowing_match_command(d: &[u8]) -> bool {
     magic && (m.len() < 0x14 || m.len() > 0x94 || usize::from(m[9]) + 0x14 != m.len())
 }
 
+/// Games on one PC (each with `MKDS_WFC_IP` set to a different address of the PC) find each other's addresses: each
+/// records, in the temp folder, the address its console uses for each port it holds.
+mod same_pc {
+    use std::net::Ipv4Addr;
+    fn path(port: u16) -> std::path::PathBuf { std::env::temp_dir().join("MKDSrust-wfc").join(port.to_string()) }
+    pub fn record(port: u16, ip: Ipv4Addr) {
+        let p = path(port);
+        if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
+        let _ = std::fs::write(p, ip.to_string());
+    }
+    pub fn lookup(port: u16) -> Option<Ipv4Addr> {
+        std::fs::read_to_string(path(port)).ok()?.trim().parse().ok()
+    }
+}
+
 // ---- TCP connections --------------------------------------------------------------------------------------------
 
 /// The key of a TCP connection: the DS's port and the remote end.
@@ -285,14 +302,33 @@ pub struct Net {
     pub max_frame: usize,
 }
 
+/// This PC's address on its local network (the interface toward the internet), if private.
+fn lan_ipv4() -> Option<Ipv4Addr> {
+    // MKDS_WFC_IP: another of this PC's addresses, so two games on one PC are told apart by their peers.
+    if let Some(ip) = std::env::var("MKDS_WFC_IP").ok().and_then(|v| v.trim().parse::<Ipv4Addr>().ok()) {
+        return Some(ip);
+    }
+    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?; // no packet is sent: this only picks the outgoing interface
+    match s.local_addr().ok()? {
+        SocketAddr::V4(a) if a.ip().is_private() => Some(*a.ip()),
+        _ => None,
+    }
+}
+
 impl Net {
     pub fn new() -> Net {
         let m = mac();
-        let a = m[4].max(1);
-        let b = m[5].max(1);
+        let (ds_ip, router_ip) = match lan_ipv4() {
+            Some(ip) => {
+                let o = ip.octets();
+                (ip, Ipv4Addr::new(o[0], o[1], o[2], if o[3] == 1 { 254 } else { 1 }))
+            }
+            None => (Ipv4Addr::new(10, m[4].max(1), m[5].max(1), 2), Ipv4Addr::new(10, m[4].max(1), m[5].max(1), 1)),
+        };
         Net {
-            ds_ip: Ipv4Addr::new(10, a, b, 2),
-            router_ip: Ipv4Addr::new(10, a, b, 1),
+            ds_ip,
+            router_ip,
             dns: dns(),
             out: VecDeque::new(),
             udp: HashMap::new(),
@@ -395,12 +431,19 @@ impl Net {
     fn udp_out(&mut self, port: u16, to: SocketAddrV4, data: &[u8]) {
         if to.ip().is_broadcast() || to.ip().is_multicast() || *to.ip() == self.router_ip { return; }
         if !self.udp.contains_key(&port) {
-            let Ok(s) = UdpSocket::bind("0.0.0.0:0") else { return };
+            let Ok(s) = UdpSocket::bind(("0.0.0.0", port)).or_else(|_| UdpSocket::bind("0.0.0.0:0")) else { return };
             let _ = s.set_nonblocking(true);
             wlog!("[wfc] UDP port {port} via {:?}", s.local_addr());
+            if let Ok(a) = s.local_addr() { same_pc::record(a.port(), self.ds_ip); }
             self.udp.insert(port, (s, Instant::now()));
         }
-        if trace_segments() { eprintln!("[wfc] UDP DS:{port} -> {to} len={} {:02x?}", data.len(), &data[..data.len().min(24)]); }
+        if trace_segments() {
+            eprintln!("[wfc] UDP DS:{port} -> {to} len={} {:02x?}", data.len(), &data[..data.len().min(24)]);
+            if to.port() == 27900 && data.first() == Some(&3) && data.len() > 5 {
+                let kv: Vec<String> = data[5..].split(|&b| b == 0).map(|w| String::from_utf8_lossy(w).into_owned()).collect();
+                eprintln!("[wfc] QR2 heartbeat: {}", kv.join("|"));
+            }
+        }
         if let Some((s, used)) = self.udp.get_mut(&port) {
             *used = Instant::now();
             if let Err(e) = s.send_to(data, to) { wlog!("[wfc] UDP to {to}: {e}"); }
@@ -417,11 +460,20 @@ impl Net {
             }
         }
         self.udp.retain(|_, (_, used)| used.elapsed() < Duration::from_secs(600));
-        for (port, from, data) in got {
+        for (port, mut from, data) in got {
+            // A packet from this console's own address comes from another game on this PC (the system gives
+            // local traffic the receiver's address as its source): that game recorded its address by port.
+            if *from.ip() == self.ds_ip {
+                if let Some(ip) = same_pc::lookup(from.port()) { from = SocketAddrV4::new(ip, from.port()); }
+            }
             if overflowing_match_command(&data) {
                 static ONCE: std::sync::Once = std::sync::Once::new();
                 ONCE.call_once(|| eprintln!("[wfc] a malformed matchmaking message from {from} ({} bytes) was not passed to the game: it would overflow the game's buffer (servers use this to run their own code on a DS; MKDSrust does not run code sent over the network)", data.len()));
+                wlog!("[wfc] dropped an oversized match command from {from} ({} bytes)", data.len());
                 continue;
+            }
+            if trace_segments() && data.len() > 3 && data[..3] == [0xFE, 0xFD, 0x06] {
+                eprintln!("[wfc] QR2 client message from {from}: {:02x?}", &data[..data.len().min(64)]);
             }
             if trace_segments() { eprintln!("[wfc] UDP {from} -> DS:{port} len={} {:02x?}", data.len(), &data[..data.len().min(24)]); }
             if 20 + 8 + 8 + data.len() > self.max_frame { wlog!("[wfc] UDP from {from} too large ({})", data.len()); continue; }

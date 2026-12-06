@@ -816,6 +816,18 @@ fn emulate(
                     );
                     next_progress = session.stats.instructions + 10_000_000;
                 }
+                // MKDS_CAPTURE_EVERY=N (headless, with --capture DIR): both screens every N frames, as
+                // DIR/NNNNNN-top.ppm and -bottom.ppm, to follow a run that cannot be replayed (online play).
+                if options.headless {
+                    if let (Some(dir), Some(every)) = (&options.capture_dir, capture_every()) {
+                        static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                        let frame = session.frame_number();
+                        if frame / every > LAST.load(Ordering::Relaxed) {
+                            LAST.store(frame / every, Ordering::Relaxed);
+                            capture_as(&mut session, dir, &format!("{frame:06}-"))?;
+                        }
+                    }
+                }
                 if options.headless && options.stats {
                     // Headless cost profile: wall time per ~60 guest frames (>1.0 s per guest second
                     // means slower than real time) with the instruction mix of that stretch.
@@ -1125,6 +1137,22 @@ fn input(window: &HostLink, bindings: &Bindings, pads: &pad::Pads) -> (u16, Opti
     // During couch races, Start opens the common host pause menu, not a local DS pause.
     let buttons=if couch_native::active() && window.racing(){buttons & !(1u16<<3)}else{buttons};
     (buttons, window.touch())
+}
+
+fn capture_every() -> Option<u64> {
+    std::env::var("MKDS_CAPTURE_EVERY").ok()?.trim().parse().ok().filter(|&n| n > 0)
+}
+
+/// Both screens as DIR/{prefix}top.ppm and {prefix}bottom.ppm.
+fn capture_as(session: &mut Session<'_>, dir: &std::path::Path, prefix: &str) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("Cannot create capture directory: {e}"))?;
+    let pixels = session.screens();
+    for (name, screen) in ["top.ppm", "bottom.ppm"].into_iter().zip(pixels.chunks(256 * 192)) {
+        let rgba: Vec<_> = screen.iter().map(|p| (p << 8) | 255).collect();
+        std::fs::write(dir.join(format!("{prefix}{name}")), recomp::gfx2d::to_ppm(&rgba))
+            .map_err(|e| format!("Cannot write capture: {e}"))?;
+    }
+    Ok(())
 }
 
 fn capture(session: &mut Session<'_>, dir: &std::path::Path) -> Result<(), String> {

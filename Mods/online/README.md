@@ -16,6 +16,9 @@ settings. To use another WFC replacement server, set the environment variable `M
 Your profile (the console's address and WFC settings, with the user ID the server gave it) is kept in `wfc.bin` next
 to your saves: keep it to keep your friend code. Play by the server's rules. Off while Couch is on.
 
+**Two games on one PC** can play each other: start the second with `MKDS_WFC_IP` set to another address of this PC
+(for example a virtual adapter's), so the two consoles have different addresses.
+
 **Server patches.** WiiLink WFC sends real DS consoles a patch as code, through a deliberately oversized matchmaking
 message (an exploit of the game's buffer). A recompiled game cannot run code sent to it, so MKDSrust does not pass such
 malformed messages to the game (it would stop); the game plays as an unpatched cartridge. This also protects the game
