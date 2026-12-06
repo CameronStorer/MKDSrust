@@ -1704,7 +1704,7 @@ fn create_shortcut() -> Result<PathBuf, String> {
         exe = quote(&exe),
         dir = quote(exe.parent().unwrap_or(Path::new("."))),
     );
-    let out = crate::protocol::hidden(&mut std::process::Command::new("powershell.exe"))
+    let out = crate::protocol::hidden(&mut crate::portable::windows_powershell())
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .output()
         .map_err(|e| format!("Could not start PowerShell: {e}"))?;

@@ -259,7 +259,7 @@ pub fn install(data: &Path, _precompiled: bool, log: &mut dyn FnMut(String)) -> 
         std::fs::write(&script, include_str!("../install-toolchain.ps1"))
             .map_err(|e| e.to_string())?;
         run(
-            Command::new("powershell.exe")
+            windows_powershell()
                 .args([
                     "-NoProfile",
                     "-NonInteractive",
@@ -401,3 +401,12 @@ pub fn initialize() {
     }
 }
 
+/// Windows PowerShell (5.1), without an inherited `PSModulePath`. Started from PowerShell 7 (or a program it started),
+/// it inherits 7's module folders, cannot load its own `Microsoft.PowerShell.Utility`, and then lacks `Get-FileHash`
+/// and `Invoke-WebRequest`: the toolchain setup failed at once. Without the variable it uses its own folders.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn windows_powershell() -> Command {
+    let mut c = Command::new("powershell.exe");
+    c.env_remove("PSModulePath");
+    c
+}
