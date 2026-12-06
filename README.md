@@ -232,7 +232,10 @@ all other trademarks belong to their respective owners.
   on a button) and the Camera mod (zoom, rear view); and two generator fixes: a Thumb switch table cut short by a
   guard that was not its bound, and the missing mission 1-2 code entry point.
 - [DS-Kart-Recompiled](https://github.com/AlonsoTlol/DS-Kart-Recompiled) (MIT): the protocol layouts Couch's
-  wireless and microphone services follow ([notice](LICENSES/DS-Kart-Recompiled-MIT.txt)).
+  wireless and microphone services follow, and the access-point design of online play
+  ([notice](LICENSES/DS-Kart-Recompiled-MIT.txt)).
+- [WiiLink WFC](https://wfc.wiilink.ca) ([source](https://github.com/WiiLink24/wfc-server)): the community Nintendo WFC
+  replacement that online play connects to.
 - [RecompLauncher](https://recomplauncher.com): installs, builds and starts MKDSrust from its catalog.
 
 - [Wiicompiled](https://github.com/patchzyy/Wiicompiled): static recompilation and platform design inspiration.

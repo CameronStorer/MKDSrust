@@ -473,6 +473,19 @@ fn switch_on_mods(mods: &[String]) {
         }
         eprintln!("Local network play: groups on this network show in Multiplayer (UDP port 28471).");
     }
+    if on("online") && !on("couch") {
+        // The console's WFC settings and MAC, kept with the saves (WFC servers know a player by them).
+        let file = mkds_builder::settings::save_folder().map(|d| d.join("wfc.bin"));
+        // SAFETY: as above, before any other thread exists.
+        unsafe {
+            std::env::set_var("MKDS_LOCAL_WM", "1");
+            std::env::set_var("MKDS_ONLINE", "1");
+            if let (Some(f), None) = (file, std::env::var_os("MKDS_WFC_FILE")) { std::env::set_var("MKDS_WFC_FILE", f); }
+        }
+        eprintln!("Online play: Nintendo WFC through {} (DNS {}).",
+            if recomp::hle7::wfc::dns() == recomp::hle7::wfc::WIILINK_DNS { "WiiLink WFC" } else { "a custom server" },
+            recomp::hle7::wfc::dns());
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

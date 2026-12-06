@@ -37,6 +37,7 @@ pub mod trace;
 
 mod clock;
 mod wireless;
+pub mod wfc;
 // MKDS_COUCH_V13
 pub use wireless::{couch_set_slot, couch_parent_open, couch_guest_joined, couch_set_count, couch_scan_stage};
 pub(crate) use wireless::local_mac as couch_mac;
@@ -284,6 +285,7 @@ impl Router {
         spi::touch_alarms(self, hw, p);
         if let Some(m)=self.couch_mic.as_mut(){let count=m.tick(hw);for _ in 0..count{self.reply(pack(tag::MIC,0x0300_d100,false));}}
         if let Some(wm) = self.wireless.as_mut() { wm.poll_discovery(hw); }
+        if wfc::enabled() { wfc::persist(&p.spi.firmware); }
         while let Some(w) = self.wireless.as_mut().and_then(|wm| wm.take_due(hw.cycles)) {
             self.reply(w);
         }

@@ -128,6 +128,8 @@ fn couch_signal_guest(value: bool) {
 }
 pub(crate) fn local_mac() -> [u8; 6] {
     if std::env::var("MKDS_COUCH_NATIVE").as_deref()==Ok("1") {return [0x02,0x4d,0x44,0x53,0,slot().wrapping_add(1)];}
+    // Online play: the console's own saved address (WFC servers know a console by it).
+    if super::wfc::enabled() { return super::wfc::mac(); }
     // Local network play: process ids repeat between PCs, so each game draws its own address once.
     if lan() {
         static MAC: OnceLock<[u8; 6]> = OnceLock::new();
@@ -156,6 +158,22 @@ fn free_event(hw: &mut Bus, base: u32) -> Option<u32> {
 }
 fn write_bytes(hw: &mut Bus, addr: u32, bytes: &[u8]) {
     for (i,v) in bytes.iter().enumerate() { hw.w8(addr+i as u32,*v); }
+}
+/// WMBssDesc of the online-play access point: an open home access point (no WMGameInfo).
+fn ap_descriptor() -> [u8; 0x40] {
+    let mut d = [0u8; 0x40];
+    put16(&mut d, 0x00, 0x40 / 2); // length in halfwords
+    put16(&mut d, 0x02, 50); // signal
+    d[0x04..0x0a].copy_from_slice(&super::wfc::AP_MAC);
+    put16(&mut d, 0x0a, super::wfc::SSID.len() as u16);
+    d[0x0c..0x0c + super::wfc::SSID.len()].copy_from_slice(super::wfc::SSID);
+    put16(&mut d, 0x2c, 0x0001); // capabilities: ESS, no encryption
+    put16(&mut d, 0x2e, 0x0003); // basic rates 1 and 2 Mbps
+    put16(&mut d, 0x30, 0x0003);
+    put16(&mut d, 0x32, 100); // beacon period
+    put16(&mut d, 0x34, 1); // DTIM period
+    put16(&mut d, 0x36, super::wfc::AP_CHANNEL);
+    d
 }
 
 
@@ -229,6 +247,11 @@ pub(super) struct Wireless {
     mp_tx_count: u64,
     mp_rx_count: u64,
     mp_drop_count: u64,
+    /// Online play: the router behind the emulated access point, once connected to it ([`super::wfc`]).
+    infra: Option<super::wfc::Net>,
+    /// START_DCF's receive buffer and the size of each of its two halves.
+    dcf_recv: u32,
+    dcf_half: u32,
 }
 
 // Only the shared DS main-RAM range, no MMIO or wraparound.
@@ -344,7 +367,38 @@ impl Wireless {
         }
     }
 
+    /// Online play: network work, then frames for the DS, each in a free half of START_DCF's receive buffer with
+    /// a START_DCF indication (+4 = 15, +8 the WMDcfRecvBuf: +6 length, +0x18 destination, +0x1E source, +0x2C data).
+    fn poll_infra(&mut self, hw: &mut Bus) {
+        let Some(net) = self.infra.as_mut() else { return };
+        net.poll();
+        if self.dcf_recv == 0 || self.dcf_half <= 0x2c || !ram(self.buf7, 0x300) { return; }
+        while let Some(len) = net.peek_len() {
+            let Some(k) = (0u32..2).find(|&k| hw.r16(self.buf7 + k * 0x100) & 0x8000 != 0) else { break };
+            let f = net.next_frame().unwrap();
+            if len as u32 + 0x2c > self.dcf_half {
+                eprintln!("[wfc] frame of {len} bytes does not fit the DS's buffer ({}): dropped", self.dcf_half);
+                continue;
+            }
+            let zone = self.dcf_recv + self.dcf_half * k;
+            if !ram(zone, self.dcf_half) { break; }
+            for i in 0..0x2c { hw.w8(zone + i, 0); }
+            hw.w16(zone + 6, len as u16);
+            hw.w16(zone + 0x0e, 0x2000); // signal quality
+            write_bytes(hw, zone + 0x18, &local_mac());
+            write_bytes(hw, zone + 0x1e, &super::wfc::AP_MAC);
+            write_bytes(hw, zone + 0x2c, &f);
+            let c = self.buf7 + k * 0x100;
+            for i in 0..0x100 { hw.w8(c + i, 0); }
+            hw.w16(c, 0x11);
+            hw.w16(c + 4, 15);
+            hw.w32(c + 8, zone);
+            self.scheduled.push_back((hw.cycles, pack(tag::WM, c, false)));
+        }
+    }
+
     pub(super) fn poll_discovery(&mut self, hw: &mut Bus) {
+        self.poll_infra(hw);
         // The game can return a receive slot between two socket polls. Drain then,
         // not only every 5 ms, so the three guest streams do not starve each other.
         if direct(){self.deliver_mp(hw);}
@@ -654,6 +708,66 @@ impl Wireless {
                 }
             }
 
+            // Online play (infrastructure mode): the access-point scan, connecting to it, and DCF data.
+            0x26 if super::wfc::enabled() => {
+                // START_SCAN_EX: +2 channel mask, +4 descriptor buffer, +0xA dwell (ms). Callback: +8 state
+                // (4 none, 5 found), +0xA channels, +0xE count, +0x10 descriptor pointers, +0x50 link quality.
+                let channels = hw.r16(dir + 2);
+                delay_ms = u64::from(hw.r16(dir + 0x0a).clamp(10, 500));
+                state(hw, self.status, 5);
+                hw.w16(b + 8, 4);
+                hw.w16(b + 0x0a, channels);
+                let found = channels & (1 << (super::wfc::AP_CHANNEL - 1)) != 0 && ram(p[0], 0x40);
+                if found {
+                    write_bytes(hw, p[0], &ap_descriptor());
+                    hw.w16(b + 8, 5);
+                    hw.w16(b + 0x0e, 1);
+                    hw.w32(b + 0x10, p[0]);
+                    hw.w16(b + 0x50, 3);
+                }
+                if std::env::var_os("MKDS_WIFI_LOG").is_some() {
+                    let req: Vec<u8> = (0..0x40).map(|i| hw.r8(dir + i)).collect();
+                    eprintln!("[wfc] scan channels={channels:04x} found={found} request={req:02x?}");
+                }
+            }
+            0x0c if super::wfc::enabled() && ram(p[0], 0x40)
+                && (0..6).all(|i| hw.r8(p[0] + 4 + i) == super::wfc::AP_MAC[i as usize]) => {
+                // START_CONNECT to the access point: always accepted (callback +8 state 7 connected, +0xA aid,
+                // +0xC the access point's MAC).
+                state(hw, self.status, 8);
+                if ram(self.status, 0x190) { hw.w16(self.status + ST_AID, 1); }
+                hw.w16(b + 8, 7);
+                hw.w16(b + 0x0a, 1);
+                write_bytes(hw, b + 0x0c, &super::wfc::AP_MAC);
+                hw.w16(b + 0x10, 1);
+                self.infra = Some(super::wfc::Net::new());
+                eprintln!("[wfc] connected to the access point (DNS {})", super::wfc::dns());
+            }
+            0x11 if self.infra.is_some() => {
+                // START_DCF: +4 receive buffer, +8 its size. Callback +4 = 14 (started), a moment later: the WCM
+                // waits for it only after sending the command.
+                self.dcf_recv = p[0];
+                self.dcf_half = p[1] / 2 & !3;
+                if let Some(n) = self.infra.as_mut() { n.max_frame = (self.dcf_half as usize).saturating_sub(0x2c); }
+                state(hw, self.status, 11);
+                if ram(self.status, 0x14) { hw.w32(self.status + 0x10, 1); } // dcf_flag: SET_DCF_DATA may send
+                hw.w16(b + 4, 14);
+                delay_ms = 2;
+            }
+            0x12 if self.infra.is_some() => {
+                // SET_DCF_DATA: +4 destination MAC, +0xC data, +0x10 length (the 802.11 payload).
+                let (data, len) = (p[2], hw.r16(dir + 0x10) as u32);
+                if len > 0 && len <= 2048 && ram(data, len) {
+                    let f: Vec<u8> = (0..len).map(|i| hw.r8(data + i)).collect();
+                    if let Some(n) = self.infra.as_mut() { n.send(&f); }
+                }
+            }
+            0x13 => {
+                // END_DCF
+                self.dcf_recv = 0;
+                state(hw, self.status, 8);
+                if ram(self.status, 0x14) { hw.w32(self.status + 0x10, 0); }
+            }
             0x0c => {
                 // START_CONNECT: BSS pointer at +4, 24-byte SSID inline at +8.
                 let bss_mac:Option<[u8;6]>=ram(p[0],0x40).then(|| std::array::from_fn(|i| hw.r8(p[0]+4+i as u32)));
@@ -682,7 +796,10 @@ impl Wireless {
                 eprintln!("[local-wm] JOIN rejected locally: missing BSS or socket");
                 error=1;
             }
-            0x09 | 0x0b | 0x0d => state(hw, self.status, 2), // end parent / end scan
+            0x09 | 0x0b | 0x0d => { // end parent / end scan / disconnect
+                if api == 0x0d { self.infra = None; self.dcf_recv = 0; }
+                state(hw, self.status, 2)
+            }
             0x0a => { // scan: honestly report no parent, after requested dwell
                 if couch_scan_stage()==0 {scan_stage(1);}
                 let channel = hw.r16(dir + 2);

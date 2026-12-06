@@ -1,0 +1,15 @@
+{
+  "id": "online",
+  "name": "Online play (Nintendo WFC)",
+  "version": "1.0.0",
+  "authors": [
+    "MKDSrust"
+  ],
+  "license": "GPL-3.0-or-later",
+  "category": "Multiplayer",
+  "summary": "The game's own Nintendo WFC menu, online through WiiLink WFC, a community replacement for Nintendo's servers.",
+  "description": "Mario Kart DS's Nintendo WFC menu works again: worldwide and regional races, rivals and friend codes, with everyone on the replacement server (consoles, emulators and MKDSrust). The game is unchanged: MKDSrust plays the part of a home Wi-Fi access point, and the console's DNS setting points at WiiLink WFC, as a DS owner would set it.\n\nYour WFC profile (friend code) is kept with your saves (wfc.bin). Play by the server's rules. Off while Couch is on.",
+  "features": [
+    "online"
+  ]
+}

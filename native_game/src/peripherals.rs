@@ -71,6 +71,8 @@ pub fn synthetic_firmware() -> Vec<u8> {
         b[0x72..0x74].copy_from_slice(&crc.to_le_bytes());
         f[at..at + 0x100].copy_from_slice(&b);
     }
+    // Online play: this console's saved MAC and WFC connection settings.
+    if crate::hle7::wfc::enabled() { crate::hle7::wfc::prepare_firmware(&mut f); }
     f
 }
 

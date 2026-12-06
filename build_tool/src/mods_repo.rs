@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// Runtime features a mod may switch on. A mod naming anything else needs a newer MKDSrust.
-pub const FEATURES: &[&str] = &["widescreen", "couch", "camera", "lan"];
+pub const FEATURES: &[&str] = &["widescreen", "couch", "camera", "lan", "online"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

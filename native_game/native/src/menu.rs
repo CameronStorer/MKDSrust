@@ -52,11 +52,12 @@ const COUCH_PAUSE:[&str;4]=["Resume","Settings (F10)","Return to solo","Quit gam
 const COUNT:[&str;4]=["2 players","3 players","4 players","Cancel"];
 
 /// Built-in mods the F10 menu can switch (id, name, what it does). The game starts vanilla: none is on until chosen.
-const BUILT_IN_MODS: [(&str, &str, &str); 4] = [
+const BUILT_IN_MODS: [(&str, &str, &str); 5] = [
     ("widescreen", "Widescreen", "16:10, 16:9 or 21:9 races, the map in the corner, the Combined layout and the HUD at the screen edges."),
     ("couch", "Couch (split screen)", "2-4 players on one screen, one controller each. Switches Widescreen on. By vbinot100."),
     ("camera", "Camera", "Zoom the race camera out and hold Y for a rear view. By vbinot100."),
     ("lan", "Local network play", "Multiplayer with PCs on the same network, as nearby DS consoles. Off while Couch is on."),
+    ("online", "Online play (Nintendo WFC)", "The game's Nintendo WFC menu, through WiiLink WFC. Off while Couch is on."),
 ];
 
 impl Menu {
