@@ -21,8 +21,8 @@ exactly like the DS (frame for frame in accuracy mode).
   overlay, and the **Combined** layout that puts the whole game in one widescreen picture.
   [Couch](Mods/couch) (experimental): split screen for 2-4 players, one controller each.
   [Camera](Mods/camera): zoom out and hold Y for a rear view.
-- **Also on [RecompLauncher](https://recomplauncher.com/game/mkdsrust):** pick your ROM there and it builds,
-  updates and starts MKDSrust for you (`recomplauncher.json`).
+- **Also on [RecompLauncher](https://recomplauncher.com/game/mkdsrust):** Build and Launch MKDSrust there and it will
+  update and start MKDSrust for you (`recomplauncher.json`).
 - **Readable source.** Every build includes the generated Rust for your copy of the game, with real function
   and field names.
 
