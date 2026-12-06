@@ -52,11 +52,21 @@ Windows and Linux both have a release launcher; a Linux build plays the same rac
 
 1. Download `MKDSrust-windows-x64.zip` (Windows) or `MKDSrust-linux-x64.tar.gz` (Linux) from the
    [latest release](https://github.com/CameronStorer/MKDSrust/releases/latest) and extract it anywhere.
-   On Linux, first install the build packages, e.g. `sudo apt install build-essential pkg-config libasound2-dev libudev-dev`
-   (the launcher tells you the command for your distro if one is missing).
+   Nothing else to install: the launcher downloads its own Rust compiler and its version's precompiled runtime.
 2. Run `MKDSrust.exe` (Linux: `./MKDSrust`) and follow **Setup**: choose your ROM, let it install its private toolchain, and build.
-   The first build takes a while; later builds are cached.
+   The first build compiles only the code generated from your ROM (several minutes); later builds are cached.
 3. Press **Play**. Switch on Widescreen under **Settings > Built-in mods**; it applies the next time you play.
+
+### Steam Deck
+
+1. In Desktop Mode, download `MKDSrust-linux-x64.tar.gz` from the latest release, extract it (for example into your
+   home folder) and run `MKDSrust`. Setup needs no terminal, no packages and no developer mode.
+2. Choose your ROM and build (keep the Deck on power; the first build takes a while on its four cores).
+3. **Settings > Add to Steam** (quit Steam first: Steam menu > Exit). Back in Gaming Mode, *Mario Kart DS (MKDSrust)*
+   is in your library, with Steam Input. On a Deck the game starts fullscreen with both screens side by side.
+
+For split screen on one Deck switch on **Couch**; to race other PCs or Decks on your network switch on
+**Local network play** (both in the game's F10 menu > Mods).
 
 ## Instructions
 
@@ -67,10 +77,10 @@ Windows and Linux both have a release launcher; a Linux build plays the same rac
 | Game | Your clean, self-dumped USA cartridge ROM, code **AMCE**, revision **0** |
 | Windows launcher | Windows 10/11 64-bit; the release launcher prepares a private portable GNU Rust toolchain |
 | Windows development | Rust 1.96.0; MSVC builds of the launcher require Visual Studio C++ Build Tools |
-| Linux launcher | x86_64, glibc 2.31 or newer (Ubuntu 20.04+, Debian 11+, Fedora 32+); C compiler, pkg-config, ALSA and udev development packages. The launcher installs its own Rust. |
+| Linux launcher | x86_64, glibc 2.31 or newer (Ubuntu 20.04+, Debian 11+, Fedora 32+, SteamOS 3). The launcher installs its own Rust and the precompiled runtime; no system packages needed (without the precompiled runtime: a C compiler, pkg-config, ALSA and udev development packages). |
 | Linux development | Stable Rust, C/C++ toolchain, pkg-config, ALSA, udev, X11/Wayland and xkbcommon development libraries |
 | macOS | Stable native Rust toolchain and Apple command line tools; untested |
-| Resources | About 2 GB free disk space; 8 GB RAM recommended; internet for initial dependencies |
+| Resources | About 3 GB free disk space; 8 GB RAM recommended; internet for the first build |
 
 For development builds, install Rust from [rustup.rs](https://rustup.rs), then reopen your terminal.
 Build on the OS where you intend to play; generated executables are platform specific.

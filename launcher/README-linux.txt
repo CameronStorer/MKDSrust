@@ -4,15 +4,17 @@ Extract this archive and run ./MKDSrust. Follow Setup to choose your own clean
 USA revision 0 cartridge dump (AMCE), install the private Rust toolchain, and
 build the game locally. No Rust installation is required.
 
-Before the first build, install a C compiler, pkg-config and the ALSA and udev
-development packages (Setup checks and shows the command for your distro):
-  Debian/Ubuntu: sudo apt install build-essential pkg-config libasound2-dev libudev-dev
-  Fedora:        sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel systemd-devel
-  Arch:          sudo pacman -S --needed base-devel alsa-lib systemd-libs
-  openSUSE:      sudo zypper install gcc pkg-config alsa-devel libudev-devel
-Needs glibc 2.31 or newer (Ubuntu 20.04+, Debian 11+, Fedora 32+), X11 or
-Wayland, and internet for the official Rust archives and crates.io on the
-first build. Allow several GB of free disk space and time for compilation.
+No system packages are needed: Setup also downloads this version's
+precompiled runtime (about 220 MB), so only the code generated from your ROM
+is compiled and the game links with Rust's own linker. This works on a Steam
+Deck as it comes (Desktop Mode; then Settings > Add to Steam for Gaming Mode).
+Only if that download is unavailable does the build need a C compiler,
+pkg-config and the ALSA and udev development packages (Setup then shows the
+command for your distro, e.g. sudo apt install build-essential pkg-config
+libasound2-dev libudev-dev).
+Needs glibc 2.31 or newer (Ubuntu 20.04+, Debian 11+, Fedora 32+, SteamOS 3),
+X11 or Wayland, and internet on the first build. Allow about 3 GB of free disk
+space and time for compilation.
 
 The launcher contains project source, not a ROM, Nintendo game assets or
 translated game code. These are produced only on your computer from your ROM.
