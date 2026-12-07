@@ -2584,7 +2584,7 @@ dependencies = [
 
 [[package]]
 name = "mkds_launcher"
-version = "2.0.2"
+version = "2.0.3"
 dependencies = [
  "eframe",
  "image",
