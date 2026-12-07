@@ -1984,10 +1984,18 @@ exclude = [\"runtime\"]
         );
         let m = json!({"rom": {"path": "absent.nds"}, "executable": "game", "launch_args": []});
         std::fs::write(bundle.join("manifest.json"), m.to_string()).unwrap();
-        assert_eq!(
-            launch(&bundle, &["--label".into(), "two words".into()]).unwrap(),
-            23
-        );
+        // Linux: while another test thread forks, a script just written can be briefly "busy" (ETXTBSY, os error
+        // 26: the child holds the still-open write descriptor until it execs). That is the test harness, not the
+        // launcher, so try again.
+        let mut result = launch(&bundle, &["--label".into(), "two words".into()]);
+        for _ in 0..50 {
+            if !matches!(&result, Err(e) if e.0.contains("os error 26")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            result = launch(&bundle, &["--label".into(), "two words".into()]);
+        }
+        assert_eq!(result.unwrap(), 23);
     }
 
     #[test]
