@@ -426,6 +426,10 @@ fn run_internal(
     if options.mods.iter().any(|m| m == "couch") && !options.mods.iter().any(|m| m == "widescreen") {
         options.mods.push("widescreen".into());
     }
+    if let (Some(ip), None) = (settings.wfc_dns, std::env::var_os("MKDS_WFC_DNS")) {
+        // SAFETY: before any other thread exists (as in `switch_on_mods`).
+        unsafe { std::env::set_var("MKDS_WFC_DNS", ip.to_string()) };
+    }
     switch_on_mods(&options.mods);
     options.software_renderer = Some(options.software_renderer.unwrap_or(settings.renderer == Renderer::Software));
     let display = window::Display {

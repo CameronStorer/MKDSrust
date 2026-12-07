@@ -71,6 +71,9 @@ pub struct Settings {
     /// Exact DS hardware timing for files, the second CPU, time and sound (slower; built-in mods off). For comparing
     /// with a DS when something looks wrong. Applied at the next start.
     pub accuracy: bool,
+    /// Online play: the DNS address of the Nintendo WFC replacement server the console is set to; `None` = WiiLink
+    /// WFC. `MKDS_WFC_DNS` overrides it for one run.
+    pub wfc_dns: Option<std::net::Ipv4Addr>,
 }
 
 impl Default for Settings {
@@ -95,6 +98,7 @@ impl Default for Settings {
             mods: None,
             test_save: false,
             accuracy: false,
+            wfc_dns: None,
         }
     }
 }
@@ -233,6 +237,13 @@ impl Settings {
                 "texturepack" => s.texture_pack = (!value.is_empty()).then(|| PathBuf::from(value)),
                 "dumptextures" => s.dump_textures = (!value.is_empty()).then(|| PathBuf::from(value)),
                 "mods" => s.mods = Some(parse_mods(value)),
+                "wfcdns" => {
+                    s.wfc_dns = if value.is_empty() || value.eq_ignore_ascii_case("wiilink") {
+                        None
+                    } else {
+                        Some(value.parse().map_err(|_| bad("WfcDns must be empty (WiiLink WFC) or an IPv4 address such as 5.161.56.11"))?)
+                    }
+                }
                 _ => {},
             }
         }
@@ -314,9 +325,12 @@ impl Settings {
              \n# TestSave = Yes plays a separate copy of your save with everything unlocked (F10 > System); No: your save.\n\
              TestSave = {}\n\
              # Accuracy = Yes: exact DS hardware timing (slower, built-in mods off), for comparing with a DS.\n\
-             Accuracy = {}\n",
+             Accuracy = {}\n\
+             # Online play: the DNS address of another Nintendo WFC replacement server; empty = WiiLink WFC.\n\
+             WfcDns = {}\n",
             yn(self.vsync), yn(self.single_screen), yn(self.swap_screens), self.gap, self.window_size,
-            yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose), yn(self.test_save), yn(self.accuracy));
+            yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose), yn(self.test_save), yn(self.accuracy),
+            self.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default());
         if let Some(mods) = &self.mods {
             text += &format!(
                 "\n# Built-in mods that are switched on, separated by commas (e.g. widescreen), or None.\n\
@@ -401,6 +415,10 @@ mod tests {
         assert_eq!((back.map_overlay, back.map_overlay_size, back.map_overlay_opacity), (true, 60, 70));
         let t = Settings { map_overlay_track: true, ..Settings::default() };
         assert!(Settings::parse(&t.to_text()).unwrap().map_overlay_track);
+        let w = Settings { wfc_dns: Some("10.1.2.3".parse().unwrap()), ..Settings::default() };
+        assert_eq!(Settings::parse(&w.to_text()).unwrap().wfc_dns, w.wfc_dns);
+        assert_eq!(Settings::parse(&Settings::default().to_text()).unwrap().wfc_dns, None, "WiiLink WFC by default");
+        assert!(Settings::parse("WfcDns = nonsense").is_err());
         assert!(Settings::default().hud_to_edges, "the HUD goes to the edges by default");
         let h = Settings { hud_to_edges: false, ..Settings::default() };
         assert!(!Settings::parse(&h.to_text()).unwrap().hud_to_edges);

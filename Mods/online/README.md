@@ -11,7 +11,8 @@ community replacement for Nintendo's servers. You race whoever is online on it: 
 
 How it works: the game's code is unchanged. MKDSrust plays the part of a home Wi-Fi access point and router, and gives
 the game the server's DNS address (WiiLink WFC: 5.161.56.11), exactly as a DS owner types it into the console's
-settings. To use another WFC replacement server, set the environment variable `MKDS_WFC_DNS` to its DNS address.
+settings. To use another WFC replacement server, type its DNS address under **F10 > Mods > Online server** (or
+`WfcDns = <address>` in settings.txt; the environment variable `MKDS_WFC_DNS` overrides it for one run).
 
 Your profile (the console's address and WFC settings, with the user ID the server gave it) is kept in `wfc.bin` next
 to your saves: keep it to keep your friend code. Play by the server's rules. Off while Couch is on.

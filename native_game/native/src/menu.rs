@@ -52,6 +52,8 @@ pub struct Menu {
     started_accuracy: bool,
     /// Until the F10 menu has been opened once: a hint at the top of the window for the first seconds of a start.
     hint_until: Option<Instant>,
+    /// The online server field as typed (F10 > Mods); `settings.wfc_dns` follows it when it is valid.
+    wfc_dns_text: String,
     /// Key events made from controller presses while the F10 window is open (see `menu_pad`).
     pad_events: Vec<egui::Event>,
 }
@@ -104,6 +106,28 @@ impl Menu {
                 ui.colored_label(egui::Color32::YELLOW, if checked { "On after a restart." } else { "Off after a restart." });
             }
             ui.add_space(4.0);
+        }
+        if on.iter().any(|m| m == "online") {
+            ui.separator();
+            ui.label(egui::RichText::new("Online server").strong());
+            ui.horizontal(|ui| {
+                ui.label("DNS address");
+                ui.add(egui::TextEdit::singleline(&mut self.wfc_dns_text).hint_text("WiiLink WFC").desired_width(140.0));
+                if ui.button("WiiLink WFC").clicked() {
+                    self.wfc_dns_text.clear();
+                }
+            });
+            ui.label(egui::RichText::new("Applies the next time you start the game.").small());
+            let text = self.wfc_dns_text.trim();
+            if text.is_empty() {
+                self.settings.wfc_dns = None;
+                ui.label(egui::RichText::new("WiiLink WFC (wfc.wiilink.ca), the default.").small());
+            } else if let Ok(ip) = text.parse() {
+                self.settings.wfc_dns = Some(ip);
+                ui.label(egui::RichText::new("Another Nintendo WFC replacement server: its DNS address, as a DS owner types it into the console. Play by its rules.").small());
+            } else {
+                ui.colored_label(egui::Color32::YELLOW, "Not an address: type four numbers such as 5.161.56.11, or leave it empty for WiiLink WFC.");
+            }
         }
         if changed {
             on.sort();
@@ -226,6 +250,7 @@ impl Menu {
             started_test_save: display.settings.test_save,
             started_accuracy: display.settings.accuracy,
             pad_events: Vec::new(),
+            wfc_dns_text: settings.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default(),
             hint_until: hint_seen_marker().filter(|m| !m.exists()).map(|_| Instant::now() + std::time::Duration::from_secs(10)),
             open: false,
             pause: false,
@@ -826,7 +851,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let ctx = egui::Context::default();
         ctx.set_visuals(egui::Visuals::dark());
-        let settings = Settings::default();
+        // the online mod on, so the Mods tab shows its server field
+        let settings = Settings { mods: Some(vec!["online".into()]), ..Settings::default() };
         let controls = Controls::default();
         let mut menu = Menu {
             widescreen_mod: false,
@@ -863,6 +889,7 @@ mod tests {
             started_test_save: false,
             started_accuracy: false,
             hint_until: None,
+            wfc_dns_text: String::new(),
             pad_events: Vec::new(),
         };
         let link = HostLink::for_tests();
@@ -914,6 +941,7 @@ mod tests {
             "controller",
             "audio",
             "system",
+            "mods",
         ]
         .iter()
         .enumerate()
@@ -924,7 +952,7 @@ mod tests {
                 let current = ctx.run_ui(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0,700.0))), ..Default::default() }, |ui| {
                     egui::CentralPanel::default().show(ui, |ui| {
                         ui.heading("MKDSrust • F10 settings");
-                        ui.horizontal(|ui| { for (i,label) in ["Graphics","Performance","Controls","Controller","Audio","System"].iter().enumerate() { let _ = ui.selectable_label(tab==i,*label); } });
+                        ui.horizontal(|ui| { for (i,label) in ["Graphics","Performance","Controls","Controller","Audio","System","Mods"].iter().enumerate() { let _ = ui.selectable_label(tab==i,*label); } });
                         ui.separator(); menu.page(ui, &link);
                         ui.separator(); ui.label("Changes apply immediately and save automatically. F10 returns to game.");
                     });
