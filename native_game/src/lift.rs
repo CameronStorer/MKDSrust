@@ -849,7 +849,7 @@ pub fn emit_full(f: &Func, id: &str, img: Option<&Image>, cost: Option<&dyn Fn(&
         BTreeSet::new()
     };
     let mut s = format!(
-        "#[allow(non_snake_case, unused_variables, unused_assignments, unused_mut, unreachable_code, unused_parens, unused_braces, clippy::all)]\npub fn f_{id}(c: &mut recomp::rt::Cpu, m: &mut dyn recomp::rt::Bus, mut pc: u32) -> u32 {{\n    #[allow(unused_imports)] use recomp::rt as R;\n    #[allow(unused_imports)] use recomp::arm::interwork as iw;\n    #[allow(unused_imports)] use recomp::rt::Mem as _;\n    loop {{\n        match pc {{\n"
+        "#[allow(non_snake_case, unused_variables, unused_assignments, unused_mut, unreachable_code, unused_parens, unused_braces, clippy::all)]\npub fn f_{id}(c: &mut recomp::rt::Cpu, m: &mut dyn recomp::rt::Bus, mut pc: u32) -> u32 {{\n    #[allow(unused_imports)] use recomp::rt as R;\n    #[allow(unused_imports)] use recomp::arm::interwork as iw;\n    #[allow(unused_imports)] use recomp::rt::Mem as _;\n    #[allow(unused_mut)] let mut m = recomp::port::Port::new(m); let m = &mut m;\n    loop {{\n        match pc {{\n"
     );
     for &start in &f.blocks {
         let insts = f.block(start);

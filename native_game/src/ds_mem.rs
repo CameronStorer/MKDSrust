@@ -655,6 +655,7 @@ impl Bus {
     }
 
     /// ARM7 main RAM bypasses ARM9's DTCM view, so it notifies using physical offsets.
+    #[inline]
     pub(crate) fn note_main_write(&mut self, offset: usize, bytes: usize) {
         if let Some((lo, hi)) = self.watched_main_code {
             if (offset < hi && offset.saturating_add(bytes) > lo)
@@ -763,6 +764,33 @@ impl Bus {
             }
         }
         Some((false, (a & 0x3F_FFFF) as usize))
+    }
+
+    /// A read of DTCM or main RAM exactly as [`Bus::read`] does it; `None` for any other address.
+    #[inline(always)]
+    pub(crate) fn ram_read(&self, a: u32, n: usize) -> Option<u32> {
+        Some(match self.ram_fast(a)? {
+            (true, off) => rd(&self.dtcm, off, n),
+            (false, off) => rd(&self.main, off, n),
+        })
+    }
+
+    /// A write of DTCM or main RAM exactly as [`Bus::write`] does it. `false` (nothing written) for any
+    /// other address, and while ARM7 service words are queued: the machine answers those after a write.
+    #[inline(always)]
+    pub(crate) fn ram_write(&mut self, a: u32, n: usize, v: u32) -> bool {
+        if !self.hle7_in.is_empty() {
+            return false;
+        }
+        match self.ram_fast(a) {
+            Some((true, off)) => wr(&mut self.dtcm, off, n, v),
+            Some((false, off)) => {
+                self.note_main_write(off, n);
+                wr(&mut self.main, off, n, v)
+            }
+            None => return false,
+        }
+        true
     }
 
     #[inline]

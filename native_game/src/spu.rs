@@ -182,6 +182,9 @@ impl Spu {
         let master = (self.soundcnt & 0x7F) as i64;
         let rate = self.output_rate as u64;
         let (whole, part) = (TIMER_HZ / rate, TIMER_HZ % rate);
+        // Channels only start through register writes, never while rendering: the playing set can only
+        // shrink here, so the per-sample loop visits just those (in channel order, as before).
+        let mut active: u16 = (0..16).filter(|&n| self.ch[n].playing()).fold(0, |m, n| m | 1 << n);
         for _ in 0..frames {
             // timer ticks that elapse during one output sample: `(frac + TIMER_HZ) / rate`, remainder kept in
             // `frac`. With `frac < rate` that is `whole` plus a carry, without a division per sample.
@@ -197,13 +200,14 @@ impl Spu {
                 ticks
             };
             let (mut l, mut r) = (0i64, 0i64);
-            for n in 0..16 {
+            let mut left = active;
+            while left != 0 {
+                let n = left.trailing_zeros() as usize;
+                left &= left - 1;
                 let c = &mut self.ch[n];
-                if !c.playing() {
-                    continue;
-                }
                 Self::advance(c, n, mem, ticks);
                 if !c.playing() {
+                    active &= !(1 << n);
                     continue;
                 }
                 let mut s = c.cur as i64 * c.volume() as i64;

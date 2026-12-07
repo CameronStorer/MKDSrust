@@ -2795,7 +2795,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         let _ = writeln!(d, "#[allow(non_snake_case, unused_variables, unused_assignments, unused_mut, unreachable_code, unused_parens, unused_braces, unused_macros, unused_labels, clippy::all)]");
         let mut ps = Vec::new();
         if o.cpu { ps.push("c: &mut recomp::rt::Cpu".to_owned()); }
-        if o.bus { ps.push("m: &mut dyn recomp::rt::Bus".to_owned()); }
+        if o.bus { ps.push("m: &mut recomp::port::Port".to_owned()); }
         let registers = if typed_sig {
             sig_params.iter().map(|(_, handle, _, k)| if *k == Kind::U32 { format!("mut {handle}: u32") } else { format!("{handle}: {}", k.ty()) }).collect()
         } else {
@@ -2867,6 +2867,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         if poll_direct_enabled() {
             let _ = writeln!(s, "    if !m.can_suspend() {{ return f_{id}(c, m, pc); }}");
         }
+        let _ = writeln!(s, "    let mut m = recomp::port::Port::new(m); let m = &mut m;");
         let path = format!("direct::{}", o.name);
         if typed_sig {
             let call = o.call(&path, sig_params.iter().map(|(r, _, _, k)| k.wrap(&format!("c.r[{r}]"))));
@@ -2907,6 +2908,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
     if nospill && poll_direct_enabled() {
         let _ = writeln!(s, "    if !m.can_suspend() {{ return f_{id}(c, m, pc); }}");
     }
+    let _ = writeln!(s, "    let mut m = recomp::port::Port::new(m); let m = &mut m;");
     let names: Vec<String> = all.iter().map(|&i| ir::reg_name(i)).collect();
     if !all.is_empty() {
         let loads: Vec<String> = all.iter().map(|&i| format!("c.r[{i}]")).collect();

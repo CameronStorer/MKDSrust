@@ -133,6 +133,11 @@ pub trait Bus: Mem {
     /// A direct poll may keep a Rust call stack only when slice_end always resumes
     /// in place. Other buses select a resumable entry instead.
     fn can_suspend(&self) -> bool { false }
+    /// The ARM9 memory (`ds_mem::Bus`) behind this bus, when lifted code may read and write its main
+    /// RAM and DTCM directly (see `port::Port`): only for a bus whose RAM accesses do nothing else.
+    /// Null (the default): every access goes through the bus. Untyped because the build script
+    /// compiles this file without the memory module.
+    fn ram_window(&mut self) -> *mut () { std::ptr::null_mut() }
     /// Run code from `target` (bit 0 = Thumb) until control comes back to `ret`; returns the pc
     /// reached (`ret` normally; anything else means the callee left by another way, e.g. a
     /// switch helper that rewrote lr, and the caller must continue from there).

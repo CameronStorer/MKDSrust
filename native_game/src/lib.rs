@@ -30,6 +30,7 @@ pub mod raise;
 pub mod raise_emit;
 pub mod raster;
 pub mod residency;
+pub mod port;
 pub mod rt;
 pub mod shadow;
 pub mod signature;

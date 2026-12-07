@@ -498,6 +498,10 @@ impl Bus for GuestBus {
         self.call(c, target, ret)
     }
     fn can_suspend(&self) -> bool { true }
+    fn ram_window(&mut self) -> *mut () {
+        // capture records every access: it keeps the bus path
+        if self.g().cap { std::ptr::null_mut() } else { (&mut self.m().hw as *mut crate::ds_mem::Bus).cast() }
+    }
     fn call(&mut self, c: &mut Cpu, target: u32, ret: u32) -> u32 {
         if !self.g().cap {
             return self.call_inner(c, target, ret);

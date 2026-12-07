@@ -249,6 +249,9 @@ pub struct Gx {
     pub material: [u32; 4],
     light_dirs: [[i32; 3]; 4],
     shininess: Vec<u8>,
+    /// The last clip matrix read through the result ports, with the position and projection matrices it
+    /// came from: the game reads all 16 words in a row, so the product is computed once, not per word.
+    clip_memo: std::cell::Cell<Option<(Mat, Mat, Mat)>>,
 }
 
 impl Gx {
@@ -256,7 +259,14 @@ impl Gx {
     pub fn matrix_result(&self, offset: u32) -> Option<u32> {
         if (0x640..0x680).contains(&offset) {
             let index = ((offset - 0x640) / 4) as usize;
-            let clip = mul(&self.pos, &self.proj);
+            let clip = match self.clip_memo.get() {
+                Some((pos, proj, clip)) if pos == self.pos && proj == self.proj => clip,
+                _ => {
+                    let clip = mul(&self.pos, &self.proj);
+                    self.clip_memo.set(Some((self.pos, self.proj, clip)));
+                    clip
+                }
+            };
             Some(clip[index / 4][index % 4] as u32)
         } else if (0x680..0x6a4).contains(&offset) {
             let index = ((offset - 0x680) / 4) as usize;
