@@ -61,6 +61,7 @@ pub struct Menu {
     pub touch_overlay: Vec<crate::touch::Control>,
     pub touch_held: u16,
     ach: AchievementWatch,
+    cache: CacheTool,
 }
 
 const GOLD: egui::Color32 = egui::Color32::from_rgb(255, 210, 31);
@@ -83,6 +84,25 @@ fn achievement_mark(ui: &mut egui::Ui, earned: bool) {
 /// The F10 tabs, in order (LB/RB cycle through them).
 const TABS: [&str; 8] = ["Graphics", "Performance", "Controls", "Controller", "Audio", "System", "Mods", "Achievements"];
 const ACHIEVEMENTS_TAB: usize = 7;
+
+/// F10 > System > Free up space: the build cache's size, measured and cleared on a thread of its own so the game
+/// never waits for the disk.
+#[derive(Default)]
+struct CacheTool {
+    job: Option<std::sync::mpsc::Receiver<CacheResult>>,
+    size: Option<u64>,
+    confirm: bool,
+    status: String,
+}
+
+enum CacheResult {
+    Size(u64),
+    Cleared(Result<u64, String>),
+}
+
+fn megabytes(b: u64) -> String {
+    if b >= 1_000_000_000 { format!("{:.1} GB", b as f64 / 1e9) } else { format!("{} MB", b / 1_000_000) }
+}
 
 /// Achievements: read from the player's own save (never the test save) when its file changes, checked every two
 /// seconds. Nothing in the game is watched, so they cannot change a race.
@@ -301,6 +321,60 @@ impl Menu {
     }
 
     /// System tab: the save in play, the "everything unlocked" test save, importing and exporting.
+    fn cache_section(&mut self, ui: &mut egui::Ui) {
+        use mkds_builder::build;
+        ui.heading("Free up space");
+        let t = &mut self.cache;
+        if let Some(rx) = &t.job {
+            match rx.try_recv() {
+                Ok(CacheResult::Size(n)) => { t.size = Some(n); t.job = None; }
+                Ok(CacheResult::Cleared(r)) => {
+                    t.status = match r {
+                        Ok(n) => format!("Freed {}.", megabytes(n)),
+                        Err(e) => format!("Not cleared: {e}"),
+                    };
+                    t.size = None;
+                    t.job = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => { ui.ctx().request_repaint_after(std::time::Duration::from_millis(200)); }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => t.job = None,
+            }
+        }
+        let dir = build::install_cache_dir();
+        if t.size.is_none() && t.job.is_none() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let d = dir.clone();
+            std::thread::spawn(move || { let _ = tx.send(CacheResult::Size(build::build_cache_size(&d))); });
+            t.job = Some(rx);
+        }
+        ui.label("The build cache keeps the compiled game code so that rebuilds after an MKDSrust update are quick. The game does not need it to run.");
+        let busy = t.job.is_some();
+        match t.size {
+            _ if busy && t.size.is_some() => { ui.label("Clearing…"); }
+            None => { ui.label("Measuring…"); }
+            Some(0) => { ui.label("The build cache is empty."); }
+            Some(n) => {
+                ui.label(format!("Build cache: {}", megabytes(n)));
+                if !t.confirm {
+                    if ui.button("Clear the build cache…").clicked() { t.confirm = true; t.status.clear(); }
+                } else {
+                    ui.colored_label(egui::Color32::YELLOW, "Warning: the next build (after an MKDSrust update) will take much longer, as long as the very first one, because everything is compiled again. Your game, saves and settings are not touched, and nothing is downloaded again.");
+                    ui.horizontal(|ui| {
+                        if ui.button("Clear it").clicked() {
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            let d = dir.clone();
+                            std::thread::spawn(move || { let _ = tx.send(CacheResult::Cleared(build::clear_build_cache(&d).map_err(|e| e.to_string()))); });
+                            t.job = Some(rx);
+                            t.confirm = false;
+                        }
+                        if ui.button("Cancel").clicked() { t.confirm = false; }
+                    });
+                }
+            }
+        }
+        if !t.status.is_empty() { ui.label(&t.status); }
+    }
+
     fn saves_section(&mut self, ui: &mut egui::Ui) {
         ui.heading("Saves");
         let Some(info) = crate::saves::INFO.get() else {
@@ -419,6 +493,7 @@ impl Menu {
             touch_overlay: Vec::new(),
             touch_held: 0,
             ach: AchievementWatch::default(),
+            cache: CacheTool::default(),
             open: false,
             pause: false,
             pause_choice: 0,
@@ -1036,6 +1111,8 @@ impl Menu {
                 ui.separator();
                 self.saves_section(ui);
                 ui.separator();
+                self.cache_section(ui);
+                ui.separator();
                 if ui.button("Quit game").clicked() {
                     link.close();
                 }
@@ -1150,6 +1227,7 @@ mod tests {
             wfc_dns_text: String::new(),
             pad_events: Vec::new(),
             ach: AchievementWatch::default(),
+            cache: CacheTool::default(),
         };
         let link = HostLink::for_tests();
         // With MKDS_ROM and MKDS_F10_SAVES (a saves folder), the System tab shows real save tools.
@@ -1263,9 +1341,14 @@ mod tests {
             "mods",
             "achievements",
         ]
-        .iter()
+        .into_iter()
         .enumerate()
+        .chain([(5, "system_clear")])
         {
+            if name == "system_clear" {
+                // the warning shown before the build cache is cleared
+                menu.cache = CacheTool { size: Some(5_500_000_000), confirm: true, ..CacheTool::default() };
+            }
             menu.tab = tab;
             let mut output = None;
             for _ in 0..2 {

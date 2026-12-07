@@ -100,7 +100,7 @@ x86-64 PulseAudio plugin, such as Steam Runtime's (`ALSA_CONFIG_PATH`, `ALSA_PLU
 | Linux | x86_64, glibc 2.31 or newer (Ubuntu 20.04+, Debian 11+, Fedora 32+, SteamOS 3). MKDSrust installs its own Rust and the precompiled runtime; no system packages needed (without the precompiled runtime: a C compiler, pkg-config, ALSA and udev development packages). |
 | Linux development | Stable Rust, C/C++ toolchain, pkg-config, ALSA, udev, X11/Wayland and xkbcommon development libraries |
 | macOS | Stable native Rust toolchain and Apple command line tools; untested |
-| Resources | About 3 GB free disk space; 8 GB RAM recommended; internet for the first build |
+| Resources | About 5 GB free disk space (2-3 GB of it is a build cache you can clear in F10 > System; Android builds need about 3 GB more); 8 GB RAM recommended; internet for the first build |
 
 For development builds, install Rust from [rustup.rs](https://rustup.rs), then reopen your terminal.
 Build on the OS where you intend to play; generated executables are platform specific.

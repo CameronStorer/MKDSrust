@@ -233,6 +233,79 @@ pub fn default_cache_dir() -> PathBuf {
         .join("MKDSrust").join("cache")
 }
 
+/// The build cache of the install this program belongs to: `System/cache` in a portable install (also when the game
+/// was started by double-clicking, without the launcher's environment), else the per-user cache.
+pub fn install_cache_dir() -> PathBuf {
+    match mkds_builder::paths::data_dir() {
+        Some(data) if data.file_name().is_some_and(|n| n == mkds_builder::paths::SYSTEM) => data.join("cache"),
+        _ => default_cache_dir(),
+    }
+}
+
+/// What the build cache keeps that is a download rather than build output: the Android NDK and Cargo's own files.
+/// `tmp` may be in use by a running program and holds nothing large.
+const CACHE_KEEP: &[&str] = &["cargo", "tmp", "build.lock"];
+
+/// The size in bytes of what [`clear_build_cache`] would remove.
+pub fn build_cache_size(dir: &Path) -> u64 {
+    cache_removable(dir).iter().map(|p| build_cache_size_of(p)).sum()
+}
+
+fn cache_removable(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else { return out };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        if CACHE_KEEP.iter().any(|k| name == *k) {
+            continue;
+        }
+        if name == "android" {
+            // the downloaded NDK stays; the APK build folders go
+            if let Ok(inner) = std::fs::read_dir(e.path()) {
+                out.extend(inner.flatten().filter(|i| i.file_name() != "ndk").map(|i| i.path()));
+            }
+            continue;
+        }
+        out.push(e.path());
+    }
+    out
+}
+
+/// Frees the build cache: compiled game code and build folders (the next build compiles everything again, as long as
+/// the very first one). Downloads are kept (the toolchain is not in the cache at all; the Android NDK is). Refused
+/// while a build holds the cache. Returns the bytes freed.
+pub fn clear_build_cache(dir: &Path) -> Result<u64, BuildError> {
+    if !dir.is_dir() {
+        return Ok(0);
+    }
+    let _lock = lock_cache(dir)?;
+    let mut freed = 0;
+    let mut failed = None;
+    for p in cache_removable(dir) {
+        let bytes = build_cache_size_of(&p);
+        let r = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        match r {
+            Ok(()) => freed += bytes,
+            Err(e) => failed = Some(format!("{}: {e}", p.display())),
+        }
+    }
+    match failed {
+        Some(f) => err(format!("Freed {} MB, but could not remove {f}", freed / 1_000_000)),
+        None => Ok(freed),
+    }
+}
+
+fn build_cache_size_of(p: &Path) -> u64 {
+    fn size(p: &Path) -> u64 {
+        match std::fs::symlink_metadata(p) {
+            Ok(m) if m.is_dir() => std::fs::read_dir(p).map(|d| d.flatten().map(|e| size(&e.path())).sum()).unwrap_or(0),
+            Ok(m) => m.len(),
+            Err(_) => 0,
+        }
+    }
+    size(p)
+}
+
 /// Makes `dst` hold exactly the files of `src` (a `target` directory is never touched), rewriting
 /// only files whose bytes differ. Unchanged generated crates keep their timestamps, so Cargo's own
 /// fingerprints skip them. Returns (written, unchanged, removed).
@@ -1776,6 +1849,32 @@ fn dictionary_tables(source: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_the_build_cache_keeps_downloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = dir.path();
+        for f in ["0ea8a91a0ae3e9db/target/a.rlib", "gen-target/b", "android/83b793f8bd623c59/c", "android/ndk/android-ndk-r28c/complete", "cargo/registry/d", "tmp/e", "stray.txt"] {
+            let p = c.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, [0u8; 10]).unwrap();
+        }
+        assert_eq!(build_cache_size(c), 40);
+        assert_eq!(clear_build_cache(c).unwrap(), 40);
+        for gone in ["0ea8a91a0ae3e9db", "gen-target", "android/83b793f8bd623c59", "stray.txt"] {
+            assert!(!c.join(gone).exists(), "{gone}");
+        }
+        for kept in ["android/ndk/android-ndk-r28c/complete", "cargo/registry/d", "tmp/e"] {
+            assert!(c.join(kept).exists(), "{kept}");
+        }
+        assert!(!c.join("build.lock").exists());
+        assert_eq!(build_cache_size(c), 0);
+        // a running build holds the cache
+        let held = lock_cache(c).unwrap();
+        assert!(clear_build_cache(c).is_err());
+        drop(held);
+        assert_eq!(clear_build_cache(dir.path().join("missing").as_path()).unwrap(), 0);
+    }
 
     #[test]
     fn stale_build_lock_is_taken_over() {
