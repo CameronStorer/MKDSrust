@@ -262,7 +262,7 @@ Project code is [GPL-3.0-or-later](LICENSE); this license does not cover Nintend
 
 ## Documentation
 
-See [the documentation](https://docs.mkdsrust.com) for technical details,
+See [the documentation](https://mkdsrust.com/docs/) for technical details,
 research, verification procedures and the roadmap.
 
 Mods: [mkdsrust.com/mods](https://mkdsrust.com/mods) and [`Mods/`](Mods/README.md) (official, and community ones reviewed through pull requests).
