@@ -72,6 +72,8 @@ fn run() -> Result<(), String> {
     compositor.set_combined(&gpu, true);
     let race = scene == arrange::Scene::Race;
     compositor.set_overlay(if race { window::map_overlay(&display, margin, true, scale) } else { None });
+    // As the window does while the race clock runs: the HUD's left and right parts against the edges.
+    compositor.set_hud_spread(race && display.settings.hud_to_edges);
     let layer = renderer.render(&gpu, &snap);
     compositor.render_raw(&gpu, &snap, layer);
     if let Some(path) = &dump {

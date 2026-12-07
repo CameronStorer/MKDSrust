@@ -64,7 +64,7 @@ const PIXELS: usize = 256 * 192;
 
 /// Track style: only the course outline and the racers' heads. The touch-screen layers it leaves out (bit n = layer
 /// code n + 1 in `top`: bits 0-3 BG0-BG3, 4 sprites, 5 sprites of the positions list, 6 sprites smaller than a head:
-/// labels like START, the start-line flag); the race clock's rows at the top are left out too (`compose.wgsl`). The positions list's bars are BG3 and, while they slide in,
+/// labels like START, the start-line flag). The race clock at the top stays, whole. The positions list's bars are BG3 and, while they slide in,
 /// sprites that start left of `TRACK_X0`; leaving those out removes the list instead of cropping it. The course
 /// outline (BG2 for the whole course, another background in the close-up) and the heads, timer and labels stay.
 const TRACK_HIDE: u32 = 0b110_1000;
