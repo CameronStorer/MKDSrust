@@ -26,7 +26,10 @@ impl Pads {
                 Pads { gilrs: Some(g), slot, shared: false }
             }
             Err(e) => {
-                eprintln!("Controllers unavailable: {e}");
+                // Android has no gilrs backend: its controllers arrive as Android input events instead.
+                if !cfg!(target_os = "android") {
+                    eprintln!("Controllers unavailable: {e}");
+                }
                 Pads { gilrs: None, slot: 0, shared: false }
             }
         }

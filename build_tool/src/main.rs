@@ -1,6 +1,6 @@
 //! MKDSrust builder: validates a user-supplied ROM, builds the port with locked
 //! dependencies, and writes a launcher bundle. Also acts as the bundle's launcher (`play`).
-use mkds_builder::build;
+use mkds_builder::{android, build};
 
 mod tui;
 
@@ -200,6 +200,191 @@ enum ModCommand {
     },
 }
 
+#[derive(Parser)]
+#[command(
+    name = "mkds_builder android",
+    about = "Make the game for your own Android phone from your ROM (or from a built game folder), then install it"
+)]
+struct AndroidCli {
+    /// Your Mario Kart DS ROM (.nds), or a built game folder with its source (default: asks for the ROM)
+    input: Option<PathBuf>,
+    /// Where the Android build goes when starting from a ROM (default: builds/mkds-android in the checkout)
+    #[arg(long, value_name = "DIR")]
+    game_out: Option<PathBuf>,
+    /// The APK to write (default: <game folder>/MKDSrust-android.apk)
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Source checkout whose runtime the game is compiled against (default: search upward)
+    #[arg(long)]
+    source: Option<PathBuf>,
+    /// Parallel compile jobs (default: one per 2 GB of memory)
+    #[arg(long, value_name = "N")]
+    jobs: Option<usize>,
+    /// Prevent Cargo network access
+    #[arg(long)]
+    offline: bool,
+    /// Install over USB on the connected phone afterwards (adb; the default when one is connected)
+    #[arg(long)]
+    install: bool,
+    /// Only write the APK: no USB install and no QR code
+    #[arg(long, conflicts_with = "install")]
+    no_install: bool,
+    /// Processor: arm64 (phones and tablets, the default) or x86_64 (the Android emulator on a PC)
+    #[arg(long, default_value = "arm64")]
+    abi: String,
+    /// The launcher's portable Rust folder (System/toolchain/<version>-<target>) instead of the Rust on PATH
+    #[arg(long, value_name = "DIR")]
+    portable_rust: Option<PathBuf>,
+    /// The Android NDK folder (default: the one this downloaded, ANDROID_NDK_HOME, or the Android SDK's ndk/)
+    #[arg(long, value_name = "DIR")]
+    ndk: Option<PathBuf>,
+    /// Download Google's Android NDK when none is found (once, about 750 MB) without asking. You agree to the
+    /// Android SDK License Agreement: https://developer.android.com/studio/terms
+    #[arg(long)]
+    accept_android_sdk_license: bool,
+}
+
+/// Reads one answer from the terminal (a path dragged into the window arrives quoted: the quotes are removed).
+fn ask(prompt: &str) -> Result<String, BuildError> {
+    use std::io::Write;
+    print!("{prompt}");
+    std::io::stdout().flush()?;
+    let mut line = String::new();
+    if std::io::stdin().read_line(&mut line)? == 0 {
+        return err("No answer (the input was closed).");
+    }
+    Ok(line.trim().trim_matches(|c| c == '"' || c == '\'').trim().to_string())
+}
+
+fn android_command(cli: AndroidCli) -> Result<i32, BuildError> {
+    let interactive = std::io::stdin().is_terminal();
+    let source = find_source(cli.source)?;
+    let toolchain = cli.portable_rust.map(|dir| {
+        if cfg!(windows) {
+            build::Toolchain::portable_gnu(&dir, &dir.join("llvm-mingw"))
+        } else {
+            build::Toolchain { cargo: dir.join("bin/cargo"), rustc: dir.join("bin/rustc"), rustflags: Vec::new(), path: vec![dir.join("bin")], env: Vec::new() }
+        }
+    });
+    let abi = android::Abi::parse(&cli.abi).ok_or_else(|| BuildError("--abi must be arm64 or x86_64".into()))?;
+
+    // 1. What to build from: a built game folder, or your ROM (asked for when not given).
+    let input = match cli.input {
+        Some(p) => p,
+        None if interactive => {
+            println!("MKDSrust for Android: makes the game for your own phone from your own ROM, on this computer.\n");
+            PathBuf::from(ask("Drag your Mario Kart DS ROM (.nds) into this window, or type its path, then press Enter:\n> ")?)
+        }
+        None => return err("Give your ROM (.nds) or a built game folder."),
+    };
+    let game = if input.join("manifest.json").is_file() {
+        input
+    } else if input.is_file() {
+        let info = rom::inspect_rom(&input)?;
+        let out = cli.game_out.unwrap_or_else(|| source.join("builds").join("mkds-android"));
+        eprintln!("Generating the game's code from your ROM (the Android build compiles it next).");
+        build::recompile_with_toolchain(
+            &info,
+            &build::RecompileOptions {
+                source: source.clone(),
+                output: out,
+                allow_unverified: false,
+                offline: cli.offline,
+                allow_incomplete: false,
+                keep_source: true,
+                mods: Vec::new(),
+                with_acceptance: false,
+                jobs: cli.jobs,
+                with_interpreter: false,
+                generator: None,
+                source_only: true,
+                cache_dir: Some(build::default_cache_dir()),
+                runtime_pack: None,
+            },
+            toolchain.as_ref(),
+            &mut |l| eprintln!("{l}"),
+        )?
+    } else {
+        return err(format!("Not found: {}", input.display()));
+    };
+
+    // 2. The Android NDK: downloaded from Google once, after you agree to its license.
+    let mut download_ndk = cli.accept_android_sdk_license;
+    if !download_ndk && !android::ndk_present(cli.ndk.as_deref()) {
+        if !interactive {
+            return err("No Android NDK found: add --accept-android-sdk-license to download it from Google, or pass --ndk <folder>.");
+        }
+        println!(
+            "\nThis needs Google's Android NDK (the compiler for Android, about {} MB), downloaded once.\n\
+             By downloading it you agree to Google's Android SDK License Agreement:\n  {}\n",
+            android::ndk::download_mb().unwrap_or(750),
+            android::ndk::LICENSE_URL
+        );
+        if !ask("Type yes to agree and download it: ")?.eq_ignore_ascii_case("yes") {
+            println!("Stopped: nothing was downloaded.");
+            return Ok(1);
+        }
+        download_ndk = true;
+    }
+
+    // 3. Compile and package.
+    let opts = android::AndroidOptions {
+        out: cli.out.unwrap_or_else(|| game.join("MKDSrust-android.apk")),
+        source,
+        game,
+        jobs: cli.jobs,
+        offline: cli.offline,
+        install: false,
+        abi,
+        toolchain,
+        ndk: cli.ndk,
+        download_ndk,
+    };
+    let apk = android::package(&opts, &mut |l| eprintln!("{l}"))?;
+    if cli.no_install {
+        return Ok(0);
+    }
+
+    // 4. Onto the phone: over USB when one is connected with USB debugging, otherwise over Wi-Fi with a QR code.
+    let devices = android::adb().map(|adb| (android::usb_devices(&adb), adb));
+    match devices {
+        Some((serials, adb)) if !serials.is_empty() => {
+            for serial in &serials {
+                android::adb_install(&adb, serial, &apk, &mut |l| eprintln!("{l}"))?;
+                println!("Installed on {serial}: start \"Mario Kart DS\" on the phone.");
+            }
+            Ok(0)
+        }
+        _ if cli.install => err("--install: no phone connected over USB with USB debugging on (adb devices)."),
+        _ if !interactive => Ok(0),
+        _ => {
+            let share = android::share::start(apk.clone()).map_err(BuildError)?;
+            println!("\n{}", share.terminal_qr());
+            println!("Install it on your phone:");
+            println!("  1. Connect the phone to the same Wi-Fi as this computer.");
+            println!("  2. Point the phone's camera at the code above and open the link");
+            println!("     (or type it into the phone's browser: {}).", share.url);
+            println!("  3. Open the downloaded MarioKartDS.apk. The first time, Android asks you to allow installs");
+            println!("     from your browser: allow it, then tap Install. Later APKs install over it and keep your saves.");
+            println!("  If the phone can't open the link, allow mkds_builder through the firewall for private networks.\n");
+            let downloads = share.downloads.clone();
+            std::thread::spawn(move || {
+                let mut seen = 0;
+                loop {
+                    let n = downloads.load(std::sync::atomic::Ordering::SeqCst);
+                    if n > seen {
+                        seen = n;
+                        println!("The phone is downloading the APK.");
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                }
+            });
+            ask("Press Enter when you're done (this stops offering the APK).")?;
+            Ok(0)
+        }
+    }
+}
+
 fn mod_command(cli: ModCli) -> Result<i32, BuildError> {
     use mkds_builder::modding;
     let e = |e: Box<dyn std::error::Error + Send + Sync>| BuildError(e.to_string());
@@ -239,6 +424,9 @@ fn run() -> Result<i32, BuildError> {
             let extra: Vec<String> = std::env::args().skip(1).collect();
             return build::launch(&dir, &extra);
         }
+    }
+    if std::env::args().nth(1).as_deref() == Some("android") {
+        return android_command(AndroidCli::parse_from(std::env::args().skip(1)));
     }
     if std::env::args().nth(1).as_deref() == Some("mod") {
         return mod_command(ModCli::parse_from(std::env::args().skip(1)));

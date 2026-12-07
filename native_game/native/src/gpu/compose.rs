@@ -143,7 +143,7 @@ impl Compositor {
             format: Self::FORMAT,
             usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
             // The window samples it through an sRGB view when the window itself is sRGB (colours pass unchanged).
-            view_formats: &[wgpu::TextureFormat::Rgba8UnormSrgb],
+            view_formats: gpu.srgb_view_formats(),
         });
         let captured = (0..4)
             .map(|_| {
@@ -197,7 +197,7 @@ impl Compositor {
             dimension: wgpu::TextureDimension::D2,
             format: Self::FORMAT,
             usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[wgpu::TextureFormat::Rgba8UnormSrgb],
+            view_formats: gpu.srgb_view_formats(),
         })
     }
 

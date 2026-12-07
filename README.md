@@ -51,6 +51,8 @@ Screenshots from a build of the author's own cartridge. MKDSrust ships no game d
 
 Where this is going: **[the roadmap](docs/ROADMAP.md)**, MKDSrust as the complete modding tool for Mario Kart DS.
 
+**Android (in progress):** `build-android.bat` / `build-android.sh` make an APK from your own dump on your PC, with on-screen DS buttons, the touch screen as the stylus, controllers, and portrait or landscape; copy it to your phone. See [docs/ANDROID.md](docs/ANDROID.md).
+
 Windows and Linux both have a release; a Linux build plays the same race frame for frame as the Windows build. macOS is untested.
 
 ## Quick start

@@ -36,11 +36,28 @@ impl Gpu {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("mkds"),
             required_features: wgpu::Features::empty(),
-            required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+            // Phones and tablets can fall short of the desktop defaults (e.g. 16 KB uniform buffers, where the
+            // renderer's largest is 160 bytes): there the device takes exactly what the GPU offers.
+            required_limits: if cfg!(target_os = "android") {
+                adapter.limits()
+            } else {
+                wgpu::Limits::default().using_resolution(adapter.limits())
+            },
             ..Default::default()
         }))
         .map_err(|e| format!("Cannot open the graphics device: {e}"))?;
         Ok(Gpu { adapter, device, queue })
+    }
+
+    /// The extra view formats a texture sampled through an sRGB view needs: none where the device cannot give a
+    /// texture a second view format (OpenGL ES on some phones and emulators); the window then draws into a
+    /// non-sRGB surface instead, so colours still pass unchanged.
+    pub fn srgb_view_formats(&self) -> &'static [wgpu::TextureFormat] {
+        if self.adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::VIEW_FORMATS) {
+            &[wgpu::TextureFormat::Rgba8UnormSrgb]
+        } else {
+            &[]
+        }
     }
 
     /// Reads an `Rgba8Unorm` texture back as packed `0xRRGGBBAA` rows (tests and comparison only; slow).

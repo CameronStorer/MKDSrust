@@ -23,6 +23,11 @@ egui-winit = { version = "=0.37.0", default-features = false }
 egui-wgpu = { version = "=0.37.0", default-features = false }
 mlua = { version = "=0.12.2", features = ["luau", "vendored"] }
 
+# Android: the window runs in a NativeActivity (no Java code); the game crate exports `android_main`.
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "=0.30.13", features = ["android-native-activity"] }
+jni-sys = "0.3"
+
 [features]
 # The reference interpreter (diagnostics and `mkds_runtime_probe`). Generated games depend on mkds_native with
 # `default-features = false`, so the interpreter is not compiled into the shipped game.

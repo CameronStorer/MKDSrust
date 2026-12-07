@@ -12,6 +12,9 @@ pub mod mkds_save;
 
 extern crate self as mkds_builder;
 pub mod build;
+/// `mkds_builder android`: an APK of a built game (the builder and the launcher; generated games leave it out).
+#[cfg(feature = "android-apk")]
+pub mod android;
 pub mod paths;
 pub mod mods_repo;
 pub mod runtime_pack;

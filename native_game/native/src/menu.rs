@@ -56,6 +56,9 @@ pub struct Menu {
     wfc_dns_text: String,
     /// Key events made from controller presses while the F10 window is open (see `menu_pad`).
     pad_events: Vec<egui::Event>,
+    /// The on-screen touch controls to draw (empty when they are hidden) and the DS actions they hold.
+    pub touch_overlay: Vec<crate::touch::Control>,
+    pub touch_held: u16,
 }
 
 /// Written the first time the F10 menu opens: the start hint is not shown again.
@@ -252,6 +255,8 @@ impl Menu {
             pad_events: Vec::new(),
             wfc_dns_text: settings.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default(),
             hint_until: hint_seen_marker().filter(|m| !m.exists()).map(|_| Instant::now() + std::time::Duration::from_secs(10)),
+            touch_overlay: Vec::new(),
+            touch_held: 0,
             open: false,
             pause: false,
             pause_choice: 0,
@@ -293,7 +298,22 @@ impl Menu {
         self.wizard = false;
     }
     pub fn key(&mut self, event: &KeyEvent) {
-        if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
+        // Android gamepads arrive as key events: bind them while waiting for a controller button, and in the pause
+        // menu South confirms and East or Start resumes (as `pause_pad` does for controllers read through gilrs).
+        if let Some(button) = crate::touch::pad_key(event.physical_key) {
+            if let (Some((true, action)), Some(index)) = (self.capture, controls::pad_index(button)) {
+                self.controls.pad[action] = vec![index];
+                self.next(true, action);
+            } else if self.pause && !self.open {
+                match button {
+                    "South" => self.choose(self.pause_choice),
+                    "East" | "Start" => self.cancel_pause(),
+                    _ => {}
+                }
+            }
+            return;
+        }
+        if crate::touch::is_escape(event.physical_key) {
             if self.capture.is_some() {
                 self.cancel_capture();
             } else if self.open {
@@ -328,6 +348,45 @@ impl Menu {
         }
     }
     /// The pause menu over the dimmed game.
+    /// The on-screen DS buttons, translucent, brighter while held.
+    fn draw_touch_controls(&self, ctx: &egui::Context) {
+        use crate::touch::Shape;
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("touch controls")));
+        let ppp = ctx.pixels_per_point();
+        let alpha = (self.settings.touch_opacity.clamp(10, 100) as f32 * 2.55) as u8;
+        let fill = |held: bool| if held { egui::Color32::from_white_alpha(alpha) } else { egui::Color32::from_black_alpha(alpha) };
+        let ink = egui::Color32::from_white_alpha(alpha.saturating_add(60));
+        let stroke = egui::Stroke::new(2.0, ink);
+        for c in &self.touch_overlay {
+            match (c.shape, c.action) {
+                (Shape::Circle { x, y, r }, None) => {
+                    // The D-pad: a round base with a cross, each arm lit while held.
+                    let centre = egui::pos2(x / ppp, y / ppp);
+                    let r = r / ppp;
+                    painter.circle(centre, r, egui::Color32::from_black_alpha(alpha / 2), stroke);
+                    let arm = r * 0.36;
+                    for (action, dx, dy) in [(4usize, 1.0, 0.0), (5, -1.0, 0.0), (6, 0.0, -1.0), (7, 0.0, 1.0)] {
+                        let held = self.touch_held & (1 << action) != 0;
+                        let mid = centre + egui::vec2(dx * r * 0.55, dy * r * 0.55);
+                        let rect = egui::Rect::from_center_size(mid, egui::vec2(if dx != 0.0 { r * 0.75 } else { arm }, if dy != 0.0 { r * 0.75 } else { arm }));
+                        painter.rect(rect, 4.0, fill(held), stroke, egui::StrokeKind::Inside);
+                    }
+                }
+                (Shape::Circle { x, y, r }, Some(a)) => {
+                    let centre = egui::pos2(x / ppp, y / ppp);
+                    painter.circle(centre, r / ppp, fill(self.touch_held & (1 << a) != 0), stroke);
+                    painter.text(centre, egui::Align2::CENTER_CENTER, c.label, egui::FontId::proportional(r / ppp * 0.8), ink);
+                }
+                (Shape::Pill { x, y, w, h }, a) => {
+                    let rect = egui::Rect::from_min_size(egui::pos2(x / ppp, y / ppp), egui::vec2(w / ppp, h / ppp));
+                    let held = a.is_some_and(|a| self.touch_held & (1 << a) != 0);
+                    painter.rect(rect, h / ppp / 2.0, fill(held), stroke, egui::StrokeKind::Inside);
+                    painter.text(rect.center(), egui::Align2::CENTER_CENTER, c.label, egui::FontId::proportional(h / ppp * 0.5), ink);
+                }
+            }
+        }
+    }
+
     fn pause_window(&mut self, ctx: &egui::Context) {
         // Dim the game, then a small centred menu.
         let screen = ctx.content_rect();
@@ -492,6 +551,9 @@ impl Menu {
                     egui::Frame::dark_canvas(ui.style()).show(ui, |ui| { ui.label(format!("{:.1} FPS", self.fps)); });
                 });
             }
+            if !self.pause && !self.open && !self.touch_overlay.is_empty() {
+                self.draw_touch_controls(ctx);
+            }
             if self.pause && !self.open {
                 self.pause_window(ctx);
             }
@@ -510,14 +572,18 @@ impl Menu {
                 ctx.request_repaint_after(until.saturating_duration_since(Instant::now()));
             }
             if self.open {
-                egui::Window::new("MKDSrust • Settings").default_width(610.0).default_height(490.0).resizable(true).collapsible(false).show(ctx, |ui| {
+                // Fits small screens (a phone in landscape is about 360 points tall): never larger than the screen.
+                let room = ctx.content_rect().size() - egui::vec2(16.0, 16.0);
+                egui::Window::new("MKDSrust • Settings")
+                    .default_width(610.0_f32.min(room.x)).default_height(490.0_f32.min(room.y))
+                    .max_size(room).constrain(true).resizable(true).collapsible(false).show(ctx, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         for (i, name) in ["Graphics", "Performance", "Controls", "Controller", "Audio", "System", "Mods"].iter().enumerate() {
                             if ui.selectable_label(self.tab == i, *name).clicked() { self.tab = i; self.cancel_capture(); }
                         }
                     });
                     ui.separator();
-                    egui::ScrollArea::vertical().max_height(540.0).show(ui, |ui| self.page(ui, link));
+                    egui::ScrollArea::vertical().max_height((room.y - 210.0).clamp(80.0, 540.0)).show(ui, |ui| self.page(ui, link));
                     ui.separator();
                     ui.label("Changes apply immediately and save automatically. The game keeps running.");
                     ui.label(egui::RichText::new("Controller: up/down to move, A to choose, left/right to change, LB/RB for tabs, B to close.").small());
@@ -596,13 +662,16 @@ impl Menu {
                     "Linear filtering (off = nearest)",
                 );
                 ui.checkbox(&mut self.settings.vsync, "Vsync");
-                ui.checkbox(&mut self.settings.fullscreen, "Fullscreen / borderless");
-                ui.horizontal(|ui| {
-                    ui.label("Window size");
-                    for n in 1..=4 {
-                        ui.selectable_value(&mut self.settings.window_size, n, format!("{n}x"));
-                    }
-                });
+                // Android: the game always fills the screen, so there is no window to size.
+                if !cfg!(target_os = "android") {
+                    ui.checkbox(&mut self.settings.fullscreen, "Fullscreen / borderless");
+                    ui.horizontal(|ui| {
+                        ui.label("Window size");
+                        for n in 1..=4 {
+                            ui.selectable_value(&mut self.settings.window_size, n, format!("{n}x"));
+                        }
+                    });
+                }
                 ui.horizontal(|ui| {
                     ui.label("Screen layout");
                     ui.selectable_value(&mut self.settings.layout, Layout::Stacked, "Stacked");
@@ -698,10 +767,29 @@ impl Menu {
                     );
                     ui.label("Rumble: off");
                 } else {
-                    ui.checkbox(
-                        &mut self.settings.touch_mouse,
-                        "Left mouse button controls touch screen",
-                    );
+                    if !cfg!(target_os = "android") {
+                        ui.checkbox(&mut self.settings.touch_mouse, "Left mouse button controls touch screen");
+                    }
+                    egui::ComboBox::from_label("On-screen buttons (touch screens)")
+                        .selected_text(self.settings.touch_controls.name())
+                        .show_ui(ui, |ui| {
+                            for t in settings::TouchControls::ALL {
+                                ui.selectable_value(&mut self.settings.touch_controls, t, t.name());
+                            }
+                        });
+                    ui.label(egui::RichText::new("Auto: always on Android; elsewhere after the first touch. Touching the bottom DS screen is always the stylus.").small());
+                    ui.add(egui::Slider::new(&mut self.settings.touch_size, 50..=200).text("Button size %"));
+                    ui.add(egui::Slider::new(&mut self.settings.touch_opacity, 10..=100).text("Button opacity %"));
+                    if cfg!(target_os = "android") {
+                        egui::ComboBox::from_label("Screen orientation")
+                            .selected_text(self.settings.orientation.name())
+                            .show_ui(ui, |ui| {
+                                for o in settings::Orientation::ALL {
+                                    ui.selectable_value(&mut self.settings.orientation, o, o.name());
+                                }
+                            });
+                        ui.label(egui::RichText::new("Auto turns with the device. Portrait puts the buttons under the screens; Landscape puts them beside.").small());
+                    }
                 }
                 if let Some((_, a)) = self.capture {
                     ui.colored_label(
@@ -855,6 +943,8 @@ mod tests {
         let settings = Settings { mods: Some(vec!["online".into()]), ..Settings::default() };
         let controls = Controls::default();
         let mut menu = Menu {
+            touch_overlay: Vec::new(),
+            touch_held: 0,
             widescreen_mod: false,
             running_mods: Vec::new(),
             open: true,
@@ -933,6 +1023,36 @@ mod tests {
             }
             assert_ne!(menu.settings.verbose, before, "down then A should tick the first System checkbox");
             menu.settings.verbose = before;
+            // The on-screen touch controls, landscape (a 20:9 phone) and portrait, A and right held, over grey
+            // boxes where the DS screens go.
+            menu.open = false;
+            for (name, w, h) in [("touch_landscape", 800u32, 360u32), ("touch_portrait", 330, 700)] {
+                menu.touch_overlay = crate::touch::controls(w, h, 100);
+                menu.touch_held = 1 << 0 | 1 << 4;
+                let screens = crate::window::Layout::fit(w, h, false);
+                let screens = if h > w { crate::window::Layout { top: crate::window::Rect { y: 0.0, ..screens.top }, bottom: crate::window::Rect { y: screens.top.h, ..screens.bottom }, ..screens } } else { screens };
+                let mut output = None;
+                for i in 0..2 {
+                    let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 700.0))), time: Some(i as f64), ..Default::default() };
+                    let current = ctx.run_pass(raw, |ctx| {
+                        let p = ctx.layer_painter(egui::LayerId::background());
+                        p.rect_filled(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32)), 0.0, egui::Color32::from_rgb(40, 60, 90));
+                        for r in [screens.top, screens.bottom] {
+                            p.rect_filled(egui::Rect::from_min_size(egui::pos2(r.x as f32, r.y as f32), egui::vec2(r.w as f32, r.h as f32)), 0.0, egui::Color32::from_rgb(120, 150, 110));
+                        }
+                        menu.draw_touch_controls(ctx);
+                    });
+                    for (id, deltas) in &current.textures_delta.set {
+                        for delta in deltas {
+                            menu.renderer.update_texture(&gpu.device, &gpu.queue, *id, delta);
+                        }
+                    }
+                    output = Some(current);
+                }
+                shot(&gpu, &mut menu.renderer, &ctx, output.unwrap(), &dir.join(format!("{name}.png")));
+            }
+            menu.touch_overlay.clear();
+            menu.open = true;
         }
         for (tab, name) in [
             "graphics",

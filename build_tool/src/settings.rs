@@ -36,6 +36,15 @@ pub struct Settings {
     pub mute: bool,
     pub deadzone: u32,
     pub touch_mouse: bool,
+    /// The on-screen DS buttons (D-pad, A/B/X/Y, L/R, Start/Select) for touch screens. Touching the DS bottom screen
+    /// always works as the stylus; this only decides whether the buttons are drawn and pressable.
+    pub touch_controls: TouchControls,
+    /// Size of the on-screen buttons in percent (50-200).
+    pub touch_size: u32,
+    /// Opacity of the on-screen buttons in percent (10-100).
+    pub touch_opacity: u32,
+    /// Android: which way the screen may turn (Auto follows the device).
+    pub orientation: Orientation,
     pub verbose: bool,
     pub renderer: Renderer,
     /// Internal resolution as a multiple of 256x192 (1-8); `None` = the sharpest that fits the window (the default).
@@ -82,6 +91,7 @@ impl Default for Settings {
             vsync: true, single_screen: false, swap_screens: false, gap: 0,
             window_size: 2, fps: false, fps_position: 0, frame_limiter: true,
             speed: 100, volume: 100, mute: false, deadzone: 50, touch_mouse: true, verbose: false,
+            touch_controls: TouchControls::Auto, touch_size: 100, touch_opacity: 45, orientation: Orientation::Auto,
             renderer: Renderer::Gpu,
             scale: None,
             smooth: false,
@@ -100,6 +110,52 @@ impl Default for Settings {
             accuracy: false,
             wfc_dns: None,
         }
+    }
+}
+
+/// When the on-screen touch controls show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TouchControls {
+    /// On Android always; on other systems from the first touch on a touch screen (default).
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+impl TouchControls {
+    pub const ALL: [TouchControls; 3] = [TouchControls::Auto, TouchControls::On, TouchControls::Off];
+    pub fn name(self) -> &'static str {
+        match self { TouchControls::Auto => "Auto", TouchControls::On => "On", TouchControls::Off => "Off" }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.name().eq_ignore_ascii_case(value.trim()))
+    }
+    /// Whether the buttons show, given whether a touch screen has been used in this session.
+    pub fn shown(self, touched: bool) -> bool {
+        match self { TouchControls::On => true, TouchControls::Off => false, TouchControls::Auto => cfg!(target_os = "android") || touched }
+    }
+}
+
+/// Android: which way the screen may turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Orientation {
+    /// Follows the device: portrait or landscape (default).
+    #[default]
+    Auto,
+    /// Upright only (screens on top, buttons below), either way up.
+    Portrait,
+    /// Sideways only (buttons beside the screens), either way round.
+    Landscape,
+}
+
+impl Orientation {
+    pub const ALL: [Orientation; 3] = [Orientation::Auto, Orientation::Portrait, Orientation::Landscape];
+    pub fn name(self) -> &'static str {
+        match self { Orientation::Auto => "Auto", Orientation::Portrait => "Portrait", Orientation::Landscape => "Landscape" }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|o| o.name().eq_ignore_ascii_case(value.trim()))
     }
 }
 
@@ -232,6 +288,13 @@ impl Settings {
                     let n = value.parse::<u32>().ok().filter(|n| (min..=max).contains(n)).ok_or_else(|| bad(&format!("{key} must be {min}-{max}")))?;
                     if key == "mapoverlaysize" { s.map_overlay_size = n } else { s.map_overlay_opacity = n }
                 }
+                "touchcontrols" => s.touch_controls = TouchControls::parse(value).ok_or_else(|| bad("TouchControls must be Auto, On or Off"))?,
+                "orientation" => s.orientation = Orientation::parse(value).ok_or_else(|| bad("Orientation must be Auto, Portrait or Landscape"))?,
+                "touchsize" | "touchopacity" => {
+                    let (min, max) = if key == "touchsize" { (50, 200) } else { (10, 100) };
+                    let n = value.parse::<u32>().ok().filter(|n| (min..=max).contains(n)).ok_or_else(|| bad(&format!("{key} must be {min}-{max}")))?;
+                    if key == "touchsize" { s.touch_size = n } else { s.touch_opacity = n }
+                }
                 "fullscreen" => s.fullscreen = yes_no(value).ok_or_else(|| bad("Fullscreen must be Yes or No"))?,
                 "hudtoedges" => s.hud_to_edges = yes_no(value).ok_or_else(|| bad("HudToEdges must be Yes or No"))?,
                 "texturepack" => s.texture_pack = (!value.is_empty()).then(|| PathBuf::from(value)),
@@ -331,6 +394,16 @@ impl Settings {
             yn(self.vsync), yn(self.single_screen), yn(self.swap_screens), self.gap, self.window_size,
             yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose), yn(self.test_save), yn(self.accuracy),
             self.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default());
+        text += &format!(
+            "# On-screen DS buttons for touch screens: Auto (Android always, elsewhere after the first touch), On or Off.
+             # Touching the bottom DS screen is always the stylus. Size 50-200 %, opacity 10-100 %.
+             TouchControls = {}
+TouchSize = {}
+TouchOpacity = {}
+             # Android: Auto (turn with the device), Portrait or Landscape.
+             Orientation = {}
+",
+            self.touch_controls.name(), self.touch_size, self.touch_opacity, self.orientation.name());
         if let Some(mods) = &self.mods {
             text += &format!(
                 "\n# Built-in mods that are switched on, separated by commas (e.g. widescreen), or None.\n\
@@ -454,6 +527,20 @@ mod tests {
         assert_eq!(Settings::parse(&s.to_text()).unwrap(),s);
         for text in ["Speed=0", "Volume=101", "Deadzone=100", "Gap=193", "WindowSize=0", "FPSPosition=4"] { assert!(Settings::parse(text).is_err(), "{text}"); }
         assert!(!Settings::default().fps);
+    }
+
+    #[test]
+    fn touch_controls_round_trip() {
+        let s = Settings { touch_controls: TouchControls::On, touch_size: 150, touch_opacity: 60, ..Settings::default() };
+        assert_eq!(Settings::parse(&s.to_text()).unwrap(), s);
+        assert_eq!(Settings::parse("TouchControls = off").unwrap().touch_controls, TouchControls::Off);
+        assert_eq!(Settings::parse("Orientation = landscape").unwrap().orientation, Orientation::Landscape);
+        assert!(Settings::parse("Orientation = sideways").is_err());
+        let o = Settings { orientation: Orientation::Portrait, ..Settings::default() };
+        assert_eq!(Settings::parse(&o.to_text()).unwrap(), o);
+        for text in ["TouchControls = maybe", "TouchSize = 10", "TouchOpacity = 0"] { assert!(Settings::parse(text).is_err(), "{text}"); }
+        assert!(TouchControls::On.shown(false) && !TouchControls::Off.shown(true) && TouchControls::Auto.shown(true));
+        assert_eq!(TouchControls::Auto.shown(false), cfg!(target_os = "android"));
     }
 
     #[test]

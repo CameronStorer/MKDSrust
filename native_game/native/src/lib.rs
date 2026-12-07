@@ -8,6 +8,9 @@ pub mod saves;
 pub mod assets;
 pub mod gpu;
 mod pad;
+mod touch;
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod window;
 pub mod arrange;
 mod script;
@@ -1113,7 +1116,7 @@ impl Bindings {
         let deadzone=live.as_ref().map_or(0.5, |(s,_)| s.deadzone as f32 / 100.0);
         let couch_r3=couch_native::enabled() && controls::PAD.iter().position(|&b|b=="RightStick").is_some_and(|i|pads.any_down_at(&[i],deadzone));
         let couch_start=couch_native::active() && window.racing() && controls::PAD.iter().position(|&b|b=="Start").is_some_and(|i|pads.any_down_at(&[i],deadzone));
-        window.any_down(keys) || pads.any_down_at(buttons,deadzone) || couch_r3 || couch_start
+        window.any_down(keys) || pads.any_down_at(buttons,deadzone) || window.overlay_down(controls::QUIT) || window.native_pad_down(buttons) || couch_r3 || couch_start
     }
 }
 
@@ -1154,7 +1157,9 @@ fn input(window: &HostLink, bindings: &Bindings, pads: &pad::Pads) -> (u16, Opti
     let buttons = (0..12).fold(0, |bits, i| {
         let keys = live.as_ref().map_or(&bindings.buttons[i], |(_,c)| &c.keys[i]);
         let buttons = live.as_ref().map_or(&bindings.pad[i], |(_,c)| &c.pad[i]);
-        bits | if window.any_down(keys) || pads.any_down_at(buttons, live.as_ref().map_or(0.5, |(s,_)| s.deadzone as f32 / 100.0)) { 1 << i } else { 0 }
+        let held = window.any_down(keys) || window.overlay_down(i) || window.native_pad_down(buttons)
+            || pads.any_down_at(buttons, live.as_ref().map_or(0.5, |(s,_)| s.deadzone as f32 / 100.0));
+        bits | if held { 1 << i } else { 0 }
     });
     let buttons = DPAD.with(|d| {
         let mut state = d.get();

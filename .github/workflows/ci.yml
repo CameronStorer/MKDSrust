@@ -42,3 +42,26 @@ jobs:
         run: cargo test --locked --manifest-path launcher/Cargo.toml
       - name: Game host compiles
         run: cargo check --locked --manifest-path native_game/native/Cargo.toml
+
+  android:
+    name: Game host for Android (arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust ${{ env.RUST_VERSION }} with the Android target
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-linux-android
+          rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native_game/native
+          key: android
+      # The runner image carries an NDK; the game host (window, touch controls, audio, GPU) must build for Android.
+      - name: Game host builds for Android
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android26-clang"
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android26-clang"
+          export CXX_aarch64_linux_android="$bin/aarch64-linux-android26-clang++"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          cargo build --locked --release --lib --no-default-features --target aarch64-linux-android --manifest-path native_game/native/Cargo.toml

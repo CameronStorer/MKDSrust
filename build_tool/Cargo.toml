@@ -17,6 +17,11 @@ qbsdiff = { version = "=1.4.4", optional = true }
 bzip2 = "=0.6.1"
 zip = { version = "=9.1.3", default-features = false, features = ["deflate"] }
 semver = "=1.0.28"
+# Signing APKs (APK Signature Scheme v2, ECDSA P-256) without the Android SDK or Java.
+p256 = { version = "0.13", optional = true, default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+rand_core = { version = "0.6", optional = true, features = ["getrandom"] }
+# The QR code that gets the APK onto your phone over Wi-Fi.
+qrcode = { version = "0.14", optional = true, default-features = false }
 
 
 tempfile = "3.27.0"
@@ -26,5 +31,7 @@ jobserver = "=0.1.35"
 
 [features]
 # Mod authoring (`--make-patch`, `mod pack`, launcher Create mod). Generated games use default-features = false.
-default = ["diff"]
+default = ["diff", "android-apk"]
+# Packaging built games as Android APKs (`mkds_builder android`, the launcher's Android card).
+android-apk = ["dep:p256", "dep:rand_core", "dep:qrcode"]
 diff = ["dep:qbsdiff"]

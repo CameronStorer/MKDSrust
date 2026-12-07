@@ -186,6 +186,10 @@ struct InputState {
     held: HashMap<KeyCode, usize>,
     touch: Option<(u8, u8)>,
     focused: bool,
+    /// DS actions held on the on-screen touch controls (bit = `controls::ACTIONS` index).
+    overlay: u16,
+    /// Controller buttons the window reports itself (Android: key codes and the stick), bit = `controls::PAD` index.
+    native_pad: u32,
 }
 
 /// What the emulation thread and the window share.
@@ -256,6 +260,18 @@ impl HostLink {
     pub fn any_down(&self, keys: &[usize]) -> bool {
         let s = self.input.lock().unwrap();
         !self.menu_open.load(Ordering::Acquire) && s.focused && s.held.values().any(|k| keys.contains(k))
+    }
+
+    /// Whether the on-screen touch controls hold DS action `action` (`controls::ACTIONS` index).
+    pub fn overlay_down(&self, action: usize) -> bool {
+        let s = self.input.lock().unwrap();
+        !self.menu_open.load(Ordering::Acquire) && s.focused && s.overlay & (1 << action) != 0
+    }
+
+    /// Whether a controller the window reports itself (Android) holds any of `buttons` (`controls::PAD` indexes).
+    pub fn native_pad_down(&self, buttons: &[usize]) -> bool {
+        let s = self.input.lock().unwrap();
+        !self.menu_open.load(Ordering::Acquire) && s.focused && buttons.iter().any(|&b| s.native_pad & (1 << b) != 0)
     }
 
     /// The stylus position on the bottom screen while the left mouse button is held there.
@@ -392,7 +408,13 @@ impl Display {
 const AUTO_MAX: u32 = 4;
 
 pub fn run<T: Send + std::fmt::Debug>(title: &str, display: Display, emulation: impl Fn(Arc<HostLink>, usize) -> T + Send + Sync) -> Result<T, String> {
-    let event_loop = EventLoop::<()>::with_user_event().build().map_err(|e| format!("Cannot start the window system: {e}"))?;
+    let mut builder = EventLoop::<()>::with_user_event();
+    #[cfg(target_os = "android")]
+    {
+        use winit::platform::android::EventLoopBuilderExtAndroid;
+        builder.with_android_app(crate::android::app().ok_or("No Android activity (android_main did not call android::start)")?);
+    }
+    let event_loop = builder.build().map_err(|e| format!("Cannot start the window system: {e}"))?;
     let link = HostLink::new();
     let controls = display.controls_path.as_ref().map(|p| controls::Controls::load_or_create(p)).transpose()?.unwrap_or_default();
     *link.preferences.lock().unwrap() = Some((display.settings.clone(), controls));
@@ -431,7 +453,7 @@ pub fn run<T: Send + std::fmt::Debug>(title: &str, display: Display, emulation: 
                     done.0.pause_request.store(false,Ordering::Release);
                     done.0.input_guard.store(true,Ordering::Release);
                     done.0.quit_held.store(true,Ordering::Release);
-                    {let mut input=done.0.input.lock().unwrap();input.held.clear();input.touch=None;}
+                    {let mut input=done.0.input.lock().unwrap();input.held.clear();input.touch=None;input.overlay=0;input.native_pad=0;}
                     crate::couch_native::finish_exit();
                     drop(guard);
                     done.0.wake();
@@ -503,7 +525,7 @@ pub fn run<T: Send + std::fmt::Debug>(title: &str, display: Display, emulation: 
                 }
             });
         }
-        let mut app = App { link: Arc::clone(&link), guest:Arc::clone(&guest), title: title.to_owned(), display, window: None, gfx: None, error: None, cursor: None, mouse_down: false };
+        let mut app = App { link: Arc::clone(&link), guest:Arc::clone(&guest), title: title.to_owned(), display, window: None, gfx: None, error: None, cursor: None, mouse_down: false, touch: Default::default(), suspended: false };
         // A panic in the window must still stop the game thread (the scope waits for it) before it is reported.
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| event_loop.run_app(&mut app)));
         link.closed.store(true, Ordering::Release);
@@ -550,14 +572,86 @@ struct App {
     error: Option<String>,
     cursor: Option<PhysicalPosition<f64>>,
     mouse_down: bool,
+    touch: crate::touch::TouchInput,
+    /// Android took the window away (the app went to the background); the game waits in the pause menu.
+    suspended: bool,
 }
 
 impl App {
+    /// The on-screen touch controls for the current window size, if they show.
+    fn touch_controls(&self) -> Vec<crate::touch::Control> {
+        let (Some(w), Some(g)) = (&self.window, &self.gfx) else { return Vec::new() };
+        let s = &g.menu.settings;
+        if !s.touch_controls.shown(self.touch.touched) {
+            return Vec::new();
+        }
+        let size = w.inner_size();
+        crate::touch::controls(size.width, size.height, s.touch_size)
+    }
+
+    /// Fingers changed: the on-screen buttons they hold and the stylus.
+    fn update_fingers(&self) {
+        let controls = self.touch_controls();
+        self.link.input.lock().unwrap().overlay = self.touch.buttons(&controls);
+        self.update_touch();
+        if let Some(w) = &self.window { w.request_redraw(); }
+    }
+
+    /// The window pixel the stylus is at: a finger on the DS screen, else the mouse while its left button is held.
+    fn pointer(&self) -> Option<PhysicalPosition<f64>> {
+        if self.touch.active() {
+            return self.touch.stylus().map(|(x, y)| PhysicalPosition::new(x as f64, y as f64));
+        }
+        let mouse = self.link.preferences.lock().unwrap().as_ref().is_none_or(|(s,_)| s.touch_mouse);
+        if self.mouse_down && mouse { self.cursor } else { None }
+    }
+
+    /// Android: controller buttons arrive as key codes winit does not name. Returns `Some` when the event was one
+    /// (consumed); arrow keys also count as the D-pad but still reach the keyboard bindings.
+    fn native_key(&mut self, event: &winit::event::KeyEvent) -> Option<bool> {
+        let pressed = event.state == ElementState::Pressed;
+        let code = match event.physical_key {
+            PhysicalKey::Unidentified(winit::keyboard::NativeKeyCode::Android(code)) => code,
+            PhysicalKey::Code(KeyCode::ArrowUp) if cfg!(target_os = "android") => 19,
+            PhysicalKey::Code(KeyCode::ArrowDown) if cfg!(target_os = "android") => 20,
+            PhysicalKey::Code(KeyCode::ArrowLeft) if cfg!(target_os = "android") => 21,
+            PhysicalKey::Code(KeyCode::ArrowRight) if cfg!(target_os = "android") => 22,
+            _ => return None,
+        };
+        let mut s = self.link.input.lock().unwrap();
+        if code == crate::touch::ANDROID_BACK {
+            // Back opens the pause menu at once: the back gesture sends its press and release together, between
+            // two polls of the game, so it cannot go through the held keys the game polls.
+            drop(s);
+            self.link.pause_key(pressed);
+            return Some(pressed);
+        }
+        let button = crate::touch::android_pad_button(code).and_then(controls::pad_index)?;
+        if pressed { s.native_pad |= 1 << button } else { s.native_pad &= !(1 << button) }
+        (!(19..=22).contains(&code)).then_some(pressed)
+    }
+
+    /// Android: the controller stick moved; it holds the `Stick*` buttons past the deadzone.
+    fn update_stick(&mut self) {
+        let Some((x, y)) = self.touch.stick else { return };
+        let dz = self.gfx.as_ref().map_or(0.5, |g| g.menu.settings.deadzone as f32 / 100.0);
+        let mut bits = 0u32;
+        for (name, held) in [("StickUp", y < -dz), ("StickDown", y > dz), ("StickLeft", x < -dz), ("StickRight", x > dz)] {
+            if let Some(i) = controls::pad_index(name) {
+                let bit = 1u32 << i;
+                bits |= bit * held as u32;
+                self.link.input.lock().unwrap().native_pad &= !bit;
+            }
+        }
+        self.link.input.lock().unwrap().native_pad |= bits;
+    }
+
     fn update_touch(&self) {
-        let enabled = !self.link.menu_open.load(Ordering::Acquire) && self.link.preferences.lock().unwrap().as_ref().is_none_or(|(s,_)| s.touch_mouse);
+        let enabled = !self.link.menu_open.load(Ordering::Acquire);
+        let pointer = self.pointer();
         let children=self.guest.lock().unwrap().clone();
         if !children.is_empty() {
-            let pos=if self.mouse_down && enabled { self.cursor } else { None };
+            let pos=if enabled { pointer } else { None };
             let touch=|slot:usize|match (&self.gfx,pos) {
                 (Some(g),Some(c))=>g.split.as_ref().and_then(|s|s.get(slot)).and_then(|v|v.touch(c.x,c.y)),
                 _=>None,
@@ -566,7 +660,7 @@ impl App {
             for child in &children {child.input.lock().unwrap().touch=touch(child.slot);}
             return;
         }
-        let touch = match (self.mouse_down && enabled, self.cursor, &self.gfx) {
+        let touch = match (enabled && pointer.is_some(), pointer, &self.gfx) {
             (true, Some(c), Some(g)) if g.combined_active() => crate::arrange::touch(&g.shown, c.x as f32, c.y as f32)
                 .or_else(|| overlay_touch(&g.display, &g.layout, g.scale, c.x, c.y)),
             (true, Some(c), Some(g)) => {
@@ -598,7 +692,7 @@ impl ApplicationHandler for App {
             .with_fullscreen(self.display.fullscreen.then_some(Fullscreen::Borderless(None)));
         // Wayland has no window icons: the compositor takes the icon of the .desktop file named like the app id,
         // which `desktop_entry` installs. X11 gets the same class name.
-        #[cfg(all(unix, not(target_os = "macos")))]
+        #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
         let attrs = {
             desktop_entry(self.display.icon.as_deref());
             let attrs = winit::platform::wayland::WindowAttributesExtWayland::with_name(attrs, APP_ID, APP_ID);
@@ -611,7 +705,10 @@ impl ApplicationHandler for App {
             Presenter::new(Arc::clone(&w), self.display.clone()).map(|p| (w, p))
         });
         match made {
-            Ok((w, p)) => {
+            Ok((w, mut p)) => {
+                if std::mem::take(&mut self.suspended) {
+                    p.menu.pause = true; // back from the background: the game waits until Resume
+                }
                 self.link.input.lock().unwrap().focused = w.has_focus();
                 self.window = Some(w);
                 self.gfx = Some(p);
@@ -621,6 +718,28 @@ impl ApplicationHandler for App {
                 event_loop.exit();
             }
         }
+    }
+
+    /// Android destroys the window's surface whenever the app leaves the screen: pause the game and drop the
+    /// window; `resumed` opens a new one. Other systems never suspend.
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        if !cfg!(target_os = "android") || self.window.is_none() {
+            return;
+        }
+        if let Some(g) = &self.gfx {
+            self.display.settings = g.menu.settings.clone(); // keep this session's changes for the new window
+        }
+        self.link.paused.store(true, Ordering::Release);
+        self.link.menu_open.store(true, Ordering::Release);
+        {
+            let mut input = self.link.input.lock().unwrap();
+            input.held.clear(); input.touch = None; input.overlay = 0; input.native_pad = 0; input.focused = false;
+        }
+        self.touch.clear();
+        self.mouse_down = false;
+        self.gfx = None;
+        self.window = None;
+        self.suspended = true;
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, _: ()) {
@@ -641,14 +760,14 @@ impl ApplicationHandler for App {
                         g.menu.cancel_capture();
                         self.mouse_down = false;
                         let mut input = self.link.input.lock().unwrap();
-                        input.held.clear(); input.touch = None;
+                        input.held.clear(); input.touch = None; input.overlay = 0; input.native_pad = 0;
                         w.request_redraw();
                         self.link.menu_open.store(g.menu.open || g.menu.pause, Ordering::Release);
                         return;
                     } else if g.menu.open || g.menu.pause {
                         let was_paused = g.menu.pause;
                         g.menu.key(event);
-                        if event.physical_key == PhysicalKey::Code(KeyCode::Escape) || (was_paused && !g.menu.pause) {
+                        if crate::touch::is_escape(event.physical_key) || (was_paused && !g.menu.pause) {
                             self.link.quit_held.store(true, Ordering::Release); // Esc closed it: wait for the release
                         }
                         if was_paused && !g.menu.pause {
@@ -664,7 +783,11 @@ impl ApplicationHandler for App {
             self.link.menu_open.store(g.menu.open || g.menu.pause, Ordering::Release);
             if g.menu.open || g.menu.pause {
                 match &event {
-                    WindowEvent::KeyboardInput { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::CursorLeft { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => { w.request_redraw(); return; }
+                    WindowEvent::KeyboardInput { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::CursorLeft { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::Touch(_) => {
+                        self.touch.clear();
+                        w.request_redraw();
+                        return;
+                    }
                     _ => {}
                 }
             }
@@ -677,9 +800,9 @@ impl ApplicationHandler for App {
                 for child in self.guest.lock().unwrap().iter() {
                     let mut input=child.input.lock().unwrap();
                     input.focused=focused;
-                    if !focused {input.held.clear();input.touch=None;}
+                    if !focused {input.held.clear();input.touch=None;input.overlay=0;input.native_pad=0;}
                 }
-                if !focused {self.mouse_down=false;}
+                if !focused {self.mouse_down=false;self.touch.clear();}
                 let mut s = self.link.input.lock().unwrap();
                 s.focused = focused;
                 if !focused {
@@ -687,6 +810,9 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
+                if self.native_key(&event).is_some() {
+                    return;
+                }
                 let PhysicalKey::Code(code) = event.physical_key else { return };
                 if event.state == ElementState::Pressed && !event.repeat && code == KeyCode::F9 && self.display.widescreen_mod {
                     if let Some(g) = &mut self.gfx {
@@ -718,6 +844,14 @@ impl ApplicationHandler for App {
                     ElementState::Released => {
                         s.held.remove(&code);
                     }
+                }
+            }
+            WindowEvent::Touch(t) => {
+                let controls = self.touch_controls();
+                let (x, y) = (t.location.x as f32, t.location.y as f32);
+                match self.touch.touch(t.device_id, t.id, t.phase, x, y, &controls) {
+                    crate::touch::Changed::Fingers => self.update_fingers(),
+                    crate::touch::Changed::Stick => self.update_stick(),
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -758,7 +892,13 @@ impl ApplicationHandler for App {
                     let f = q.pop_front();
                     (f, !q.is_empty())
                 };
+                let touch_controls = self.touch_controls();
+                if SCREENS_AT_TOP.swap(!touch_controls.is_empty(), Ordering::Relaxed) != !touch_controls.is_empty() {
+                    if let Some(g) = &mut self.gfx { let size = g.window.inner_size(); g.resize(size); }
+                }
                 if let Some(g) = &mut self.gfx {
+                    g.menu.touch_held = self.touch.buttons(&touch_controls);
+                    g.menu.touch_overlay = touch_controls;
                     if let Err(e) = g.draw(frame, &self.link, guest_frames) {
                         self.error = Some(e);
                         self.link.closed.store(true, Ordering::Release);
@@ -901,6 +1041,9 @@ pub struct Layout {
     pub force_overlay: bool,
 }
 
+/// The on-screen touch controls show: portrait windows put the screens at the top to leave room for them.
+static SCREENS_AT_TOP: AtomicBool = AtomicBool::new(false);
+
 impl Layout {
     pub fn fit(width: u32, height: u32, side_by_side: bool) -> Layout {
         let (cw, ch) = if side_by_side { (512.0, 192.0) } else { (256.0, 384.0) };
@@ -919,7 +1062,9 @@ impl Layout {
         let sw = 256.0 + 2.0 * margin as f64;
         let (cw,ch) = if settings.single_screen { (sw,192.0) } else if side { (2.0*sw+gap,192.0) } else { (sw,384.0+gap) };
         let scale = (width as f64 / cw).min(height as f64 / ch);
-        let first = Rect { x: (width as f64-cw*scale)/2.0, y: (height as f64-ch*scale)/2.0, w: sw*scale, h: 192.0*scale };
+        // Portrait with the on-screen buttons: the screens at the top, the buttons below them (like a DS).
+        let top = height > width && SCREENS_AT_TOP.load(Ordering::Relaxed);
+        let first = Rect { x: (width as f64-cw*scale)/2.0, y: if top { 0.0 } else { (height as f64-ch*scale)/2.0 }, w: sw*scale, h: 192.0*scale };
         let second = if settings.single_screen { Rect { w: 0.0, h: 0.0, ..first } } else if side { Rect { x: first.x+(sw+gap)*scale, ..first } } else { Rect { y: first.y+(192.0+gap)*scale, ..first } };
         let (top,bottom) = if settings.swap_screens { (second,first) } else { (first,second) };
         Layout { top,bottom,side_by_side: side, margin, force_overlay: false }
@@ -993,6 +1138,9 @@ struct Presenter {
     rgba: Vec<u8>,
     /// The GPU renderer, created with the first GPU frame, and the bind group showing its output.
     gpu_path: Option<(Renderer3d, Compositor, wgpu::BindGroup)>,
+    /// `gpu_path` no longer matches the window (new scale or width): rebuilt with the next game frame. Until then
+    /// the old one keeps showing the last picture, so a paused game stays visible when the screen turns.
+    gpu_path_stale: bool,
     scale: u32,
     display: Display,
     showing_gpu: bool,
@@ -1013,6 +1161,10 @@ struct Presenter {
 
 impl Presenter {
     fn new(window: Arc<Window>, display: Display) -> Result<Presenter, String> {
+        #[cfg(target_os = "android")]
+        if display.settings.orientation != mkds_builder::settings::Orientation::Auto {
+            crate::android::set_orientation(display.settings.orientation); // the manifest starts it at Auto
+        }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let surface = instance.create_surface(Arc::clone(&window)).map_err(|e| format!("Cannot draw into the window: {e}"))?;
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -1026,6 +1178,13 @@ impl Presenter {
         let mut config = surface
             .get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
             .ok_or("The graphics adapter cannot draw into this window")?;
+        if gpu.srgb_view_formats().is_empty() && config.format.is_srgb() {
+            // No sRGB views of the screens texture: draw into the surface's plain format (same colours).
+            let plain = config.format.remove_srgb_suffix();
+            if surface.get_capabilities(&gpu.adapter).formats.contains(&plain) {
+                config.format = plain;
+            }
+        }
         config.present_mode = if display.settings.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
         surface.configure(&gpu.device, &config);
         let screens = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -1112,7 +1271,7 @@ impl Presenter {
         let menu = crate::menu::Menu::new(&window, &gpu, config.format, &display);
         Ok(Presenter {
             window, gpu, surface, config, screens, bind, bind_layout, sampler, pipeline, layout,
-            rgba: vec![0; (W * H * 4) as usize], gpu_path: None, scale, display, showing_gpu: false, compute_ok, menu,
+            rgba: vec![0; (W * H * 4) as usize], gpu_path: None, gpu_path_stale: false, scale, display, showing_gpu: false, compute_ok, menu,
             pieces: None, shown: Vec::new(), from: Vec::new(), scene: None, since: std::time::Instant::now(), a_top: true, split: None,
         })
     }
@@ -1144,6 +1303,8 @@ impl Presenter {
         let settings = self.menu.settings.clone();
         let old = self.display.settings.clone();
         if settings == old { return; }
+        #[cfg(target_os = "android")]
+        if settings.orientation != old.orientation { crate::android::set_orientation(settings.orientation); }
         self.display.scale = settings.scale;
         self.display.smooth = settings.smooth;
         self.display.side_by_side = settings.layout == mkds_builder::settings::Layout::SideBySide;
@@ -1159,7 +1320,7 @@ impl Presenter {
         self.display.settings = settings;
         self.resize(self.window.inner_size());
         let scale = self.display.scale.unwrap_or_else(|| self.layout.auto_scale());
-        if scale != self.scale { self.scale = scale; self.gpu_path = None; }
+        if scale != self.scale { self.scale = scale; self.gpu_path_stale = true; }
     }
 
     fn resize(&mut self, size: PhysicalSize<u32>) {
@@ -1171,11 +1332,11 @@ impl Presenter {
         self.surface.configure(&self.gpu.device, &self.config);
         self.layout = Presenter::layout_for(size.width, size.height, &self.display, self.compute_ok, self.scene == Some(crate::arrange::Scene::Race));
         if self.gpu_path.as_ref().is_some_and(|(r, _, _)| r.margin() != self.layout.margin) {
-            self.gpu_path = None; // rebuilt at the new width with the next frame
+            self.gpu_path_stale = true; // rebuilt at the new width with the next frame
         }
         if self.display.scale.is_none() && self.layout.auto_scale() != self.scale {
             self.scale = self.layout.auto_scale();
-            self.gpu_path = None; // rebuilt at the new scale with the next frame
+            self.gpu_path_stale = true; // rebuilt at the new scale with the next frame
         }
     }
 
@@ -1211,6 +1372,9 @@ impl Presenter {
             other => other,
         };
         if let Some(Frame::Gpu(f)) = &frame {
+            if std::mem::take(&mut self.gpu_path_stale) {
+                self.gpu_path = None;
+            }
             if self.gpu_path.is_none() {
                 let mut renderer = Renderer3d::new_wide(&self.gpu, self.scale, self.layout.margin);
                 renderer.set_texture_dump(self.display.dump_textures.clone());
