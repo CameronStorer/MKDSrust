@@ -287,7 +287,7 @@ pub struct BlockReport {
 }
 
 /// A plain description of a save's progress.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Summary {
     pub player_name: String,
     pub flags: u32,

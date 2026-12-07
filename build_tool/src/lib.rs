@@ -9,6 +9,7 @@ pub mod dsfiles;
 pub mod modding;
 pub mod modpkg;
 pub mod mkds_save;
+pub mod achievements;
 
 extern crate self as mkds_builder;
 pub mod build;

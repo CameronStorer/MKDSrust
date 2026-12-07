@@ -5,6 +5,7 @@ use crate::{
     window::{Display, HostLink},
 };
 use mkds_builder::{
+    achievements,
     controls::{self, Controls},
     settings::{self, Layout, Settings},
 };
@@ -59,6 +60,43 @@ pub struct Menu {
     /// The on-screen touch controls to draw (empty when they are hidden) and the DS actions they hold.
     pub touch_overlay: Vec<crate::touch::Control>,
     pub touch_held: u16,
+    ach: AchievementWatch,
+}
+
+const GOLD: egui::Color32 = egui::Color32::from_rgb(255, 210, 31);
+
+/// An achievement's mark, drawn (the menu font has no trophy glyph): a gold disc with a tick, or a grey ring.
+fn achievement_mark(ui: &mut egui::Ui, earned: bool) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::hover());
+    let c = rect.center();
+    let p = ui.painter();
+    if earned {
+        p.circle_filled(c, 10.0, GOLD);
+        let ink = egui::Stroke::new(2.2, egui::Color32::from_rgb(40, 30, 0));
+        p.line_segment([c + egui::vec2(-5.0, 0.5), c + egui::vec2(-1.5, 4.0)], ink);
+        p.line_segment([c + egui::vec2(-1.5, 4.0), c + egui::vec2(5.0, -4.0)], ink);
+    } else {
+        p.circle_stroke(c, 9.0, egui::Stroke::new(1.5, egui::Color32::GRAY));
+    }
+}
+
+/// The F10 tabs, in order (LB/RB cycle through them).
+const TABS: [&str; 8] = ["Graphics", "Performance", "Controls", "Controller", "Audio", "System", "Mods", "Achievements"];
+const ACHIEVEMENTS_TAB: usize = 7;
+
+/// Achievements: read from the player's own save (never the test save) when its file changes, checked every two
+/// seconds. Nothing in the game is watched, so they cannot change a race.
+#[derive(Default)]
+struct AchievementWatch {
+    next_check: Option<Instant>,
+    /// The save's modification time when it was last read.
+    modified: Option<std::time::SystemTime>,
+    summary: Option<mkds_builder::mkds_save::Summary>,
+    earned: achievements::Earned,
+    error: Option<String>,
+    /// Notices to show (title, line), one at a time, and until when the current one shows.
+    toasts: std::collections::VecDeque<(String, String)>,
+    toast_until: Option<Instant>,
 }
 
 /// Written the first time the F10 menu opens: the start hint is not shown again.
@@ -136,6 +174,129 @@ impl Menu {
             on.sort();
             on.dedup();
             self.settings.mods = Some(on);
+        }
+    }
+
+    /// Re-reads the player's own save when it changed (at most every two seconds) and records what it has earned.
+    fn watch_achievements(&mut self) {
+        let now = Instant::now();
+        if self.ach.next_check.is_some_and(|t| now < t) {
+            return;
+        }
+        self.ach.next_check = Some(now + std::time::Duration::from_secs(2));
+        let Some(info) = crate::saves::INFO.get() else { return };
+        let Ok(keys) = &info.keys else { return };
+        // The player's own save, also while the test save is played (that one would earn everything at once).
+        let save = mkds_builder::mkds_save::save_path(&info.folder, &info.sha1);
+        let record = achievements::record_path(&info.folder, &info.sha1);
+        let modified = std::fs::metadata(&save).and_then(|m| m.modified()).ok();
+        if self.ach.summary.is_some() && modified == self.ach.modified {
+            return;
+        }
+        let Some(modified) = modified else {
+            // No save yet: show what an earlier save earned.
+            if self.ach.summary.is_none() {
+                self.ach.earned = achievements::load(&record).unwrap_or_default();
+                self.ach.summary = Some(Default::default());
+            }
+            return;
+        };
+        let summary = match std::fs::read(&save).map_err(|e| e.to_string()).and_then(|b| keys.summary(&b)) {
+            Ok(s) => s,
+            Err(e) => {
+                // Possibly read while the game was writing it: try again at the next check.
+                self.ach.error = Some(e);
+                return;
+            }
+        };
+        self.ach.modified = Some(modified);
+        match achievements::update(&record, &summary, &achievements::today()) {
+            Ok(u) => {
+                if u.first {
+                    if !u.new.is_empty() {
+                        let n = u.new.len();
+                        self.ach.toasts.push_back((
+                            format!("{n} achievement{} from your save", if n == 1 { "" } else { "s" }),
+                            "See them in F10 > Achievements.".into(),
+                        ));
+                    }
+                } else {
+                    for a in &u.new {
+                        self.ach.toasts.push_back((format!("Achievement: {}", a.name), a.about.into()));
+                    }
+                }
+                self.ach.earned = u.earned;
+                self.ach.error = None;
+            }
+            Err(e) => self.ach.error = Some(format!("Achievements cannot be saved: {e}")),
+        }
+        self.ach.summary = Some(summary);
+    }
+
+    /// The corner notice for a newly earned achievement, five seconds each.
+    fn draw_achievement_notice(&mut self, ctx: &egui::Context) {
+        let now = Instant::now();
+        if self.ach.toast_until.is_some_and(|t| now >= t) {
+            self.ach.toasts.pop_front();
+            self.ach.toast_until = None;
+        }
+        if !self.settings.achievement_popups {
+            self.ach.toasts.clear();
+            return;
+        }
+        let Some((title, line)) = self.ach.toasts.front() else { return };
+        let until = *self.ach.toast_until.get_or_insert(now + std::time::Duration::from_secs(5));
+        egui::Area::new(egui::Id::new("achievement notice"))
+            .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-12.0, 40.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        achievement_mark(ui, true);
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new(title).size(16.0).strong().color(GOLD));
+                            ui.label(line);
+                        });
+                    });
+                });
+            });
+        ctx.request_repaint_after(until.saturating_duration_since(now));
+    }
+
+    /// Achievements tab: every achievement, earned ones with their date, the others with progress.
+    fn achievements_page(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Achievements");
+        let total = achievements::all().count();
+        ui.label(format!("{} of {total} earned. They come from your own save: cups, ranks, unlocks, missions and time trials.", self.ach.earned.count()));
+        ui.checkbox(&mut self.settings.achievement_popups, "Show a notice when you earn one");
+        if crate::saves::INFO.get().is_some_and(|i| i.test) {
+            ui.colored_label(egui::Color32::YELLOW, "You are playing the test save (everything unlocked): it earns nothing. Switch it off in System to earn achievements.");
+        }
+        if let Some(e) = &self.ach.error {
+            ui.colored_label(egui::Color32::YELLOW, e);
+        }
+        ui.separator();
+        let empty = mkds_builder::mkds_save::Summary::default();
+        let summary = self.ach.summary.as_ref().unwrap_or(&empty);
+        for a in achievements::all() {
+            let date = self.ach.earned.date(a.id);
+            ui.horizontal(|ui| {
+                achievement_mark(ui, date.is_some());
+                ui.vertical(|ui| {
+                    let name = egui::RichText::new(a.name).strong();
+                    ui.label(if date.is_some() { name } else { name.color(egui::Color32::GRAY) });
+                    ui.label(egui::RichText::new(a.about).small());
+                    if let Some(d) = date {
+                        ui.label(egui::RichText::new(format!("Earned {d}")).small().weak());
+                    } else {
+                        let (done, goal) = achievements::progress(a, summary, &self.ach.earned);
+                        if goal > 1 {
+                            ui.add(egui::ProgressBar::new(done as f32 / goal as f32).desired_width(220.0).text(format!("{done} / {goal}")));
+                        }
+                    }
+                });
+            });
+            ui.add_space(2.0);
         }
     }
 
@@ -257,6 +418,7 @@ impl Menu {
             hint_until: hint_seen_marker().filter(|m| !m.exists()).map(|_| Instant::now() + std::time::Duration::from_secs(10)),
             touch_overlay: Vec::new(),
             touch_held: 0,
+            ach: AchievementWatch::default(),
             open: false,
             pause: false,
             pause_choice: 0,
@@ -497,8 +659,8 @@ impl Menu {
         if is("DPadRight") || is("StickRight") { key(egui::Key::ArrowRight, false); }
         if is("South") { key(egui::Key::Enter, false); }
         if is("East") { self.open = false; self.cancel_capture(); }
-        if is("LB") { self.tab = (self.tab + 6) % 7; self.cancel_capture(); }
-        if is("RB") { self.tab = (self.tab + 1) % 7; self.cancel_capture(); }
+        if is("LB") { self.tab = (self.tab + TABS.len() - 1) % TABS.len(); self.cancel_capture(); }
+        if is("RB") { self.tab = (self.tab + 1) % TABS.len(); self.cancel_capture(); }
     }
     fn next(&mut self, pad: bool, action: usize) {
         self.capture = if self.wizard && action < 11 {
@@ -541,6 +703,7 @@ impl Menu {
                 }
             }
         }
+        self.watch_achievements();
         let ctx = self.ctx.clone();
         let mut input = self.state.as_mut().unwrap().take_egui_input(window);
         input.events.append(&mut self.pad_events);
@@ -554,6 +717,7 @@ impl Menu {
             if !self.pause && !self.open && !self.touch_overlay.is_empty() {
                 self.draw_touch_controls(ctx);
             }
+            self.draw_achievement_notice(ctx);
             if self.pause && !self.open {
                 self.pause_window(ctx);
             }
@@ -578,7 +742,7 @@ impl Menu {
                     .default_width(610.0_f32.min(room.x)).default_height(490.0_f32.min(room.y))
                     .max_size(room).constrain(true).resizable(true).collapsible(false).show(ctx, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        for (i, name) in ["Graphics", "Performance", "Controls", "Controller", "Audio", "System", "Mods"].iter().enumerate() {
+                        for (i, name) in TABS.iter().enumerate() {
                             if ui.selectable_label(self.tab == i, *name).clicked() { self.tab = i; self.cancel_capture(); }
                         }
                     });
@@ -640,6 +804,10 @@ impl Menu {
     fn page(&mut self, ui: &mut egui::Ui, link: &HostLink) {
         if self.tab == 6 {
             self.mods_page(ui);
+            return;
+        }
+        if self.tab == ACHIEVEMENTS_TAB {
+            self.achievements_page(ui);
             return;
         }
         match self.tab {
@@ -981,6 +1149,7 @@ mod tests {
             hint_until: None,
             wfc_dns_text: String::new(),
             pad_events: Vec::new(),
+            ach: AchievementWatch::default(),
         };
         let link = HostLink::for_tests();
         // With MKDS_ROM and MKDS_F10_SAVES (a saves folder), the System tab shows real save tools.
@@ -1006,7 +1175,7 @@ mod tests {
                         menu.renderer.update_texture(&gpu.device, &gpu.queue, *id, delta);
                     }
                 }
-                output = Some(current);
+                if let Some(mut old) = output.replace(current) { old.textures_delta.clear(); }
             }
             shot(&gpu, &mut menu.renderer, &ctx, output.unwrap(), &dir.join("pause.png"));
             menu.pause = false;
@@ -1019,7 +1188,13 @@ mod tests {
             for presses in [vec![], vec![egui::Key::Tab], vec![egui::Key::Enter], vec![]] {
                 let events = presses.iter().flat_map(|&key| [true, false].map(|pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() })).collect();
                 let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 700.0))), events, ..Default::default() };
-                let _ = ctx.run_ui(raw, |ui| { egui::CentralPanel::default().show(ui, |ui| menu.page(ui, &link)); });
+                let mut out = ctx.run_ui(raw, |ui| { egui::CentralPanel::default().show(ui, |ui| menu.page(ui, &link)); });
+                for (id, deltas) in &out.textures_delta.set {
+                    for delta in deltas {
+                        menu.renderer.update_texture(&gpu.device, &gpu.queue, *id, delta);
+                    }
+                }
+                out.textures_delta.clear();
             }
             assert_ne!(menu.settings.verbose, before, "down then A should tick the first System checkbox");
             menu.settings.verbose = before;
@@ -1047,11 +1222,35 @@ mod tests {
                             menu.renderer.update_texture(&gpu.device, &gpu.queue, *id, delta);
                         }
                     }
-                    output = Some(current);
+                    if let Some(mut old) = output.replace(current) { old.textures_delta.clear(); }
                 }
                 shot(&gpu, &mut menu.renderer, &ctx, output.unwrap(), &dir.join(format!("{name}.png")));
             }
             menu.touch_overlay.clear();
+            menu.open = true;
+        }
+        // Achievements from the saves folder's record and save (the watcher the game runs every two seconds).
+        menu.watch_achievements();
+        {
+            // The corner notice for a new achievement, over a plain background.
+            menu.open = false;
+            menu.ach.toasts.push_back(("Achievement: Gold!".into(), "Win a gold trophy.".into()));
+            let mut output = None;
+            for i in 0..2 {
+                let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 700.0))), time: Some(i as f64), ..Default::default() };
+                let current = ctx.run_pass(raw, |ctx| {
+                    ctx.layer_painter(egui::LayerId::background()).rect_filled(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 700.0)), 0.0, egui::Color32::from_rgb(40, 60, 90));
+                    menu.draw_achievement_notice(ctx);
+                });
+                for (id, deltas) in &current.textures_delta.set {
+                    for delta in deltas {
+                        menu.renderer.update_texture(&gpu.device, &gpu.queue, *id, delta);
+                    }
+                }
+                if let Some(mut old) = output.replace(current) { old.textures_delta.clear(); }
+            }
+            shot(&gpu, &mut menu.renderer, &ctx, output.unwrap(), &dir.join("achievement_notice.png"));
+            menu.ach.toasts.clear();
             menu.open = true;
         }
         for (tab, name) in [
@@ -1062,6 +1261,7 @@ mod tests {
             "audio",
             "system",
             "mods",
+            "achievements",
         ]
         .iter()
         .enumerate()
@@ -1072,7 +1272,7 @@ mod tests {
                 let current = ctx.run_ui(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0,700.0))), ..Default::default() }, |ui| {
                     egui::CentralPanel::default().show(ui, |ui| {
                         ui.heading("MKDSrust • F10 settings");
-                        ui.horizontal(|ui| { for (i,label) in ["Graphics","Performance","Controls","Controller","Audio","System","Mods"].iter().enumerate() { let _ = ui.selectable_label(tab==i,*label); } });
+                        ui.horizontal_wrapped(|ui| { for (i,label) in TABS.iter().enumerate() { let _ = ui.selectable_label(tab==i,*label); } });
                         ui.separator(); menu.page(ui, &link);
                         ui.separator(); ui.label("Changes apply immediately and save automatically. F10 returns to game.");
                     });
@@ -1083,9 +1283,10 @@ mod tests {
                         menu.renderer.update_texture(&gpu.device, &gpu.queue, *id, delta);
                     }
                 }
-                output = Some(current);
+                if let Some(mut old) = output.replace(current) { old.textures_delta.clear(); }
             }
-            let output = output.unwrap();
+            let mut output: egui::FullOutput = output.unwrap();
+            output.textures_delta.clear();
             let jobs = ctx.tessellate(output.shapes, output.pixels_per_point);
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("ROM-free F10 screenshot"),
@@ -1147,7 +1348,9 @@ mod tests {
     }
 
     /// Renders one egui output at 800x700 into a PNG (tests only).
-    fn shot(gpu: &Gpu, renderer: &mut egui_wgpu::Renderer, ctx: &egui::Context, output: egui::FullOutput, path: &std::path::Path) {
+    fn shot(gpu: &Gpu, renderer: &mut egui_wgpu::Renderer, ctx: &egui::Context, mut output: egui::FullOutput, path: &std::path::Path) {
+        // The deltas were applied by the caller; egui panics when unapplied-looking deltas are dropped.
+        output.textures_delta.clear();
         let jobs = ctx.tessellate(output.shapes, output.pixels_per_point);
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ROM-free overlay screenshot"),

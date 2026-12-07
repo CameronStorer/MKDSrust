@@ -77,6 +77,8 @@ pub struct Settings {
     /// Play with the separate "everything unlocked" test save (`<sha1>.unlocked.sav`); the real save is untouched.
     /// Applied at the next start.
     pub test_save: bool,
+    /// A notice in the corner when an achievement is earned (F10 > Achievements).
+    pub achievement_popups: bool,
     /// Exact DS hardware timing for files, the second CPU, time and sound (slower; built-in mods off). For comparing
     /// with a DS when something looks wrong. Applied at the next start.
     pub accuracy: bool,
@@ -107,6 +109,7 @@ impl Default for Settings {
             dump_textures: None,
             mods: None,
             test_save: false,
+            achievement_popups: true,
             accuracy: false,
             wfc_dns: None,
         }
@@ -236,6 +239,7 @@ impl Settings {
                 "mute" => s.mute = yes_no(value).ok_or_else(|| bad("Mute must be Yes or No"))?,
                 "touchmouse" => s.touch_mouse = yes_no(value).ok_or_else(|| bad("TouchMouse must be Yes or No"))?,
                 "verbose" => s.verbose = yes_no(value).ok_or_else(|| bad("Verbose must be Yes or No"))?,
+                "achievementpopups" => s.achievement_popups = yes_no(value).ok_or_else(|| bad("AchievementPopups must be Yes or No"))?,
                 "testsave" => s.test_save = yes_no(value).ok_or_else(|| bad("TestSave must be Yes or No"))?,
                 "accuracy" => s.accuracy = yes_no(value).ok_or_else(|| bad("Accuracy must be Yes or No"))?,
                 "gap" | "windowsize" | "fpsposition" | "speed" | "volume" | "deadzone" => {
@@ -387,12 +391,14 @@ impl Settings {
         text += &format!("\nVsync = {}\nSingleScreen = {}\nSwapScreens = {}\nGap = {}\nWindowSize = {}\nFPS = {}\nFPSPosition = {}\nFrameLimiter = {}\nSpeed = {}\nVolume = {}\nMute = {}\nDeadzone = {}\nTouchMouse = {}\nVerbose = {}\n\
              \n# TestSave = Yes plays a separate copy of your save with everything unlocked (F10 > System); No: your save.\n\
              TestSave = {}\n\
+             # AchievementPopups = No hides the notice when an achievement is earned (F10 > Achievements).\n\
+             AchievementPopups = {}\n\
              # Accuracy = Yes: exact DS hardware timing (slower, built-in mods off), for comparing with a DS.\n\
              Accuracy = {}\n\
              # Online play: the DNS address of another Nintendo WFC replacement server; empty = WiiLink WFC.\n\
              WfcDns = {}\n",
             yn(self.vsync), yn(self.single_screen), yn(self.swap_screens), self.gap, self.window_size,
-            yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose), yn(self.test_save), yn(self.accuracy),
+            yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose), yn(self.test_save), yn(self.achievement_popups), yn(self.accuracy),
             self.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default());
         text += &format!(
             "# On-screen DS buttons for touch screens: Auto (Android always, elsewhere after the first touch), On or Off.

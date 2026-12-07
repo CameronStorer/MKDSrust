@@ -27,6 +27,8 @@ exactly like the DS (frame for frame with exact timing).
   [Local network play](Mods/lan): race PCs on your network as nearby DS consoles.
   [Couch](Mods/couch) (experimental): split screen for 2-4 players, one controller each.
   [Camera](Mods/camera): zoom out and hold Y for a rear view.
+- **Achievements**: 30 of them, from your first trophy to three stars in every cup, read from your own save (so
+  what you already earned counts) and listed in **F10 > Achievements**, with a notice when you earn one.
 - **On [RecompLauncher](https://recomplauncher.com/game/mkdsrust)** too: it sets MKDSrust up from your ROM, keeps it
   updated and starts it, also in its Big Picture mode (the game then starts full screen).
 - **Readable source** for reading and modding the code: `MKDSrust --readable-source <folder>` writes the Rust
