@@ -302,7 +302,7 @@ fn direct_poll_loops_resume_with_live_registers_and_flags() {
             assert_eq!(facts.escape, None);
             assert!(facts.polls);
             if !narrow { assert_eq!(facts.live_in, 0x7FFF); assert_eq!(facts.written, 0x7FFF); }
-            let sig = DirectSig { cpu: true, params: facts.live_in, rets: facts.written, name: format!("d_{name}") };
+            let sig = DirectSig { cpu: true, bus: true, params: facts.live_in, rets: facts.written, name: format!("d_{name}") };
             direct_sigs.insert(entry, vec![("arm9_main".into(), sig.clone())]);
             set_current("arm9_main", Some(sig));
             let t1 = emit_t1(&f, name, Some(&img)).unwrap();
@@ -319,7 +319,7 @@ fn direct_poll_loops_resume_with_live_registers_and_flags() {
         emit_t1(&parent, "parent_poll", Some(&img)).unwrap();
         let x = take_facts().unwrap();
         assert_eq!(x.escape, None);
-        set_current("arm9_main", Some(DirectSig { cpu: true, params: x.live_in, rets: x.written, name: "d_parent_poll".into() }));
+        set_current("arm9_main", Some(DirectSig { cpu: true, bus: true, params: x.live_in, rets: x.written, name: "d_parent_poll".into() }));
         let t1 = emit_t1(&parent, "parent_poll", Some(&img)).unwrap();
         src.push_str(&emit_full(&parent, "parent_poll", Some(&img), None, true));
         src.push_str(&take_direct().unwrap()); src.push_str(&t1);
@@ -491,7 +491,7 @@ fn boundary_direct_calls_match_translation_on_random_states() {
     src.push_str(&emit_full(&open, "open", Some(&img), None, true));
     for (name, entry, end) in [("boundary", base, base + 28), ("tail", base + 0x40, base + 0x48)] {
         let f = discover(&img, entry, Some((entry, end)), 100).unwrap();
-        set_current("arm9_main", Some(DirectSig { params: 0x7FFF, rets: 0x5FFF, name: format!("d_{name}"), cpu: true }));
+        set_current("arm9_main", Some(DirectSig { params: 0x7FFF, rets: 0x5FFF, name: format!("d_{name}"), cpu: true, bus: true }));
         let t1 = emit_t1(&f, name, Some(&img)).unwrap();
         assert_eq!(take_facts().unwrap().escape, None, "caller {name}");
         let d = take_direct().unwrap();
@@ -697,7 +697,7 @@ impl recomp::rt::Bus for CheckBus {
                 // results as the generator gives them (sp is not one unless the function leaves it moved)
                 let mut t1 = Err("");
                 for rets in [0x5FFF, 0x7FFF] {
-                    set_current(seg, Some(DirectSig { params: 0x7FFF, rets, name: format!("d_{name}"), cpu: true }));
+                    set_current(seg, Some(DirectSig { params: 0x7FFF, rets, name: format!("d_{name}"), cpu: true, bus: true }));
                     t1 = emit_t1(f, &name, Some(&img_for(seg)));
                     if t1.is_ok() { break; }
                 }
@@ -757,7 +757,7 @@ fn constant_veneer_chain_calls_directly_and_matches_translation() {
     let funcs: Vec<_> = entries.iter().map(|&e| discover(&img, e, Some((e & !1, (e & !1) + if e & 1 != 0 { 4 } else { 8 })), 100).unwrap()).collect();
     // Deliberately return every register: this also checks the scratch register
     // loaded by each veneer survives the tail call.
-    let sigs: Vec<_> = (0..3).map(|i| DirectSig { cpu: true, params: 0x7fff, rets: 0x7fff, name: format!("d_v{i}") }).collect();
+    let sigs: Vec<_> = (0..3).map(|i| DirectSig { cpu: true, bus: false, params: 0x7fff, rets: 0x7fff, name: format!("d_v{i}") }).collect();
     set_direct(entries.iter().zip(&sigs).map(|(&e, d)| (e, vec![("arm9_main".into(), d.clone())])).collect());
     let mut src = String::from("#![allow(unused)]\nmod direct { pub use super::*; }\n");
     for i in 0..3 {
@@ -765,10 +765,12 @@ fn constant_veneer_chain_calls_directly_and_matches_translation() {
         let t1 = emit_t1(&funcs[i], &format!("v{i}"), Some(&img)).unwrap();
         let facts = take_facts().unwrap();
         assert_eq!(facts.escape, None);
+        assert!(!facts.bus, "veneer reads its literal from the generated constant");
         assert_eq!(facts.calls, if i < 2 { vec![entries[i + 1]] } else { vec![] });
         let d = take_direct().unwrap();
         assert!(!d.contains("spill!();"));
-        if i < 2 { assert!(d.contains(&format!("d_v{}(c, m", i + 1))); }
+        assert!(!d.contains("m: &mut dyn recomp::rt::Bus"));
+        if i < 2 { assert!(d.contains(&format!("d_v{}(c, r0", i + 1))); }
         src.push_str(&emit_full(&funcs[i], &format!("v{i}"), Some(&img), None, true));
         src.push_str(&t1);
         src.push_str(&d);
@@ -822,7 +824,7 @@ fn veneer_proof_keeps_unproven_and_overlay_targets_on_dispatcher() {
     let img = Image::new(base, &image);
     let f = discover(&img, base, Some((base, base + 8)), 100).unwrap();
     set_direct([(base + 0x101, vec![("ov9_other".into(), DirectSig {
-        cpu: true, params: 1 << 14, rets: 1, name: "unavailable".into(),
+        cpu: true, bus: true, params: 1 << 14, rets: 1, name: "unavailable".into(),
     })])].into_iter().collect());
     let code = emit_t1(&f, "overlay_veneer", Some(&img)).unwrap();
     let facts = take_facts().unwrap();
@@ -876,7 +878,7 @@ fn build_nospill_checks_context(funcs: &[(String, u32, Func)], image: &[u8], bas
         if emit_t1_full(f, name, Some(&img), &notes, None).is_ok() {
             if let Some(x) = take_facts() {
                 if x.escape.is_none() && (x.calls.is_empty() || returns.is_some() && x.calls.iter().all(|t| funcs.iter().any(|(_, e, _)| e == t))) {
-                    sigs.insert(*entry, DirectSig { cpu: true, params: x.live_in, rets: x.written, name: format!("d_{name}") });
+                    sigs.insert(*entry, DirectSig { cpu: true, bus: true, params: x.live_in, rets: x.written, name: format!("d_{name}") });
                 }
             }
         }

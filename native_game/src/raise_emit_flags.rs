@@ -7,11 +7,11 @@ pub fn enabled() -> bool {
     nospill_enabled() && std::env::var("MKDS_FLAG_LOCALS").map_or(true, |v| v != "0")
 }
 
-pub fn uses_cpu(text: &str) -> bool {
+pub fn uses_identifier(text: &str, identifier: &str) -> bool {
     // Only emitter-produced Rust is examined, never input source. Dictionary notes
-    // in line comments must not retain a CPU argument merely by mentioning C.
+    // in line comments must not retain a context argument by mentioning its name.
     text.lines().any(|line| line.split_once("//").map_or(line, |(code, _)| code)
-        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|word| word == "c"))
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|word| word == identifier))
 }
 
 pub fn call_count(text: &str) -> usize {

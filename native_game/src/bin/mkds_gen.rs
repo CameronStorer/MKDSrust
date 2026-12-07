@@ -880,14 +880,18 @@ static TYPE_DUMP: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new
 fn direct_excluded() -> HashSet<u32> {
     // Adding a trial must not change the default native call graph (and safe-point timing).
     // Opt in at generation as well as execution; exact generation has no direct variants.
-    direct_excluded_with(matches!(std::env::var("MKDS_NATIVES").as_deref(), Ok("math" | "all")))
+    direct_excluded_with(
+        matches!(std::env::var("MKDS_NATIVES").as_deref(), Ok("math" | "all")),
+        recomp::native::gameplay::enabled(),
+    )
 }
 
-/// [`direct_excluded`] with the math trials on or off (off: the default native call graph).
-fn direct_excluded_with(math_on: bool) -> HashSet<u32> {
+/// [`direct_excluded`] with explicit trial selection for comparison against the default call graph.
+fn direct_excluded_with(math_on: bool, gameplay_on: bool) -> HashSet<u32> {
     let mut x: HashSet<u32> = recomp::native::NATIVE.iter()
         .filter(|n| math_on || !recomp::native::math::is_new_entry(n.entry))
         .chain(recomp::native::fs::NATIVES).map(|n| n.entry & !1).collect();
+    if gameplay_on { x.extend(recomp::native::gameplay::NATIVES.iter().map(|n| n.entry & !1)); }
     x.extend(recomp::os_hle::SAFE_ENTRIES.iter().map(|e| e.0 & !1));
     x.extend(recomp::native::EVENT_ENTRIES.iter().map(|e| e & !1));
     x.extend([recomp::os_hle::OS_GET_TICK, 0x0200_DE50, 0x0200_E6EC, 0x0200_E738]);
@@ -920,6 +924,29 @@ fn poll_context_paths(jobs: &[(String, &lift::Func, String, Option<String>)], fa
         }
         if next == bad { return bad; }
         bad = next;
+    }
+}
+
+/// A direct variant needs the bus when its body uses it or it can reach a direct
+/// callee that needs it. Starting at the uses also handles mutually recursive variants.
+fn propagate_bus_requirements(
+    signatures: &mut BTreeMap<usize, raise_emit::DirectSig>,
+    sites: impl IntoIterator<Item = (usize, bool, Vec<u32>)>,
+    direct_target: impl Fn(usize, u32) -> Option<usize>,
+) {
+    let mut callers = HashMap::<usize, Vec<usize>>::new();
+    let mut pending = Vec::new();
+    for (caller, uses_bus, targets) in sites {
+        if uses_bus { pending.push(caller); }
+        for callee in targets.into_iter().filter_map(|target| direct_target(caller, target)) {
+            callers.entry(callee).or_default().push(caller);
+        }
+    }
+    while let Some(i) = pending.pop() {
+        let signature = signatures.get_mut(&i).expect("direct bus requirement for a direct variant");
+        if signature.bus { continue; }
+        signature.bus = true;
+        pending.extend(callers.get(&i).into_iter().flatten().copied());
     }
 }
 
@@ -1650,6 +1677,13 @@ fn run() -> Result<ExitCode, String> {
         };
         let boundary_rows: Vec<bool> = jobs.iter().zip(&facts).map(|((_, f, _, _), x)|
             !excluded.contains(&(f.entry & !1)) && x.as_ref().is_some_and(|x| x.preserved & 0x2FF0 == 0x2FF0)).collect();
+        let table = |sigs: &BTreeMap<usize, raise_emit::DirectSig>| -> HashMap<u32, Vec<(String, raise_emit::DirectSig)>> {
+            let mut m: HashMap<u32, Vec<(String, raise_emit::DirectSig)>> = HashMap::new();
+            for (&i, d) in sigs {
+                m.entry(jobs[i].1.entry).or_default().push((jobs[i].0.clone(), d.clone()));
+            }
+            m
+        };
         // closed functions that fail the return check once the callee signatures are known
         let mut dropped: HashSet<usize> = HashSet::new();
         let (mut sigs, rounds) = 'outer: loop {
@@ -1697,15 +1731,8 @@ fn run() -> Result<ExitCode, String> {
                 Some(n) => format!("{n}_{}", jobs[i].2.to_lowercase()),
                 None => format!("sub_{}", jobs[i].2.to_lowercase()),
             };
-            sigs.insert(i, raise_emit::DirectSig { cpu: true, params: 0, rets: 0, name });
+            sigs.insert(i, raise_emit::DirectSig { cpu: true, bus: false, params: 0, rets: 0, name });
         }
-        let table = |sigs: &BTreeMap<usize, raise_emit::DirectSig>| -> HashMap<u32, Vec<(String, raise_emit::DirectSig)>> {
-            let mut m: HashMap<u32, Vec<(String, raise_emit::DirectSig)>> = HashMap::new();
-            for (&i, d) in sigs {
-                m.entry(jobs[i].1.entry).or_default().push((jobs[i].0.clone(), d.clone()));
-            }
-            m
-        };
         // arguments and results: least fixed point (registers only get added)
         let mut rounds = 0;
         loop {
@@ -1747,12 +1774,12 @@ fn run() -> Result<ExitCode, String> {
             dropped.insert(i);
         }
         };
-        // Opt-in natives (MKDS_NATIVES=math|all) take functions out of the direct call graph. Calls to a
+        // Opt-in natives take functions out of the direct call graph. Calls to a
         // function the default graph calls directly then become dispatches, and a dispatch is where an empty
         // slice budget ends the slice (and takes the pending IRQ), so the IRQ would move. Those calls are
         // emitted as `call_quiet`, which dispatches without that check (the default graph's behaviour).
-        if matches!(std::env::var("MKDS_NATIVES").as_deref(), Ok("math" | "all")) {
-            let base_excluded = direct_excluded_with(false);
+        if matches!(std::env::var("MKDS_NATIVES").as_deref(), Ok("math" | "all")) || recomp::native::gameplay::enabled() {
+            let base_excluded = direct_excluded_with(false, false);
             let mut base_closed: Vec<bool> = jobs.iter().zip(&facts).enumerate().map(|(i, ((_, f, _, _), x))| {
                 x.as_ref().is_some_and(|x| x.escape.is_none()) && !base_excluded.contains(&(f.entry & !1)) && !dropped.contains(&i)
             }).collect();
@@ -1776,20 +1803,20 @@ fn run() -> Result<ExitCode, String> {
             eprintln!("mkds_gen: quiet calls: default graph has {n_base} closed functions, this one {}; {} entries dispatch quietly", closed.iter().filter(|&&b| b).count(), quiet.len());
             raise_emit::set_quiet(quiet);
         }
-        if raise_emit::flag_locals_enabled() {
+        let flag_locals = raise_emit::flag_locals_enabled();
+        if flag_locals {
             let computed = sigs.keys().filter(|&&i| raise::direct_flag_observers(jobs[i].1.entry).1).count();
             let returned = sigs.keys().filter(|&&i| raise::direct_flag_observers(jobs[i].1.entry).0 != 0).count();
             eprintln!("mkds_gen: flag-locals guards: {computed} address-taken functions keep CPU flag emission; {returned} functions have caller-observed return flags");
-            // CPU arguments only disappear: a caller can become CPU-free once its
-            // direct callees have, so iterate separately from register signatures.
+        }
+        {
+            // CPU arguments can disappear as callees stop taking flags. The first
+            // emission also identifies intrinsic bus use with all direct calls bus-free.
             let mut before = (0usize, 0usize);
             let mut after = (0usize, 0usize);
+            let mut bus_sites = Vec::new();
             for round in 0..64 {
-                let mut table: HashMap<u32, Vec<(String, raise_emit::DirectSig)>> = HashMap::new();
-                for (&i, d) in &sigs {
-                    table.entry(jobs[i].1.entry).or_default().push((jobs[i].0.clone(), d.clone()));
-                }
-                raise_emit::set_direct(table);
+                raise_emit::set_direct(table(&sigs));
                 let mut changed = false;
                 after = (0, 0);
                 let snapshot: Vec<(usize, raise_emit::DirectSig)> = sigs.iter().map(|(&i, d)| (i, d.clone())).collect();
@@ -1799,7 +1826,7 @@ fn run() -> Result<ExitCode, String> {
                     let img = image(src);
                     raise_emit::set_current(seg, Some(d.clone()));
                     with_notes9(seg, f.entry, |n| raise_emit::emit_t1_annotated(f, id, Some(&img), n))
-                        .map_err(|e| format!("flag-locals: {seg}/{id}: {e}"))?;
+                        .map_err(|e| format!("direct context arguments: {seg}/{id}: {e}"))?;
                     let x = raise_emit::take_facts().expect("direct function facts");
                     let _ = raise_emit::take_direct();
                     let _ = raise_emit::take_types();
@@ -1807,22 +1834,28 @@ fn run() -> Result<ExitCode, String> {
                     let _ = ir::take_field_uses();
                     Ok(x)
                 });
-                for (d, x) in sigs.values_mut().zip(found) {
+                for ((&i, d), x) in sigs.iter_mut().zip(found) {
                     let x = x?;
-                    if round == 0 { before.0 += x.cpu_before_flags as usize; before.1 += x.flag_calls_before; }
+                    if round == 0 {
+                        before.0 += x.cpu_before_flags as usize;
+                        before.1 += x.flag_calls_before;
+                        bus_sites.push((i, x.bus, x.calls));
+                    }
                     after.0 += x.cpu as usize;
                     after.1 += x.flag_calls_after;
-                    if d.cpu != x.cpu { d.cpu = x.cpu; changed = true; }
+                    if flag_locals && d.cpu != x.cpu { d.cpu = x.cpu; changed = true; }
                 }
                 if !changed { break; }
                 if round == 63 { return Err("flag-locals: CPU signatures did not converge".into()); }
             }
-            let mut table: HashMap<u32, Vec<(String, raise_emit::DirectSig)>> = HashMap::new();
-            for (&i, d) in &sigs {
-                table.entry(jobs[i].1.entry).or_default().push((jobs[i].0.clone(), d.clone()));
+            propagate_bus_requirements(&mut sigs, bus_sites, |i, target| reaches(&closed, &jobs[i].0, target));
+            raise_emit::set_direct(table(&sigs));
+            if flag_locals {
+                eprintln!("mkds_gen: flag-locals: {} direct functions; still using c: {} -> {}; R::*(c, ...) arithmetic sites: {} -> {}", sigs.len(), before.0, after.0, before.1, after.1);
             }
-            raise_emit::set_direct(table);
-            eprintln!("mkds_gen: flag-locals: {} direct functions; still using c: {} -> {}; R::*(c, ...) arithmetic sites: {} -> {}", sigs.len(), before.0, after.0, before.1, after.1);
+            let bus_free = sigs.values().filter(|d| !d.bus).count();
+            let context_free = sigs.values().filter(|d| !d.bus && !d.cpu).count();
+            eprintln!("mkds_gen: direct context arguments: {bus_free} functions omit the bus, {context_free} omit both the CPU and bus");
         }
         if raise_emit::typed_sig_enabled() {
             // typed signatures (default; MKDS_TYPED_SIG=0 opts out): which direct functions return to their unchanged `lr` (so it stays implicit),
@@ -2331,6 +2364,22 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct_bus_use_reaches_callers_through_cycles() {
+        let mut signatures: BTreeMap<_, _> = (0..5).map(|i| (i, raise_emit::DirectSig {
+            cpu: false, bus: false, params: 0, rets: 0, name: format!("function_{i}"),
+        })).collect();
+        let sites = [
+            (0, false, vec![1]),
+            (1, false, vec![0, 2]),
+            (2, true, vec![]),
+            (3, false, vec![4]),
+            (4, false, vec![3]),
+        ];
+        propagate_bus_requirements(&mut signatures, sites, |_, target| Some(target as usize));
+        assert_eq!(signatures.values().map(|d| d.bus).collect::<Vec<_>>(), [true, true, true, false, false]);
+    }
 
     #[test]
     fn poll_context_exclusion_follows_callers_even_when_their_registers_are_preserved() {

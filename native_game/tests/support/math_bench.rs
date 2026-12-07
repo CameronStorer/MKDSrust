@@ -132,6 +132,84 @@ fn main() {
             0x02147d30 => median(|| {
                 black_box(div_s32(black_box(a.x), black_box(b.x)).quotient);
             }),
+            0x0214_6ce0 => median(|| {
+                black_box(mtx_copy33_to_43(black_box(mtx_identity33())));
+            }),
+            0x0214_6d0c => median(|| {
+                black_box(mtx_transpose33(black_box(mtx_identity33())));
+            }),
+            0x0214_71e4 => median(|| {
+                black_box(mtx_copy43_to_44(black_box(mtx_identity43())));
+            }),
+            0x0214_7980 => median(|| {
+                black_box(mtx_copy44_to_43(black_box(mtx_identity44())));
+            }),
+            0x0214_7fd8 => median(|| {
+                black_box(vec_mult_add(black_box(a.x), black_box(a), black_box(b)));
+            }),
+            0x0214_82cc => median(|| {
+                black_box(vec_length(black_box(a)));
+            }),
+            0x0214_8334 | 0x0214_843c => {
+                let a = VecFx16 {
+                    x: 2145,
+                    y: -8454,
+                    z: 2254,
+                };
+                let b = VecFx16 {
+                    x: -8743,
+                    y: 9534,
+                    z: 4455,
+                };
+                if entry == 0x0214_8334 {
+                    median(|| {
+                        black_box(vec_fx16_cross(black_box(a), black_box(b)));
+                    })
+                } else {
+                    median(|| {
+                        black_box(vec_fx16_dot(black_box(a), black_box(b)));
+                    })
+                }
+            }
+            0x0214_83a0 => median(|| {
+                black_box(vec_cross_round(black_box(a), black_box(b)));
+            }),
+            0x0214_84d0 => median(|| {
+                black_box(vec_subtract(black_box(a), black_box(b)));
+            }),
+            0x0214_8504 => median(|| {
+                black_box(vec_add(black_box(a), black_box(b)));
+            }),
+            0x0214_6cb1 => median(|| {
+                black_box(mtx_rot22(black_box(a.x), black_box(b.y)));
+            }),
+            0x0214_6d29 => median(|| {
+                black_box(mtx_rot_x33(black_box(a.x), black_box(b.y)));
+            }),
+            0x0214_6d45 => median(|| {
+                black_box(mtx_rot_y33(black_box(a.x), black_box(b.y)));
+            }),
+            0x0214_6d61 => median(|| {
+                black_box(mtx_rot_z33(black_box(a.x), black_box(b.y)));
+            }),
+            0x0214_70f8 => median(|| {
+                black_box(mtx_scale_apply33(black_box(mtx_identity33()), black_box(a)));
+            }),
+            0x0214_7219 => median(|| {
+                black_box(mtx_scale43(black_box(a)));
+            }),
+            0x0214_7231 => median(|| {
+                black_box(mtx_rot_x43(black_box(a.x), black_box(b.y)));
+            }),
+            0x0214_7251 => median(|| {
+                black_box(mtx_rot_y43(black_box(a.x), black_box(b.y)));
+            }),
+            0x0214_726d => median(|| {
+                black_box(mtx_rot_z43(black_box(a.x), black_box(b.y)));
+            }),
+            0x0214_7288 => median(|| {
+                black_box(mtx_mult_vec43(black_box(a), black_box(mtx_identity43())));
+            }),
             _ => unreachable!(),
         };
         let mut bus = BenchBus {
@@ -151,6 +229,34 @@ fn main() {
         start.r[0] = 0x100;
         start.r[1] = 0x140;
         start.r[2] = 0x180;
+        if entry == 0x0214_7fd8 {
+            start.r[0] = a.x as u32;
+            start.r[1] = 0x100;
+            start.r[2] = 0x140;
+            start.r[3] = 0x180;
+        }
+        if matches!(
+            entry,
+            0x0214_6cb1
+                | 0x0214_6d29
+                | 0x0214_6d45
+                | 0x0214_6d61
+                | 0x0214_7231
+                | 0x0214_7251
+                | 0x0214_726d
+        ) {
+            start.r[0] = 0x180;
+            start.r[1] = a.x as u32;
+            start.r[2] = b.y as u32;
+        }
+        if entry == 0x0214_7219 {
+            [start.r[0], start.r[1], start.r[2], start.r[3]] =
+                [0x180, a.x as u32, a.y as u32, a.z as u32];
+        }
+        if entry == 0x0214_70f8 {
+            [start.r[2], start.r[3]] = [a.x as u32, a.y as u32];
+            bus.words[start.r[13] as usize / 4] = a.z as u32;
+        }
         if matches!(
             entry,
             0x020738f8 | 0x02091f44 | 0x021488e8 | 0x02147cd8 | 0x02147d30

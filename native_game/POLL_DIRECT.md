@@ -70,3 +70,57 @@ Exact timing with the poll switch set is IDENTICAL to the reference race in
 both fiber and flat modes: 1,707,950,080 instructions, 581,521 IRQs, 1st at frame
 11,462. The narrow IRQ form remains conservatively disabled for the ROM's
 unproven dispatcher/context path.
+
+## Bus arguments in direct functions
+
+Direct functions omit the bus argument when the generated body and its direct
+callees have no guest memory accesses, dispatcher calls, or polls. The generator
+finds local bus use, then follows call and tail-call edges back to callers. Poll
+macros count as bus use even though their invocation does not spell out the bus.
+The fiber graph and the optional flat graph each use their own direct signatures.
+Dispatcher entries marshal registers and pass the context arguments each direct
+variant needs.
+
+In a native AMCE generation, 269 of 4,978 direct functions omit the bus. Of those,
+201 also omit the CPU.
+
+## Auditing remaining readable-source work
+
+Run `python dictionary/t3_metric.py <build>/source --json audit.json --remaining remaining.csv`
+from the repository root. The JSON includes all known functions and their dependencies;
+the CSV lists in-scope functions still needing conversion (ARM7 and online code excluded).
+Flat-dispatch copies and helpers absent from `tiers.csv` are not additional game functions.
+
+The audit includes macro bodies. The older script discarded all macro definitions,
+including loop polls that use the CPU and bus, so its published body-use percentages
+were optimistic. These are conservative syntactic dependency counts, not proof of
+readable idiomatic Rust, equivalence, or portability. A function with no CPU/bus use
+can still have register-shaped locals, guest addresses, and ABI-shaped returns.
+New unused-bus elimination changes actual signatures, independently of the audit.
+
+Audit regression checks: `python -m unittest discover -s dictionary -p test_t3_metric.py -v`.
+Generated game code and per-ROM reports remain local, outside the repository.
+
+## Gameplay readable pilot
+
+`native::gameplay::BounceState::tick` advances a kart's vertical bounce using signed
+20.12 fixed-point values. At zero height the bounce stays active for the next tick.
+A negative height ends the bounce and clears the height and speed. The lifted game
+calls the same physics through an adapter for `kart_update_bounce_physics`
+(`arm9_autoload1_itcm`, `0x01FF9C40`).
+
+With `MKDS_NATIVES=gameplay` set during both generation and execution, the game
+installs the trial adapter. The pilot remains opt-in pending whole-race comparison.
+
+With `MKDS_ROM` set to the local AMCE revision 0 ROM, run
+`cargo test --manifest-path native_game/Cargo.toml --locked --test native_gameplay`.
+The adapter matched the ROM interpreter in 2,916 cases, including signed overflow,
+all four pointer alignments, and wrapping addresses. The test also checked the
+original suspension points and compared the standalone physics with aligned ROM calls.
+
+Additional gameplay leaves: `kart_add_bounce_to_vertical_speed`,
+`kart_apply_coast_friction`, and `kart_update_speed_limit` now use public typed
+fixed-point cores. The ROM differential matrix passed 7,776 complete calls and
+nine budget suspension cases for these additions. Together with bounce, the
+four entries passed 10,692 complete calls and twelve suspension cases. They
+remain opt-in; these function comparisons do not establish full-race parity.

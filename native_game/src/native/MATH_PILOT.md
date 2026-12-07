@@ -1,8 +1,31 @@
 # Math readable-source pilot
 
-13 trial entries in `native::NATIVE`, selected with `MKDS_NATIVES=all` or by the
-acceptance tool's `MKDS_SHADOW=1`. `VERIFIED` is unchanged. This covers 13 of the
-121 `code_sys_math` entries, not the whole area. No generator or dictionary edits.
+The initial pilot covered 13 of the 121 `code_sys_math` entries. The current
+pilot has 34 trial entries selectable with `MKDS_NATIVES=math` or
+`MKDS_NATIVES=all`. The race evidence below covers the initial 13 entries.
+
+The next 11 leaves cover three vector arithmetic operations, rounded vector
+length and cross product, halfword dot and cross products, and four matrix
+shape or transpose operations. The value functions use fixed-point arithmetic
+and matrices represented as arrays of rows. The adapters retain streaming
+reads and writes where a partial overlap can affect the following component or
+matrix row. The halfword dot product retains both the wrapping x/y accumulator
+and its sticky overflow flag.
+
+The ROM differential passed 4,096 cases per leaf (45,056 cases). This
+includes partially overlapping storage, unaligned and wrapping addresses, and
+a case that sets the halfword dot product's overflow flag.
+
+Ten further leaves cover the 2D and axis rotation constructors, scale matrix
+construction, row scaling, and a row-vector transform with translation. The
+transform truncates each linear component before adding translation. Its
+adapter preserves the intermediate stores and reloads, including when the
+destination aliases part of the matrix. Tests cover CPU flags and rotated
+unaligned loads through the ABI. The ROM differential passed 4,096 cases per
+matrix leaf (40,960 cases), including exact straight-line instruction costs.
+All six math unit tests passed, including the new rotation, scaling, and
+translation test. The added leaves still need whole-race shadow and timing
+evidence.
 
 ## Pattern and semantics
 
@@ -128,7 +151,7 @@ because inlining and shared helpers make executable-size subtraction misleading.
 - Table-backed trig needs a typed, owner-supplied table view. Random/RTC routines,
   normalization and matrix concatenation need their own call/device review.
   Those entries and the rest of the 121-function area remain lifted.
-- Keep all 13 entries on trial. A single race is not the battle/mission/menu corpus;
+- Keep all 34 entries on trial. A single race is not the battle/mission/menu corpus;
   entries with fewer than 50 shadow calls do not qualify even for this race.
 
 Reproduce from this worktree using the fleet build/race commands. For the benchmark:

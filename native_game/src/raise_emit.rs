@@ -95,6 +95,19 @@ pub struct DirectSig {
     pub name: String,
     /// Whether this variant still needs the CPU (default true unless proven otherwise).
     pub cpu: bool,
+    /// Whether this variant needs guest memory or other bus operations.
+    pub bus: bool,
+}
+
+impl DirectSig {
+    fn call(&self, path: &str, registers: impl IntoIterator<Item = String>) -> String {
+        let args: Vec<_> = self.cpu.then_some("c").into_iter()
+            .chain(self.bus.then_some("m"))
+            .map(str::to_owned)
+            .chain(registers)
+            .collect();
+        format!("{path}({})", args.join(", "))
+    }
 }
 
 /// Dispatcher boundary facts. `params` includes volatile values passed through unchanged: they
@@ -129,6 +142,8 @@ pub struct Facts {
     pub written: u16,
     /// CPU use in the direct body, for the generator's signature fixed point.
     pub cpu: bool,
+    /// Bus use in the direct body, including the current direct callee signatures.
+    pub bus: bool,
     pub cpu_before_flags: bool,
     pub flag_calls_before: usize,
     pub flag_calls_after: usize,
@@ -2746,7 +2761,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
     let local_flags = ctx.local_flags;
     ctx.local_flags = false;
     do_tree(&ctx, f.entry, 2, &mut body);
-    let cpu_before_flags = has_poll || flag_locals::uses_cpu(&body);
+    let cpu_before_flags = has_poll || flag_locals::uses_identifier(&body, "c");
     let flag_calls_before = flag_locals::call_count(&body);
     ctx.local_flags = local_flags;
     if local_flags {
@@ -2778,13 +2793,16 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         };
         let mut d = s.clone();
         let _ = writeln!(d, "#[allow(non_snake_case, unused_variables, unused_assignments, unused_mut, unreachable_code, unused_parens, unused_braces, unused_macros, unused_labels, clippy::all)]");
-        let ps: Vec<String> = if typed_sig {
+        let mut ps = Vec::new();
+        if o.cpu { ps.push("c: &mut recomp::rt::Cpu".to_owned()); }
+        if o.bus { ps.push("m: &mut dyn recomp::rt::Bus".to_owned()); }
+        let registers = if typed_sig {
             sig_params.iter().map(|(_, handle, _, k)| if *k == Kind::U32 { format!("mut {handle}: u32") } else { format!("{handle}: {}", k.ty()) }).collect()
         } else {
-            params.iter().map(|&i| format!("mut {}: u32", ir::reg_name(i))).collect()
+            params.iter().map(|&i| format!("mut {}: u32", ir::reg_name(i))).collect::<Vec<_>>()
         };
-        let cpu_param = if o.cpu { "c: &mut recomp::rt::Cpu, " } else { "" };
-        let _ = writeln!(d, "pub fn {}({cpu_param}m: &mut dyn recomp::rt::Bus{}{}) -> {ret_ty} {{", o.name, if ps.is_empty() { "" } else { ", " }, ps.join(", "));
+        ps.extend(registers);
+        let _ = writeln!(d, "pub fn {}({}) -> {ret_ty} {{", o.name, ps.join(", "));
         let _ = writeln!(d, "    #[allow(unused_imports)] use recomp::rt as R;\n    #[allow(unused_imports)] use recomp::arm::interwork as iw;\n    #[allow(unused_imports)] use recomp::rt::Mem as _;");
         for (_, handle, raw, k) in sig_params.iter().filter(|p| p.3 != Kind::U32) {
             let _ = writeln!(d, "    let mut {raw} = {};", k.unwrap(handle));
@@ -2806,9 +2824,11 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         let flag_init = flag_plan.map_or(String::new(), |(input, _)| flag_locals::init(input));
         let flag_exit = flag_plan.map_or(String::new(), |(_, output)| flag_locals::sync(output, false));
         if !flag_init.is_empty() { let _ = writeln!(d, "    {flag_init}"); }
-        let cpu = has_poll || [&body, &flag_init, &flag_exit].iter().any(|s| flag_locals::uses_cpu(s));
+        let cpu = has_poll || [&body, &flag_init, &flag_exit].iter().any(|s| flag_locals::uses_identifier(s, "c"));
+        let bus = has_poll || flag_locals::uses_identifier(&body, "m");
         LAST_FACTS.with(|x| { if let Some(f) = &mut *x.borrow_mut() {
             f.cpu = cpu;
+            f.bus = bus;
             f.cpu_before_flags = cpu_before_flags;
             f.flag_calls_before = flag_calls_before;
             f.flag_calls_after = flag_locals::call_count(&body);
@@ -2847,11 +2867,10 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         if poll_direct_enabled() {
             let _ = writeln!(s, "    if !m.can_suspend() {{ return f_{id}(c, m, pc); }}");
         }
-        let cpu_arg = if o.cpu { "c, " } else { "" };
+        let path = format!("direct::{}", o.name);
         if typed_sig {
-            let args: String = sig_params.iter().map(|(r, _, _, k)| format!(", {}", k.wrap(&format!("c.r[{r}]")))).collect();
+            let call = o.call(&path, sig_params.iter().map(|(r, _, _, k)| k.wrap(&format!("c.r[{r}]"))));
             let vs: Vec<String> = (0..rets.len()).map(|k| format!("v{k}")).collect();
-            let call = format!("direct::{}({cpu_arg}m{args})", o.name);
             if lr_imp {
                 let _ = writeln!(s, "    use recomp::arm::interwork as iw;\n    let x = iw(c.r[14]);");
                 match rets.len() {
@@ -2867,12 +2886,12 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
             let sets: String = rets.iter().zip(&vs).zip(&ret_kinds).map(|((i, v), k)| format!("c.r[{i}] = {}; ", k.unwrap(v))).collect();
             if !sets.is_empty() { let _ = writeln!(s, "    {}", sets.trim_end()); }
         } else {
-        let args: String = params.iter().map(|&i| format!(", c.r[{i}]")).collect();
+        let call = o.call(&path, params.iter().map(|&i| format!("c.r[{i}]")));
         if rets.is_empty() {
-            let _ = writeln!(s, "    let x = direct::{}({cpu_arg}m{args});", o.name);
+            let _ = writeln!(s, "    let x = {call};");
         } else {
             let vs: Vec<String> = (0..rets.len()).map(|k| format!("v{k}")).collect();
-            let _ = writeln!(s, "    let (x, {}) = direct::{}({cpu_arg}m{args});", vs.join(", "), o.name);
+            let _ = writeln!(s, "    let (x, {}) = {call};", vs.join(", "));
             let sets: String = rets.iter().zip(&vs).map(|(i, v)| format!("c.r[{i}] = {v}; ")).collect();
             let _ = writeln!(s, "    {}", sets.trim_end());
         }
@@ -3103,11 +3122,9 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
         }
         S::Goto(E::Const(t)) if c.selfn && direct_for(*t).is_some() => {
             let d = direct_for(*t).unwrap();
-            let args: String = if typed_sig_enabled() { typed_args(c, *t, &d) } else { mask_regs(d.params).map(|i| format!(", {}", ir::reg_name(i))).collect() };
-            let cpu_arg = if d.cpu { "c, " } else { "" };
             let sync = if c.local_flags && d.cpu { flag_locals::sync(crate::raise::NZCV, false) } else { String::new() };
             let reload = if c.local_flags && d.cpu { flag_locals::sync(crate::raise::NZCV, true) } else { String::new() };
-            let call = format!("{}({cpu_arg}m{args})", d.name);
+            let call = direct_call(c, *t, &d, &d.name);
             let stmt = if typed_sig_enabled() { typed_call_stmt(c, *t, &d, &call, true) } else {
                 let rets: Vec<String> = mask_regs(d.rets).map(ir::reg_name).collect();
                 if rets.is_empty() { format!("let x = {call};") } else { format!("let x: u32; (x, {}) = {call};", rets.join(", ")) }
@@ -3131,12 +3148,10 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
             // Block 5.5: a closed callee, called directly (nothing to spill)
             let d = direct_for(*t).unwrap();
             let name = (c.names)(*t).map(|n| format!(" // {n}")).unwrap_or_default();
-            let args: String = if typed_sig_enabled() { typed_args(c, *t, &d) } else { mask_regs(d.params).map(|i| format!(", {}", ir::reg_name(i))).collect() };
             let path = if c.selfn { d.name.clone() } else { format!("direct::{}", d.name) };
-            let cpu_arg = if d.cpu { "c, " } else { "" };
             let sync = if c.local_flags && d.cpu { flag_locals::sync(crate::raise::NZCV, false) } else { String::new() };
             let reload = if c.local_flags && d.cpu { flag_locals::sync(crate::raise::NZCV, true) } else { String::new() };
-            let call = format!("{path}({cpu_arg}m{args})");
+            let call = direct_call(c, *t, &d, &path);
             if typed_sig_enabled() {
                 // typed call; a leaf with an implicit `lr` returns no pc: it returns to `lr`. That is `ret` (no
                 // check needed) only when this very instruction set `lr` to `ret` (a standard `bl`, see `lr_set_to`); otherwise the
@@ -3207,17 +3222,22 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
     }
 }
 
-/// The arguments of a typed call (`, kart, Fx32::from_bits(r2)`): a typed pointer parameter passes as it is,
+/// A typed pointer parameter passes as it is,
 /// everything else is wrapped in its kind.
-fn typed_args(c: &Ctx, target: u32, d: &DirectSig) -> String {
+fn direct_call(c: &Ctx, target: u32, d: &DirectSig, path: &str) -> String {
+    if !typed_sig_enabled() {
+        return d.call(path, mask_regs(d.params).map(ir::reg_name));
+    }
     let info = typed_info(&d.name);
-    mask_regs(d.params).filter(|&i| !(info.lr_implicit && i == 14)).map(|i| {
+    let registers = mask_regs(d.params).filter(|&i| !(info.lr_implicit && i == 14)).map(|i| {
         let raw = ir::reg_name(i);
-        match param_kind(target, i, info, c.notes) {
-            Kind::Ptr(st, _) if ir::ptr_var(i, &st).is_some() => format!(", {}", ir::ptr_var(i, &st).unwrap()),
-            k => format!(", {}", k.wrap(&raw)),
+        let kind = param_kind(target, i, info, c.notes);
+        if let Kind::Ptr(st, _) = &kind {
+            if let Some(var) = ir::ptr_var(i, st) { return var; }
         }
-    }).collect()
+        kind.wrap(&raw)
+    });
+    d.call(path, registers)
 }
 
 /// The statement of a typed call: binds the pc to `x` unless `lr` is implicit (a tail call then returns to the

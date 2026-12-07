@@ -108,6 +108,41 @@ fn sdk_leaves_match_rom() {
                     if (start.r[13] - 64..start.r[13]).contains(&start.r[2]) { start.r[2] = 0x0230_3000; }
                 }
             }
+            if case < 256 {
+                let src = [0x0230_1000, 0xffff_fffc, start.r[13] - 12][case as usize % 3]
+                    .wrapping_add(case & 3);
+                let rhs = if case & 4 == 0 { src.wrapping_add(4) } else { 0x0230_2000 };
+                let dst = if (start.r[13] - 64..start.r[13]).contains(&src) {
+                    0x0230_3000
+                } else {
+                    [src, src.wrapping_add(4), src.wrapping_sub(4), rhs, 0x0230_3000][case as usize % 5]
+                };
+                match n.entry {
+                    0x0214_6ce0 | 0x0214_6d0c | 0x0214_71e4 | 0x0214_7980 | 0x0214_70f8 => {
+                        start.r[0] = src;
+                        start.r[1] = dst;
+                    }
+                    0x0214_82cc | 0x0214_8334 | 0x0214_83a0 | 0x0214_843c | 0x0214_84d0 | 0x0214_8504 | 0x0214_7288 => {
+                        start.r[0] = src;
+                        start.r[1] = rhs;
+                        start.r[2] = dst;
+                    }
+                    0x0214_6cb1 | 0x0214_6d29 | 0x0214_6d45 | 0x0214_6d61 |
+                    0x0214_7219 | 0x0214_7231 | 0x0214_7251 | 0x0214_726d => {
+                        // Include pointer writeback flags and ordered writes to the device window.
+                        start.r[0] = [0x0230_1000, 0xffff_ffdf, 0x7fff_ffdf, 0x0400_0280][case as usize % 4]
+                            + ((case >> 2) & 3);
+                        start.r[1] = edges[(case as usize / 4) % 8];
+                        start.r[2] = edges[(case as usize / 32) % 8];
+                    }
+                    0x0214_7fd8 => {
+                        start.r[1] = src;
+                        start.r[2] = rhs;
+                        start.r[3] = dst;
+                    }
+                    _ => {}
+                }
+            }
             if n.name == "strlen" { start.r[0] = if case % 8 == 0 { 0xffff_ffc0 } else { 0x0230_1000 + (case & 3) }; }
             let seed = rng.next() as u64;
             // Prior hardware state matters for asynchronous and result-only functions.
@@ -117,6 +152,15 @@ fn sdk_leaves_match_rom() {
             }
             let mut a = Bus { ram: Ram::new(&section.data, section.ram_address, seed), hw: &mut hw1, io: vec![], busy_reads: case % 4 };
             let mut b = Bus { ram: Ram::new(&section.data, section.ram_address, seed), hw: &mut hw2, io: vec![], busy_reads: case % 4 };
+            if n.entry == 0x0214_843c && case == 0 {
+                // MIN times MIN for both x and y overflows the signed halfword accumulator.
+                for address in [start.r[0], start.r[1]] {
+                    for offset in [0, 2, 4] {
+                        a.w16(address.wrapping_add(offset), i16::MIN as u16);
+                        b.w16(address.wrapping_add(offset), i16::MIN as u16);
+                    }
+                }
+            }
             if n.name == "strlen" {
                 let len = case % 513;
                 for i in 0..=len {
@@ -129,6 +173,9 @@ fn sdk_leaves_match_rom() {
             assert_ne!(e1, rt::BUDGET_EXHAUSTED, "{} case {case} exhausted", n.name);
             let e2 = (n.f)(&mut c2, &mut b, n.entry);
             assert_eq!(e1, e2, "{} case {case}: return", n.name);
+            if n.entry & 1 != 0 || matches!(n.entry, 0x0214_70f8 | 0x0214_7288) {
+                assert_eq!(c1.budget, c2.budget, "{} case {case}: budget", n.name);
+            }
             assert_eq!(&c1.r[..15], &c2.r[..15], "{} case {case}: registers", n.name);
             assert_eq!(c1.cpsr(), c2.cpsr(), "{} case {case}: flags", n.name);
             // Only the dead stack frame is excluded, not every address numerically below sp.

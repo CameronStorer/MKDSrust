@@ -56,6 +56,9 @@ mod sdk;
 /// T3 pilot: fixed-point value functions and trial ABI adapters.
 pub mod math;
 
+/// Readable kart physics, with an opt-in adapter for the lifted game.
+pub mod gameplay;
+
 /// Block 5.1: ROM-archive file reads from the in-memory ROM (`MKDS_HW_FS=native`).
 pub mod fs;
 
@@ -66,7 +69,7 @@ pub mod fs;
 pub const EVENT_ENTRIES: &[u32] = &[0x020F_8A04, crate::rear_view::UPDATE, crate::rear_view::DRAW, crate::rear_view::MATRIX, crate::rear_view::VISIBILITY_TRANSFORM]; // MKDS_COUCH_V15_VISIBILITY // MKDS_COUCH_V14_REAR
 
 pub static NATIVE: &[Native] = &[
-    // Math pilot: opt in with MKDS_NATIVES=all; never installed by VERIFIED.
+    // Math pilot: opt in with MKDS_NATIVES=math or MKDS_NATIVES=all.
     Native { segment: "arm9_main", entry: 0x020738f8, name: "fx_abs", f: math::abs_block },
     Native { segment: "arm9_main", entry: 0x02091f44, name: "fx_mul_091f44", f: math::mul_trunc_block },
     Native { segment: "arm9_main", entry: 0x021488e8, name: "FX_Mul", f: math::mul_block },
@@ -78,6 +81,27 @@ pub static NATIVE: &[Native] = &[
     Native { segment: "arm9_main", entry: 0x02146cbc, name: "MTX_Identity33", f: math::identity33_block },
     Native { segment: "arm9_main", entry: 0x021471bc, name: "MTX_Identity43", f: math::identity43_block },
     Native { segment: "arm9_main", entry: 0x02147954, name: "MTX_Identity44", f: math::identity44_block },
+    Native { segment: "arm9_main", entry: 0x0214_6ce0, name: "MTX_Copy33To43", f: math::copy33_to_43_block },
+    Native { segment: "arm9_main", entry: 0x0214_6d0c, name: "MTX_Transpose33", f: math::transpose33_block },
+    Native { segment: "arm9_main", entry: 0x0214_71e4, name: "MTX_Copy43To44", f: math::copy43_to_44_block },
+    Native { segment: "arm9_main", entry: 0x0214_7980, name: "MTX_Copy44To43", f: math::copy44_to_43_block },
+    Native { segment: "arm9_main", entry: 0x0214_7fd8, name: "VEC_MultAdd", f: math::vec_mult_add_block },
+    Native { segment: "arm9_main", entry: 0x0214_82cc, name: "vec_length_rounded", f: math::length_block },
+    Native { segment: "arm9_main", entry: 0x0214_8334, name: "VEC_Fx16CrossProduct", f: math::cross_fx16_block },
+    Native { segment: "arm9_main", entry: 0x0214_83a0, name: "vec_cross_rounded", f: math::cross_round_block },
+    Native { segment: "arm9_main", entry: 0x0214_843c, name: "VEC_Fx16DotProduct", f: math::dot_fx16_block },
+    Native { segment: "arm9_main", entry: 0x0214_84d0, name: "VEC_Subtract", f: math::vec_subtract_block },
+    Native { segment: "arm9_main", entry: 0x0214_8504, name: "VEC_Add", f: math::vec_add_block },
+    Native { segment: "arm9_main", entry: 0x0214_6cb1, name: "MTX_Rot22", f: math::rot22_block },
+    Native { segment: "arm9_main", entry: 0x0214_6d29, name: "MTX_RotX33", f: math::rot_x33_block },
+    Native { segment: "arm9_main", entry: 0x0214_6d45, name: "MTX_RotY33", f: math::rot_y33_block },
+    Native { segment: "arm9_main", entry: 0x0214_6d61, name: "MTX_RotZ33", f: math::rot_z33_block },
+    Native { segment: "arm9_main", entry: 0x0214_70f8, name: "MTX_ScaleApply33", f: math::scale_apply33_block },
+    Native { segment: "arm9_main", entry: 0x0214_7219, name: "MTX_Scale43", f: math::scale43_block },
+    Native { segment: "arm9_main", entry: 0x0214_7231, name: "MTX_RotX43", f: math::rot_x43_block },
+    Native { segment: "arm9_main", entry: 0x0214_7251, name: "MTX_RotY43", f: math::rot_y43_block },
+    Native { segment: "arm9_main", entry: 0x0214_726d, name: "MTX_RotZ43", f: math::rot_z43_block },
+    Native { segment: "arm9_main", entry: 0x0214_7288, name: "MTX_MultVec43", f: math::mult_vec43_block },
     Native { segment: "arm9_main", entry: 0x0200_fe74, name: "MATH_CountLeadingZeros", f: sdk::count_leading_zeros_block },
     Native { segment: "arm9_main", entry: 0x0213_3048, name: "msl_multiply_u64", f: sdk::multiply64_block },
     Native { segment: "arm9_main", entry: 0x0213_a434, name: "strlen", f: sdk::strlen_block },
@@ -110,13 +134,14 @@ pub static VERIFIED: &[Native] = &[
     Native { segment: "arm9_main", entry: 0x0214_7e28, name: "FX_GetDivResult", f: sdk::div_result_block }, // [852,381]
 ];
 
-/// What a game or tool installs: [`VERIFIED`], or for diagnostics per `MKDS_NATIVES`: `off` = none (the
-/// exact translation everywhere), `all` = every [`NATIVE`] including those on trial,
-/// `math` = [`VERIFIED`] plus only the math pilot trials. Native-timing generation
-/// must use the same `math`/`all` selection to keep those entries on the dispatcher.
+/// The game installs [`VERIFIED`] by default. With `MKDS_NATIVES`, `off` uses only the
+/// lifted translation and `all` enables every trial. `math` and `gameplay` each add their
+/// respective pilot to [`VERIFIED`]. Use the same selection when generating and running
+/// a native-timing build so the affected functions use the dispatcher.
 pub fn selected() -> &'static [Native] {
     let selection = std::env::var("MKDS_NATIVES");
     let math_only = selection.as_deref() == Ok("math");
+    let gameplay_on = gameplay::enabled();
     let base = match selection.as_deref() {
         Ok("off") => &[],
         Ok("all") => NATIVE,
@@ -125,13 +150,14 @@ pub fn selected() -> &'static [Native] {
     let fs_on = fs::enabled();
     // Diagnostics: MKDS_NATIVES_SKIP=0xADDR,... leaves those entries lifted (the generated call graph stays).
     let skip: Vec<u32> = std::env::var("MKDS_NATIVES_SKIP").map(|v| v.split(',').filter_map(|x| u32::from_str_radix(x.trim().trim_start_matches("0x"), 16).ok()).collect()).unwrap_or_default();
-    if !fs_on && !math_only && skip.is_empty() {
+    if !fs_on && !math_only && !gameplay_on && skip.is_empty() {
         return base;
     }
     // Block 5 hardware services (`MKDS_HW_<UNIT>=native`) come on top of the selection.
     let all: Vec<Native> = base
         .iter()
         .chain(NATIVE.iter().filter(|n| math_only && math::ENTRIES.contains(&n.entry)))
+        .chain(gameplay::NATIVES.iter().filter(|_| gameplay_on))
         .chain(fs::NATIVES.iter().filter(|_| fs_on))
         .filter(|n| !skip.contains(&n.entry))
         .map(|n| Native { segment: n.segment, entry: n.entry, name: n.name, f: n.f })
