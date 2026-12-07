@@ -40,5 +40,11 @@ toolchain, build cache, logs and a private copy of your ROM), so move or
 delete the folder as a whole. If the folder is not writable,
 ~/.local/share/MKDSrust is used instead.
 
+Android phone (experimental): run ./build-android.sh. It makes the game as an
+app for your own phone from the same ROM, on this computer, then puts it on the
+phone over USB or Wi-Fi (QR code). The first time it asks you to agree to
+Google's license and downloads the Android compiler (about 750 MB). Guide:
+docs/ANDROID.md in the repository.
+
 GPL-3.0-or-later. See LICENSE. Independent project, not affiliated with or
 endorsed by Nintendo. Nintendo trademarks belong to their respective owner.

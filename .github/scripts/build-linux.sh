@@ -18,6 +18,7 @@ objdump -T launcher/target/release/MKDSrust | grep -o 'GLIBC_[0-9.]*' | sort -uV
 rm -rf pkg && mkdir -p pkg/MKDSrust
 cp launcher/target/release/MKDSrust pkg/MKDSrust/
 cp launcher/README-linux.txt pkg/MKDSrust/README.txt
+cp launcher/build-android.sh pkg/MKDSrust/ && chmod +x pkg/MKDSrust/build-android.sh
 cp LICENSE pkg/MKDSrust/
 cp recomplauncher.json pkg/MKDSrust/
 tar -C pkg -czf MKDSrust-linux-x64.tar.gz MKDSrust

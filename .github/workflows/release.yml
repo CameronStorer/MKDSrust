@@ -48,6 +48,7 @@ jobs:
           New-Item -ItemType Directory pkg | Out-Null
           Copy-Item launcher/target/release/MKDSrust.exe pkg/
           Copy-Item launcher/README.txt pkg/README.txt
+          Copy-Item launcher/build-android.bat pkg/
           Copy-Item LICENSE pkg/
           Copy-Item recomplauncher.json pkg/
           Compress-Archive -Path pkg/* -DestinationPath MKDSrust-windows-x64.zip

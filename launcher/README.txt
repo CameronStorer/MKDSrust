@@ -19,6 +19,12 @@ built-in mods (Widescreen, Online play, Local network play, Couch, Camera).
 The game starts vanilla, exactly like the DS; mods apply at the next start.
 Esc opens the pause menu (Resume, Settings, Quit).
 
+Android phone (experimental): double-click build-android.bat. It makes the
+game as an app for your own phone from the same ROM, on this PC, then puts it
+on the phone over USB or Wi-Fi (QR code). The first time it asks you to agree
+to Google's license and downloads the Android compiler (about 750 MB). Guide:
+docs/ANDROID.md in the repository.
+
 If Windows SmartScreen or your antivirus warns about MKDSrust.exe, it is a false
 positive (MKDSrust is not code-signed, and it downloads a compiler and builds a
 program). Check the file against SHA256SUMS.txt on the release page, and see

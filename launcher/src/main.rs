@@ -8,6 +8,8 @@
 //! - `MKDSrust --readable-source <folder> [--rom=<file>]`: the readable Rust source and the game's assets, for
 //!   reading and modding the code. Separate from the game's build.
 //! - `MKDSrust --export-runtime <folder>`: the precompiled runtime (release CI).
+//! - `MKDSrust --android [--rom=<file>]`: the game as an APK for your own Android phone, made on this computer from
+//!   your ROM (in a terminal: `build-android.bat` / `build-android.sh` open one), then installed over USB or Wi-Fi.
 mod portable;
 mod setup;
 use mkds_builder::{build, rom};
@@ -356,6 +358,80 @@ fn runtime_pack(data: &Path, source: &Path, log: &mut dyn FnMut(String)) -> Opti
     }
 }
 
+/// Windows: this program has no console of its own (it is a windowed program); `--android` talks in the terminal
+/// that started it (`build-android.bat`).
+#[cfg(windows)]
+fn use_parent_console() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+        fn SetStdHandle(which: u32, handle: isize) -> i32;
+        fn CreateFileW(name: *const u16, access: u32, share: u32, security: *mut u8, disposition: u32, flags: u32, template: isize) -> isize;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    const STD_INPUT: u32 = -10i32 as u32;
+    const STD_OUTPUT: u32 = -11i32 as u32;
+    const STD_ERROR: u32 = -12i32 as u32;
+    let open = |name: &str| {
+        let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        // GENERIC_READ | GENERIC_WRITE, shared, OPEN_EXISTING
+        unsafe { CreateFileW(wide.as_ptr(), 0xC000_0000, 3, std::ptr::null_mut(), 3, 0, 0) }
+    };
+    // SAFETY: plain Win32 calls with valid arguments, before any other thread uses the standard handles.
+    unsafe {
+        if AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
+            return; // started some other way (e.g. a shortcut): nothing to talk to
+        }
+        let (input, output) = (open("CONIN$"), open("CONOUT$"));
+        if input != -1 { SetStdHandle(STD_INPUT, input); }
+        if output != -1 { SetStdHandle(STD_OUTPUT, output); SetStdHandle(STD_ERROR, output); }
+    }
+}
+
+/// `MKDSrust --android`: the Android flow of the builder (your ROM, Google's NDK after you agree to its license, the
+/// APK, then USB or a QR code), with this program's own source, Rust and generator: nothing else to install.
+fn android() -> i32 {
+    #[cfg(windows)]
+    use_parent_console();
+    let dir = data_dir();
+    let mut log = |l: String| println!("{l}");
+    let result = (|| -> Result<i32, String> {
+        let rom = match known_rom(&dir) {
+            Some(r) => Some(nds_file(&dir, &r)?),
+            None => None, // asked for in the terminal
+        };
+        let source = portable::source(&dir, &mut log)?;
+        let generator = portable::generator(&dir, &source);
+        let toolchain = portable::install(&dir, false, &mut log)?;
+        let here = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_else(|| dir.clone());
+        mkds_builder::android::run_interactive(mkds_builder::android::Interactive {
+            input: rom,
+            game_out: Some(dir.join("android")),
+            out: Some(here.join("MKDSrust-android.apk")),
+            source,
+            jobs: None,
+            offline: false,
+            install: false,
+            no_install: false,
+            // `--abi=x86_64`: for the Android emulator on a PC; phones and tablets are arm64.
+            abi: std::env::args().find_map(|a| a.strip_prefix("--abi=").map(str::to_owned)).unwrap_or_else(|| "arm64".into()),
+            toolchain: Some(toolchain),
+            generator,
+            ndk: None,
+            accept_android_sdk_license: false,
+            interactive: std::io::IsTerminal::is_terminal(&std::io::stdin()),
+        })
+        .map_err(|e| e.to_string())
+    })();
+    match result {
+        Ok(code) => code,
+        Err(e) => {
+            println!("{e}");
+            1
+        }
+    }
+}
+
 /// `MKDSrust --export-runtime DIR` (release CI): compiles this program's own runtime source with its own toolchain
 /// into a precompiled runtime folder, the pack players of this version download.
 fn export_runtime(out: &Path) -> i32 {
@@ -393,6 +469,9 @@ fn main() {
     }
     if let Some(out) = arg_after("--readable-source") {
         std::process::exit(readable_source(Path::new(&out)));
+    }
+    if std::env::args().any(|a| a == "--android") {
+        std::process::exit(android());
     }
     let dir = data_dir();
     if let Some(game) = built_game(&dir) {

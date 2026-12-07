@@ -26,13 +26,14 @@ screen. **F10 > Controls > On-screen buttons** sets Auto / On / Off, their size 
 
 ## Making it and putting it on your phone
 
-You need [Rust](https://rustup.rs) (as for the PC build) and your own Mario Kart DS (USA) ROM. You don't need
-Android Studio, Java or the Android SDK.
+You need the normal MKDSrust download for **Windows or Linux** and your own Mario Kart DS (USA) ROM. You don't
+need Rust, Android Studio, Java or the Android SDK: MKDSrust brings its own compiler, as for the PC game.
 
-1. Run the Android build:
-   - **Windows:** double-click `build-android.bat` (or `build.bat android "path\to\game.nds"` in a terminal).
-   - **Linux:** `./build-android.sh` (or `./build.sh android /path/to/game.nds`).
-2. When asked, drag your `.nds` file into the window (or type its path) and press Enter.
+1. In the MKDSrust folder, run the Android build:
+   - **Windows:** double-click `build-android.bat`.
+   - **Linux / Steam Deck:** run `./build-android.sh` (opened from a file manager, it opens a terminal).
+2. If MKDSrust has built the PC game before, it uses the copy of your ROM it kept. Otherwise, when asked, drag your
+   `.nds` file into the window (or type its path) and press Enter.
 3. The first time only, it asks you to agree to **Google's Android SDK License Agreement**
    (<https://developer.android.com/studio/terms>). Type `yes`, and it downloads Google's Android NDK, the compiler
    for Android (about 750 MB, checked against Google's archive), and adds Rust's Android part.
@@ -106,3 +107,9 @@ adb shell "echo WGPU_BACKEND=gl > /sdcard/Android/data/com.mkdsrust.game/files/e
 - Rumble, the right stick's direction and the triggers' analog travel are not used (as on PC). Controllers whose
   triggers only report analog travel (no button press), such as Xbox pads, cannot use LT/RT; their other buttons
   work.
+
+## From a source checkout
+
+Developers can do the same from a checkout with [Rust](https://rustup.rs) installed: `build-android.bat` /
+`./build-android.sh` in the repository root (or `build.bat android "path\to\game.nds"` /
+`./build.sh android /path/to/game.nds`). `MKDSrust --android --abi=x86_64` makes an APK for the Android emulator.
