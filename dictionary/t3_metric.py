@@ -1,53 +1,104 @@
-"""Readable-source (T3) progress, from a `--timing native` build's generated source.
+"""Audit generated readable Rust; body-use counts are not a portability proof.
 
-  direct: the function has a direct variant (real register parameters).
-  T3a:    direct, and the body never uses the simulated CPU (`c`).
-  T3b:    T3a, and the body never uses the simulated memory bus (`m`).
+Usage: python dictionary/t3_metric.py <build>/source [--json report.json]
+       [--remaining remaining.csv]
 
-In scope (owner decision 2026-11-10): everything except ARM7 code (replaced by native services) and the
-online area (`code_net`, Nintendo's servers are gone).
+Includes macro bodies: loop polls still depend on CPU/memory even when ordinary
+statements do not. Flat-dispatch copies and unknown helpers are not game functions.
+"""
+import argparse
+import collections
+import csv
+import json
+from pathlib import Path
+import re
 
-Usage: python t3_metric.py <build>/source"""
-import collections, csv, os, re, sys
-
-src = sys.argv[1]
-part_of = {}
-for t in csv.DictReader(open(os.path.join(src, 'tiers.csv'), encoding='utf-8')):
-    p = t['part']
-    part_of[t['name']] = p.rsplit('_', 1)[0] if p[-1].isdigit() else p
-total = len(part_of)
-
-text = open(os.path.join(src, 'direct', 'src', 'lib.rs'), encoding='utf-8').read()
-fn_re = re.compile(r'^pub fn (\w+)\(', re.M)
-starts = [m.start() for m in fn_re.finditer(text)] + [len(text)]
-# lines every direct function has (imports, macro definitions); they don't count as uses
-boiler = re.compile(r'^\s*(#\[allow|macro_rules!)')
-uses_c = re.compile(r'(?<![\w.])c(\.|\s*,|\s*\))')
-uses_m = re.compile(r'(?<![\w.])m(\.|\s*,|\s*\))')
-
-direct = t3a = t3b = 0
-area = collections.defaultdict(lambda: [0, 0, 0, 0])  # total, direct, t3a, t3b
-for name, p in part_of.items():
-    area[p][0] += 1
-for a, b in zip(starts, starts[1:]):
-    chunk = text[a:b]
-    name = fn_re.match(chunk).group(1)
-    if name.startswith('__poll_flat_'):
-        continue  # the flat-dispatch copy of a poll-direct function: not a function of its own
-    body = chunk.split('{', 1)[1] if '{' in chunk else ''
-    body = '\n'.join(l for l in body.split('\n') if not boiler.match(l))
-    a_ok = not uses_c.search(body)
-    b_ok = a_ok and not uses_m.search(body)
-    direct += 1; t3a += a_ok; t3b += b_ok
-    p = part_of.get(name, '?')
-    area[p][1] += 1; area[p][2] += a_ok; area[p][3] += b_ok
-
-print(f'functions {total}: direct {direct} ({direct/total:.1%}), T3a no CPU {t3a} ({t3a/total:.1%}), '
-      f'T3b no simulated memory {t3b} ({t3b/total:.1%})')
 OUT = ('code_arm7', 'code_net')
-sn = sum(v[0] for k, v in area.items() if k not in OUT)
-sa = sum(v[2] for k, v in area.items() if k not in OUT); sb = sum(v[3] for k, v in area.items() if k not in OUT)
-print(f'in scope (no ARM7, no online) {sn}: T3a {sa} ({sa/sn:.1%}), T3b {sb} ({sb/sn:.1%})')
-for k, (n, d, x, y) in sorted(area.items(), key=lambda kv: -kv[1][0]):
-    if n:
-        print(f'  {k:18} direct {d:5}  T3a {x:5}  T3b {y:5}  / {n}')
+FUNCTION = re.compile(r'^pub fn (\w+)\(', re.M)
+# Generated Rust uses ordinary quoted strings and comments (no raw strings).
+NON_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
+
+
+def analyze(src):
+    src = Path(src)
+    with (src / 'tiers.csv').open(encoding='utf-8', newline='') as handle:
+        entries = list(csv.DictReader(handle))
+    records = {}
+    for entry in entries:
+        name = entry['name']
+        if name in records:
+            raise ValueError(f'duplicate function in tiers.csv: {name}')
+        part = re.sub(r'_\d+$', '', entry['part'])
+        records[name] = dict(name=name, part=part, segment=entry['segment'],
+                             entry=entry['entry'], in_scope=part not in OUT,
+                             direct=False, t3a=False, t3b=False,
+                             remaining='no direct variant')
+    text = (src / 'direct' / 'src' / 'lib.rs').read_text(encoding='utf-8')
+    # Preserve positions to match braces without counting quoted/comment braces.
+    code = NON_CODE.sub(lambda m: ''.join('\n' if c == '\n' else ' ' for c in m[0]), text)
+    seen = set()
+    for match in FUNCTION.finditer(code):
+        name = match[1]
+        if name.startswith('__poll_flat_') or name not in records:
+            continue
+        if name in seen:
+            raise ValueError(f'duplicate direct function: {name}')
+        seen.add(name)
+        start = code.index('{', match.end())
+        depth, end = 1, start + 1
+        while depth and end < len(code):
+            depth += (code[end] == '{') - (code[end] == '}')
+            end += 1
+        if depth:
+            raise ValueError(f'unclosed function: {name}')
+        body = code[start + 1:end - 1]
+        cpu = bool(re.search(r'\bc\b', body))
+        memory = bool(re.search(r'\bm\b', body))
+        records[name].update(direct=True, t3a=not cpu, t3b=not cpu and not memory,
+                             remaining='CPU and memory' if cpu and memory else
+                             'CPU' if cpu else 'memory' if memory else '')
+    area = collections.defaultdict(lambda: [0, 0, 0, 0])
+    for row in records.values():
+        counts = area[row['part']]
+        for index, value in enumerate((1, row['direct'], row['t3a'], row['t3b'])):
+            counts[index] += int(value)
+    return list(records.values()), dict(area)
+
+
+def summary(rows):
+    return dict(functions=len(rows), **{key: sum(r[key] for r in rows)
+                                       for key in ('direct', 't3a', 't3b')})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source', type=Path)
+    parser.add_argument('--json', type=Path)
+    parser.add_argument('--remaining', type=Path)
+    args = parser.parse_args()
+    rows, area = analyze(args.source)
+    for title, selected in [('functions', rows), ('in scope (no ARM7, no online)',
+                            [r for r in rows if r['in_scope']])]:
+        counts = summary(selected)
+        total = counts['functions']
+        parts = [f'{key} {counts[key]} ({counts[key] / total if total else 0:.1%})'
+                 for key in ('direct', 't3a', 't3b')]
+        print(f'{title} {total}: ' + ', '.join(parts))
+    for part, (total, direct, t3a, t3b) in sorted(area.items(), key=lambda item: -item[1][0]):
+        print(f'  {part:18} direct {direct:5}  T3a {t3a:5}  T3b {t3b:5}  / {total}')
+    if args.json:
+        report = dict(source=str(args.source.resolve()),
+                      method='Conservative generated body dependency audit, including macro definitions; not a portability or equivalence proof.',
+                      totals=summary(rows), in_scope=summary([r for r in rows if r['in_scope']]),
+                      areas=area, functions=rows)
+        args.json.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    if args.remaining:
+        with args.remaining.open('w', encoding='utf-8', newline='') as handle:
+            writer = csv.DictWriter(handle, fieldnames=['name', 'part', 'segment', 'entry',
+                                    'in_scope', 'direct', 't3a', 't3b', 'remaining'])
+            writer.writeheader()
+            writer.writerows(r for r in rows if r['in_scope'] and not r['t3b'])
+
+
+if __name__ == '__main__':
+    main()
