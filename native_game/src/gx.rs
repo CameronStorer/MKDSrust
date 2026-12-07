@@ -5,7 +5,6 @@
 //! vertex packing and primitive assembly follow the console's documented behaviour. No game data.
 //! Not modelled yet: clipping,
 //! viewport, box/pos/vec tests (their results are ignored) and the render-time depth/alpha rules.
-use std::collections::VecDeque;
 
 pub type Mat = [[i32; 4]; 4];
 
@@ -182,6 +181,33 @@ pub fn param_count(cmd: u8) -> Option<usize> {
     })
 }
 
+/// The command bytes of one packed FIFO word still to start (at most four; refilled only when empty).
+#[derive(Default)]
+struct CmdQueue {
+    bytes: [u8; 4],
+    head: u8,
+    len: u8,
+}
+
+impl CmdQueue {
+    fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+    fn push_back(&mut self, c: u8) {
+        self.bytes[((self.head + self.len) & 3) as usize] = c;
+        self.len += 1;
+    }
+    fn pop_front(&mut self) -> Option<u8> {
+        if self.len == 0 {
+            return None;
+        }
+        let c = self.bytes[self.head as usize];
+        self.head = (self.head + 1) & 3;
+        self.len -= 1;
+        Some(c)
+    }
+}
+
 #[derive(Default)]
 pub struct Gx {
     mode: u32,
@@ -213,7 +239,7 @@ pub struct Gx {
     /// Commands whose number is not a geometry command (diagnostics).
     pub unknown: Vec<u8>,
     // FIFO unpacking
-    queue: VecDeque<u8>,
+    queue: CmdQueue,
     params: Vec<u32>,
     need: usize,
     cur: u8,
@@ -275,9 +301,8 @@ impl Gx {
                     }
                     self.params.push(value);
                     if self.params.len() == n {
-                        let (p, n) = self.take_params();
                         self.need = 0;
-                        self.exec(cmd, &p[..n]);
+                        self.exec_params(cmd);
                     }
                 }
             }
@@ -297,10 +322,9 @@ impl Gx {
         if self.need > 0 {
             self.params.push(w);
             if self.params.len() == self.need {
-                let (p, n) = self.take_params();
                 self.need = 0;
                 let c = self.cur;
-                self.exec(c, &p[..n]);
+                self.exec_params(c);
                 self.advance();
             }
             return;
@@ -317,14 +341,13 @@ impl Gx {
         }
     }
 
-    /// The collected parameters, copied out (a command has at most 32), leaving the buffer empty but allocated:
-    /// moving the buffer out freed and re-grew it for every geometry command.
-    fn take_params(&mut self) -> ([u32; 32], usize) {
-        let mut p = [0u32; 32];
-        let n = self.params.len();
-        p[..n].copy_from_slice(&self.params);
-        self.params.clear();
-        (p, n)
+    /// Runs `cmd` with the collected parameters and empties the buffer, keeping its allocation (dropping it
+    /// freed and re-grew it for every geometry command). `exec` never touches `params`.
+    fn exec_params(&mut self, cmd: u8) {
+        let mut p = std::mem::take(&mut self.params);
+        self.exec(cmd, &p);
+        p.clear();
+        self.params = p;
     }
 
     /// Start the next queued command; run those without parameters at once.

@@ -84,7 +84,7 @@ pub struct Machine<'a> {
     /// With `display_latch`: the polygons, viewport and swap parameter the 3D engine renders this frame
     /// (the SWAP_BUFFERS frame takes effect at the next V-blank), and the latched display.
     displayed: (Vec<crate::gx::Polygon>, [u8; 4], u32),
-    latched: Option<RenderSnapshot>,
+    latched: Option<std::sync::Arc<RenderSnapshot>>,
     gx_trace: Option<BufWriter<std::fs::File>>,
     gx_trace_error: Option<String>,
     pub idle_poll: Option<Box<dyn FnMut() -> Option<IdleAction> + 'a>>,
@@ -211,10 +211,16 @@ impl<'a> Machine<'a> {
         *self.unhandled.entry(what).or_insert(0) += 1;
     }
 
+    #[inline]
     fn geometry_read(&mut self, address: u32, width: usize) -> Option<u32> {
         if !(0x0400_0640..0x0400_06a4).contains(&address) {
             return None;
         }
+        self.geometry_result(address, width)
+    }
+
+    #[inline(never)]
+    fn geometry_result(&mut self, address: u32, width: usize) -> Option<u32> {
         // A CPU can write a matrix command and read the result within one slice.
         // Consume queued commands before exposing result ports, not just on tick.
         self.sync_gx();
@@ -230,30 +236,36 @@ impl<'a> Machine<'a> {
 }
 
 impl Mem for Machine<'_> {
+    #[inline]
     fn r8(&mut self, a: u32) -> u8 {
         self.geometry_read(a, 1)
             .map_or_else(|| self.hw.r8(a), |v| v as u8)
     }
+    #[inline]
     fn r16(&mut self, a: u32) -> u16 {
         self.geometry_read(a & !1, 2)
             .map_or_else(|| self.hw.r16(a), |v| v as u16)
     }
+    #[inline]
     fn r32(&mut self, a: u32) -> u32 {
         self.geometry_read(a & !3, 4)
             .unwrap_or_else(|| self.hw.r32(a))
     }
+    #[inline]
     fn w8(&mut self, a: u32, v: u8) {
         self.hw.w8(a, v);
         if self.budget_free {
             self.pxi_sync();
         }
     }
+    #[inline]
     fn w16(&mut self, a: u32, v: u16) {
         self.hw.w16(a, v);
         if self.budget_free {
             self.pxi_sync();
         }
     }
+    #[inline]
     fn w32(&mut self, a: u32, v: u32) {
         self.hw.w32(a, v);
         if self.budget_free {
@@ -451,7 +463,7 @@ impl Machine<'_> {
         }
         if after / frame != before / frame {
             let (polys, viewport, swap) = self.displayed.clone();
-            self.latched = Some(self.snapshot_with(polys, viewport, swap));
+            self.latched = Some(std::sync::Arc::new(self.snapshot_with(polys, viewport, swap)));
         }
     }
 
@@ -1125,11 +1137,22 @@ impl Machine<'_> {
     pub fn render_snapshot(&mut self) -> RenderSnapshot {
         if self.display_latch {
             if let Some(snap) = &self.latched {
-                return snap.clone();
+                return RenderSnapshot::clone(snap);
             }
         }
         self.sync_gx();
         self.snapshot_with(self.frame_polys.clone(), self.frame_viewport, self.frame_swap_param)
+    }
+
+    /// As [`Machine::render_snapshot`], shared rather than copied when the display latch holds the frame (the
+    /// window's renderer reads it; a copy of all VRAM per frame was the second one).
+    pub fn render_snapshot_shared(&mut self) -> std::sync::Arc<RenderSnapshot> {
+        if self.display_latch {
+            if let Some(snap) = &self.latched {
+                return std::sync::Arc::clone(snap);
+            }
+        }
+        std::sync::Arc::new(self.render_snapshot())
     }
 
     fn snapshot_with(&self, mut polys: Vec<crate::gx::Polygon>, viewport: [u8; 4], swap_param: u32) -> RenderSnapshot {

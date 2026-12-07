@@ -509,6 +509,11 @@ impl<'a> Session<'a> {
         self.machine.render_snapshot()
     }
 
+    /// As [`Session::render_snapshot`], shared instead of copied where possible.
+    pub fn render_snapshot_shared(&mut self) -> std::sync::Arc<crate::machine::RenderSnapshot> {
+        self.machine.render_snapshot_shared()
+    }
+
     /// Both physical screens, top then bottom, packed 0x00RRGGBB for the native window.
     pub fn screens(&mut self) -> Vec<u32> {
         self.render_snapshot().screens()

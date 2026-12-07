@@ -177,7 +177,7 @@ pub enum Frame {
 }
 
 pub struct GpuFrame {
-    pub snap: RenderSnapshot,
+    pub snap: std::sync::Arc<RenderSnapshot>,
 }
 
 #[derive(Default)]

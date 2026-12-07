@@ -265,8 +265,8 @@ struct Done {
 fn spawn_renderer(
     busy: Arc<AtomicBool>,
     gpu: bool,
-) -> (mpsc::Sender<RenderSnapshot>, mpsc::Receiver<Done>) {
-    let (job_tx, job_rx) = mpsc::channel::<RenderSnapshot>();
+) -> (mpsc::Sender<Arc<RenderSnapshot>>, mpsc::Receiver<Done>) {
+    let (job_tx, job_rx) = mpsc::channel::<Arc<RenderSnapshot>>();
     let (done_tx, done_rx) = mpsc::channel();
     std::thread::spawn(move || {
         let mut capture = recomp::machine::CaptureCarry::default();
@@ -919,7 +919,7 @@ fn emulate(
                         if frame != last_frame && !busy.load(Ordering::Acquire) {
                             busy.store(true, Ordering::Release);
                             let snap_started = Instant::now();
-                            let job = session.render_snapshot();
+                            let job = session.render_snapshot_shared();
                             // Combined layout: which scene this frame shows (a plain RAM read).
                             let phase = pause_watch.phase(&session.machine.hw.main);
                             paused = phase & arrange::PAUSED != 0;

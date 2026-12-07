@@ -1382,21 +1382,27 @@ impl Bus {
 }
 
 impl Mem for Bus {
+    #[inline]
     fn r8(&mut self, a: u32) -> u8 {
         self.read(a, 1) as u8
     }
+    #[inline]
     fn r16(&mut self, a: u32) -> u16 {
         self.read(a & !1, 2) as u16
     }
+    #[inline]
     fn r32(&mut self, a: u32) -> u32 {
         self.read(a & !3, 4)
     }
+    #[inline]
     fn w8(&mut self, a: u32, v: u8) {
         self.write(a, 1, v as u32)
     }
+    #[inline]
     fn w16(&mut self, a: u32, v: u16) {
         self.write(a & !1, 2, v as u32)
     }
+    #[inline]
     fn w32(&mut self, a: u32, v: u32) {
         self.write(a & !3, 4, v)
     }
