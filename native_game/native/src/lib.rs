@@ -569,7 +569,7 @@ fn emulate(
     );
     let bindings = Rc::new(bindings);
     let pads = Rc::new(RefCell::new(if window.is_some() { pad::Pads::for_player(slot) } else { pad::Pads::none() }));
-    let sound = if options.mute || options.headless {
+    let mut sound = if options.mute || options.headless {
         None
     } else if couch_native::enabled() && slot != 0 {
         if !guest_sfx_ready { None } else { match audio::Output::guest(slot) {
@@ -577,7 +577,15 @@ fn emulate(
             Err(e) => { eprintln!("[couch-audio] guest unavailable: {e}"); None }
         } }
     } else {
-        Some(audio::Output::new()?)
+        // No sound is no reason not to play (issue #3: an x86-64 build under FEX on ARM64 found only the host's
+        // ARM64 ALSA plugin). The game runs as with --mute; the log says why.
+        match audio::Output::new() {
+            Ok(out) => Some(out),
+            Err(e) => {
+                eprintln!("No sound: {e}. The game runs without it.");
+                None
+            }
+        }
     };
     if let Some(sound) = &sound {
         // The sound unit mixes straight at the device's rate: no second resampling on the way out.
@@ -866,6 +874,7 @@ fn emulate(
                     }
                 }
                 let samples = session.machine.take_audio();
+                let mut lost = false;
                 if let Some(sound) = &sound {
                     let gain = window.as_ref().and_then(|w| w.preferences.lock().unwrap().as_ref().map(|(s,_)| if s.mute { 0.0 } else { s.volume as f32 / 100.0 })).unwrap_or(1.0);
                     let gain = if couch_native::enabled() {
@@ -875,7 +884,14 @@ fn emulate(
                     if slot != 0 && couch_native::enabled() && arrange::Scene::of(arrange::phase(&session.machine.hw.main)) != arrange::Scene::Race {
                         // Guests run the original audio engine but discard menu/results SFX.
                         sound.discard()?;
-                    } else { sound.push(samples)?; }
+                    } else if let Err(e) = sound.push(samples) {
+                        // The device went away (unplugged, sound server stopped): keep playing without sound.
+                        eprintln!("{e}. The game continues without sound.");
+                        lost = true;
+                    }
+                }
+                if lost {
+                    sound = None;
                 }
                 if let Some(w) = window.as_ref() {
                     let frame = session.frame_number();

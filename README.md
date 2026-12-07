@@ -79,6 +79,11 @@ the game starts with both screens side by side. Setup needs no terminal, no pack
 For split screen on one Deck switch on **Couch**; to race other PCs or Decks on your network switch on
 **Local network play** (both in the game's F10 menu > Mods).
 
+**ARM64 Linux handhelds (through FEX):** the x86-64 Linux build runs under FEX, but ALSA may try the host's ARM64
+PipeWire plugin. From 2.0.3 the game then starts without sound instead of not starting. For sound, point ALSA at an
+x86-64 PulseAudio plugin, such as Steam Runtime's (`ALSA_CONFIG_PATH`, `ALSA_PLUGIN_DIR`, `PULSE_SERVER`); see
+[issue #3](https://github.com/CameronStorer/MKDSrust/issues/3) for a working setup.
+
 ## Instructions
 
 ### Requirements
