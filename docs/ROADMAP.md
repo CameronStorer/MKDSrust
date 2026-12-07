@@ -17,8 +17,12 @@ _Status: draft of 2026-11-11, based on four research reports in [docs/research/]
 [RecompLauncher](https://recomplauncher.com/game/mkdsrust).** Since 2.0.0 there is no launcher window: `MKDSrust`
 asks for the ROM once, builds and starts the game, and from then on starts the game directly (after an update it
 rebuilds from the copy of the ROM it kept, never asking again). Everything else is in the game's F10 menu, vanilla by
-default. Readable Rust work resumes once this experience is complete on every platform. No paid services: code
-signing only through a free program.
+default. No paid services: code signing only through a free program.
+
+**Then performance, before readability (2.0.1 onward).** Four-player split screen runs four copies of the game, so
+the cost of the runtime around the generated code multiplies. 2.0.1 halves it (bus accesses, the geometry engine,
+dispatch, the mixer, frame copies), with identical races. Next: generated code reaching guest RAM directly instead
+of through a virtual call per access, then the readable-Rust work.
 
 ## Principles
 
