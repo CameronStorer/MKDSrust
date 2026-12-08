@@ -667,3 +667,41 @@ pub fn st16<M: Mem + ?Sized>(m: &mut M, a: u32, v: u32) {
 pub fn st8<M: Mem + ?Sized>(m: &mut M, a: u32, v: u32) {
     m.w8(a, v as u8)
 }
+
+/// Flag-setting arithmetic for direct (readable) code, whose flags are locals: the same arithmetic as
+/// [`adds`]/[`adcs`]/[`subs`]/[`sbcs`], writing N, Z, C and V through the references (the carry
+/// variants read C first). `nz_flags` sets N and Z from a result.
+#[inline(always)]
+pub fn add_flags(a: u32, b: u32, n: &mut bool, z: &mut bool, c: &mut bool, v: &mut bool) -> u32 {
+    flag_arith(a, b, 0, false, n, z, c, v)
+}
+#[inline(always)]
+pub fn adc_flags(a: u32, b: u32, n: &mut bool, z: &mut bool, c: &mut bool, v: &mut bool) -> u32 {
+    let carry = *c as u32;
+    flag_arith(a, b, carry, false, n, z, c, v)
+}
+#[inline(always)]
+pub fn sub_flags(a: u32, b: u32, n: &mut bool, z: &mut bool, c: &mut bool, v: &mut bool) -> u32 {
+    flag_arith(a, b, 0, true, n, z, c, v)
+}
+#[inline(always)]
+pub fn sbc_flags(a: u32, b: u32, n: &mut bool, z: &mut bool, c: &mut bool, v: &mut bool) -> u32 {
+    let borrow = (!*c) as u32;
+    flag_arith(a, b, borrow, true, n, z, c, v)
+}
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn flag_arith(a: u32, b: u32, carry: u32, sub: bool, n: &mut bool, z: &mut bool, c: &mut bool, v: &mut bool) -> u32 {
+    let (first, c1) = if sub { a.overflowing_sub(b) } else { a.overflowing_add(b) };
+    let (result, c2) = if sub { first.overflowing_sub(carry) } else { first.overflowing_add(carry) };
+    *n = result >> 31 != 0;
+    *z = result == 0;
+    *c = if sub { !(c1 || c2) } else { c1 || c2 };
+    *v = if sub { ((a ^ b) & (a ^ result)) >> 31 != 0 } else { (!(a ^ b) & (a ^ result)) >> 31 != 0 };
+    result
+}
+#[inline(always)]
+pub fn nz_flags(result: u32, n: &mut bool, z: &mut bool) {
+    *n = result >> 31 != 0;
+    *z = result == 0;
+}

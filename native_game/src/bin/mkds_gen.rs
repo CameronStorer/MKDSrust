@@ -688,6 +688,15 @@ fn polish_comments(code: &str, by_addr: &HashMap<u32, String>) -> String {
         if ONCE.contains(&trimmed) {
             continue;
         }
+        // adding zero (`r3 = r4.wrapping_add(0x0u32)`, from `add r3, r4, #0`) is the value itself
+        let owned;
+        let (line, body, trimmed) = if body.contains(".wrapping_add(0x0u32)") {
+            owned = line.replace(".wrapping_add(0x0u32)", "");
+            let b = owned.trim_end_matches(['\n', '\r']);
+            (owned.as_str(), b, b.trim_start())
+        } else {
+            (line, body, trimmed)
+        };
         // `poll!(0x20A30E0, 5); // 0x20A30E0`: the address is already there
         if let Some(p) = body.rfind(" // 0x") {
             if body[..p].contains(&body[p + 4..]) {

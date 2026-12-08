@@ -1086,8 +1086,8 @@ fn direct_flag_locals_preserve_arithmetic_and_drop_cpu_when_flags_do_not_escape(
     for mask in [15, 0] {
         let (mut src, raised, direct) = build_nospill_checks_flags(&funcs, &image, base, 2048, Some(mask));
         assert_eq!((raised, direct), (funcs.len(), funcs.len()));
-        assert!(src.contains("overflowing_add"));
-        assert!(src.contains("overflowing_sub"));
+        assert!(src.contains("R::add_flags(") && src.contains("R::adc_flags("), "adds and adcs use the flag helpers");
+        assert!(src.contains("R::sbc_flags("), "sbcs uses the flag helper");
         assert!(src.contains("__flag_product"));
         assert!(src.contains("R::half_mul(c, recomp::arm::HalfMul::Smla"), "sticky Q stays observable");
         if mask == 0 {
