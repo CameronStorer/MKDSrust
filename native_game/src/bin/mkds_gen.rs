@@ -381,6 +381,223 @@ fn area_of(name: &str, arm7: bool) -> &'static str {
     }
 }
 
+/// Where each function's readable Rust lives: one module per original source file of the game
+/// (`dictionary/source_files.csv`, the address ranges of the files the game was built from), in a tree
+/// like the original source: `sdk/<library>/<part>/<file>` for Nintendo's libraries, and
+/// `game/<system>/<file>` for the game. Files without a known name are named after what they hold.
+/// The layout depends only on the dictionary, never on which functions are direct, so files stay put.
+fn source_tree(funcs: &[Lifted], csv: &str) -> HashMap<usize, String> {
+    let mut units: HashMap<&str, Vec<(u32, u32, &str)>> = HashMap::new();
+    for line in csv.lines().skip(1) {
+        let mut p = line.split(',');
+        let (Some(seg), Some(a), Some(b), Some(path)) = (p.next(), p.next(), p.next(), p.next()) else { continue };
+        let hex = |s: &str| u32::from_str_radix(s.trim().trim_start_matches("0x"), 16).ok();
+        if let (Some(a), Some(b)) = (hex(a), hex(b)) {
+            units.entry(seg).or_default().push((a, b, path.trim()));
+        }
+    }
+    for u in units.values_mut() {
+        u.sort();
+    }
+    // members of each original file, in address order
+    let mut members: BTreeMap<(String, u32), (String, Vec<usize>)> = BTreeMap::new();
+    for (i, f) in funcs.iter().enumerate() {
+        if f.arm7 {
+            continue;
+        }
+        let Some(us) = units.get(f.segment.as_str()) else { continue };
+        let a = f.entry & !1;
+        let k = us.partition_point(|u| u.0 <= a);
+        if k == 0 || a >= us[k - 1].1 {
+            continue;
+        }
+        let u = us[k - 1];
+        members.entry((f.segment.clone(), u.0)).or_insert_with(|| (u.2.to_string(), Vec::new())).1.push(i);
+    }
+    let name_of = |i: usize| -> String {
+        let f = &funcs[i];
+        CALL_NAMES.get().and_then(|n| n.get(&(f.segment.clone(), f.entry & !1))).cloned().unwrap_or_else(|| f.t1_name.clone())
+    };
+    let snake = |s: &str| -> String {
+        let mut o = String::new();
+        let cs: Vec<char> = s.chars().collect();
+        for (k, &c) in cs.iter().enumerate() {
+            if c.is_ascii_uppercase() {
+                let prev_lower = k > 0 && (cs[k - 1].is_ascii_lowercase() || cs[k - 1].is_ascii_digit());
+                let next_lower = cs.get(k + 1).is_some_and(|n| n.is_ascii_lowercase());
+                if k > 0 && (prev_lower || next_lower && cs[k - 1].is_ascii_uppercase()) && !o.ends_with('_') {
+                    o.push('_');
+                }
+                o.push(c.to_ascii_lowercase());
+            } else if c.is_ascii_alphanumeric() {
+                o.push(c);
+            } else if !o.ends_with('_') {
+                o.push('_');
+            }
+        }
+        o.trim_matches('_').to_string()
+    };
+    // a word that says nothing about what a file is for
+    let noise = |w: &str| {
+        w.is_empty() || w.chars().all(|c| c.is_ascii_digit()) || matches!(w, "maybe" | "thunk" | "stub" | "alt" | "unk" | "unknown" | "helper" | "wrapper" | "getter" | "setter" | "return" | "sub" | "func")
+            || w.len() >= 4 && w.chars().all(|c| c.is_ascii_hexdigit()) && w.chars().any(|c| c.is_ascii_digit())
+    };
+    let folder_of_area = |a: &str| -> String {
+        match a {
+            "obj" => "object".into(),
+            "sys_os" => "system/os".into(),
+            "sys_fs" => "system/file".into(),
+            "sys_gfx" => "system/graphics".into(),
+            "sys_math" => "system/math".into(),
+            "sys_mem" => "system/memory".into(),
+            "sys_hw" => "system/hardware".into(),
+            other => other.into(),
+        }
+    };
+    let mut taken: HashMap<String, usize> = HashMap::new();
+    let mut out = HashMap::new();
+    for ((seg, start), (path, idx)) in &members {
+        let words: Vec<Vec<String>> = idx.iter().map(|&i| name_of(i).to_ascii_lowercase().split('_').filter(|w| !noise(w)).map(str::to_string).collect()).filter(|w: &Vec<String>| !w.is_empty()).collect();
+        let parts: Vec<&str> = path.trim_end_matches(".c").trim_end_matches(".cpp").trim_end_matches(".s").split('/').collect();
+        let file_known = !parts.last().is_some_and(|f| f.starts_with("code_"));
+        let (folder, area_word) = if parts.first() == Some(&"libs") && parts.len() >= 3 {
+            let lib = snake(parts[1]).replace("nitro_s_d_k", "nitro_sdk");
+            let lib = if lib == "unknown" { "other".to_string() } else { lib };
+            let mut f = format!("sdk/{lib}");
+            if parts.len() >= 5 {
+                f.push('/');
+                f.push_str(&snake(parts[2]));
+            }
+            (f, String::new())
+        } else {
+            let mut votes: BTreeMap<&'static str, usize> = BTreeMap::new();
+            for &i in idx {
+                *votes.entry(area_of(&name_of(i), false)).or_default() += 1;
+            }
+            let area = votes.iter().filter(|(a, _)| **a != "misc").max_by_key(|(_, n)| **n).map_or("misc", |(a, _)| *a);
+            (format!("game/{}", folder_of_area(area)), area.to_string())
+        };
+        // named after what it holds: the words its functions' names share most, leaving out verbs
+        // (`obj_chain_chomp_init_path`, `obj_chain_chomp_reset_to_stake` -> `chain_chomp`), or for a
+        // file with one function, that function's name
+        let area_words: Vec<String> = std::iter::once(area_word.clone()).chain(area_word.split('_').map(str::to_string)).chain(["obj".to_string()].into_iter().filter(|_| area_word == "obj")).collect();
+        let mut stem = if file_known {
+            snake(parts.last().unwrap())
+        } else if words.len() == 1 {
+            let w: Vec<&str> = words[0].iter().map(String::as_str).skip_while(|w| area_words.iter().any(|a| a == w)).take(4).collect();
+            if w.is_empty() { words[0].join("_") } else { w.join("_") }
+        } else if words.is_empty() {
+            String::new()
+        } else {
+            const VERBS: &[&str] = &["init", "update", "get", "set", "call", "handle", "draw", "clear", "create", "apply", "free", "alloc", "load", "check", "compute", "process", "run", "tick", "reset", "is", "has", "copy", "read", "write", "start", "stop", "begin", "end", "add", "remove", "find", "calc", "calculate", "dispatch", "register", "setup", "prepare", "build", "make", "do", "on", "store", "fill", "send", "recv", "receive", "parse", "select", "step", "wait", "advance", "convert", "sync", "release", "open", "close", "destroy", "delete", "enable", "disable", "toggle", "play", "render", "push", "pop", "lookup", "test", "try", "mark", "save", "use", "count", "return"];
+            const FILLER: &[&str] = &["the", "of", "a", "an", "to", "from", "for", "with", "and", "or", "by", "in", "at", "all", "entry", "entries", "value", "values", "data", "state"];
+            // (functions using the word, -first function, -position in it)
+            let mut score: BTreeMap<&str, (usize, isize, isize)> = BTreeMap::new();
+            for (k, ws) in words.iter().enumerate() {
+                let mut seen = HashSet::new();
+                for (j, w) in ws.iter().enumerate() {
+                    if FILLER.contains(&w.as_str()) || area_words.contains(w) || !seen.insert(w.as_str()) {
+                        continue;
+                    }
+                    let e = score.entry(w.as_str()).or_insert((0, -(k as isize), -(j as isize)));
+                    e.0 += 1;
+                }
+            }
+            let mut ranked: Vec<(&str, (usize, isize, isize))> = score.iter().filter(|(w, _)| !VERBS.contains(w)).map(|(w, s)| (*w, *s)).collect();
+            if ranked.is_empty() {
+                ranked = score.iter().map(|(w, s)| (*w, *s)).collect();
+            }
+            ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+            match ranked.as_slice() {
+                [] => String::new(),
+                [top] => top.0.to_string(),
+                [top, next, ..] => {
+                    if next.1 .0 * 5 >= top.1 .0 * 3 && next.1 .0 >= 2 {
+                        // in the order the names use them
+                        let (a, b) = if (-next.1 .1, -next.1 .2) < (-top.1 .1, -top.1 .2) { (next, top) } else { (top, next) };
+                        format!("{}_{}", a.0, b.0)
+                    } else {
+                        top.0.to_string()
+                    }
+                }
+            }
+        };
+        if stem.is_empty() {
+            stem = format!("unit_{start:08x}");
+        }
+        if stem.starts_with(|c: char| c.is_ascii_digit()) {
+            stem = format!("n{stem}");
+        }
+        if RUST_KEYWORDS.contains(&stem.as_str()) {
+            stem = format!("{stem}_");
+        }
+        let key = format!("{folder}/{stem}");
+        let n = taken.entry(key.clone()).or_default();
+        *n += 1;
+        let module = if *n == 1 { key } else { format!("{key}_{n}") };
+        let _ = seg;
+        for &i in idx {
+            out.insert(i, module.clone());
+        }
+    }
+    out
+}
+
+/// The `direct` crate as a module tree: `src/lib.rs` declares the top folders and re-exports every
+/// function at the crate root (generated code calls `direct::name`), each folder has a `mod.rs`, and
+/// each original source file is one `.rs` file. Functions with no original file go to `src/other.rs`.
+fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(String, String)>>) -> Result<(), String> {
+    let src = dir.join("src");
+    let mut written: HashSet<PathBuf> = HashSet::new();
+    let mut write = |path: PathBuf, text: &str| -> Result<(), String> {
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+        put(&path, text)?;
+        written.insert(path);
+        Ok(())
+    };
+    let mut children: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut lib = header.to_string();
+    for (module, fns) in files {
+        let parts: Vec<&str> = module.split('/').collect();
+        for k in 0..parts.len() {
+            children.entry(parts[..k].join("/")).or_default().insert(parts[k].to_string());
+        }
+        let _ = writeln!(lib, "pub use {}::*;", parts.join("::"));
+        let (origin, _) = &fns[0];
+        let mut body = format!(
+            "//! {origin}\n#![allow(non_snake_case, non_upper_case_globals, unused, clippy::all)]\n#[allow(unused_imports)]\nuse crate::*;\n#[allow(unused_imports)]\nuse layout::*;\n"
+        );
+        for (_, code) in fns {
+            body.push('\n');
+            body.push_str(code);
+        }
+        write(src.join(format!("{module}.rs")), &drop_self_assignments(&body))?;
+    }
+    for (parent, kids) in &children {
+        let decls: String = kids.iter().map(|k| format!("pub mod {k};\n")).collect();
+        if parent.is_empty() {
+            lib = format!("{lib}{decls}");
+        } else {
+            write(src.join(parent).join("mod.rs"), &decls)?;
+        }
+    }
+    write(src.join("lib.rs"), &lib)?;
+    // files of an earlier layout (unchanged files keep their time, so the next build compiles less)
+    fn sweep(d: &Path, keep: &HashSet<PathBuf>) {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                sweep(&p, keep);
+                let _ = std::fs::remove_dir(&p);
+            } else if !keep.contains(&p) {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+    sweep(&src, &written);
+    Ok(())
+}
+
 fn name_t1(funcs: &mut [Lifted]) {
     let ident = |f: &Lifted| -> Option<String> {
         let n = CALL_NAMES.get()?.get(&(f.segment.clone(), f.entry & !1))?;
@@ -2143,11 +2360,34 @@ fn run() -> Result<ExitCode, String> {
         let dir = args.out.join("direct");
         std::fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
         put(dir.join("Cargo.toml"), &format!("[package]\nname = \"direct\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{recomp_dep}\nlayout = {{ path = \"../layout\" }}\n"))?;
-        let mut src = String::from("//! Generated from the user's ROM: raised functions that reach no safe point, called directly with\n//! their registers as Rust arguments and results (Block 5.5, `--timing native`).\n#![allow(non_snake_case, non_upper_case_globals, unused, clippy::all)]\n#[allow(unused_imports)]\nuse layout::*;\n");
-        for d in &direct_src {
-            src.push_str(d);
+        let header = "//! Generated from the user's ROM: the game's functions as plain Rust, called directly with their\n//! registers as Rust arguments and results (Block 5.5, `--timing native`).\n#![allow(non_snake_case, non_upper_case_globals, unused, clippy::all)]\n#[allow(unused_imports)]\nuse layout::*;\n";
+        // laid out like the original source when the dictionary has the original files
+        let tree_csv = std::env::var_os("MKDS_SOURCE_FILES").map(PathBuf::from).unwrap_or_else(|| args.metadata.with_file_name("source_files.csv"));
+        let tree = match std::env::var("MKDS_SOURCE_TREE").as_deref() {
+            Ok("0") => None,
+            _ => std::fs::read_to_string(&tree_csv).ok().map(|csv| source_tree(&funcs, &csv)),
+        };
+        if let Some(tree) = tree {
+            let mut files: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+            for (i, f) in funcs.iter().enumerate() {
+                if let Some(d) = &f.direct {
+                    let module = tree.get(&i).cloned().unwrap_or_else(|| "other".to_string());
+                    let origin = match tree.get(&i) {
+                        Some(_) => format!("Functions of one original source file ({}, from {:#010X}).", f.segment, f.entry & !1),
+                        None => "Functions outside the known original source files.".to_string(),
+                    };
+                    files.entry(module).or_default().push((origin, d.clone()));
+                }
+            }
+            write_direct_tree(&dir, header, &files)?;
+            eprintln!("mkds_gen: direct code in {} source files", files.len());
+        } else {
+            let mut src = header.to_string();
+            for d in &direct_src {
+                src.push_str(d);
+            }
+            put(dir.join("src/lib.rs"), &drop_self_assignments(&src))?;
         }
-        put(dir.join("src/lib.rs"), &drop_self_assignments(&src))?;
         members.push("direct".to_string());
         eprintln!("mkds_gen: {} direct functions in crate direct", direct_src.len());
     }
