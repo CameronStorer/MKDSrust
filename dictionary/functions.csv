@@ -117,8 +117,8 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02000934,arm9_main,172,,sdk,"arm9 startup (crt0), bios wrappers",a0:u32,void,auto,described,guess,"MI_UncompressBackward: decompresses the backward-LZ compressed arm9 static module in place, then flushes data cache"
 0x020009E0,arm9_main,124,,sdk,"arm9 startup (crt0), bios wrappers",,void,auto,described,guess,"copies the autoload blocks (ITCM/DTCM data) from the module image to their RAM destinations and zeroes their BSS parts, flushing cache"
 0x02000A5C,arm9_main,184,,sdk,"arm9 startup (crt0), bios wrappers",,void,auto,described,guess,"CP15 setup: disables caches/MPU, configures 8 protection regions, ITCM/DTCM base and size, cache enables"
-0x02000B44,arm9_main,4,nullsub_1,game,,,void,auto,named,,
-0x02000B48,arm9_main,4,nullsub_2,game,,,void,auto,named,,
+0x02000B44,arm9_main,4,crt0_do_nothing,game,,,void,auto,named,,
+0x02000B48,arm9_main,4,crt0_do_nothing_2,game,,,void,auto,named,,
 0x02001000,arm9_main,72,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,void,auto,described,guess,"flow step: if a flag byte is set, queries sub_2050320(7,...) and calls sub_20515B0 with it (wireless/menu check)"
 0x0200104C,arm9_main,48,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,void,auto,described,guess,"flow step: sets state-block field +4 = 2, clears +130 and bit 3 of +139 in the structure at *0x0217A9E0"
 0x020010E0,arm9_main,96,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,described,guess,"flow state: after sub_2125F54/F88 checks, requests next flow state 11"
@@ -126,7 +126,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0200118C,arm9_main,96,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,described,guess,flow state: like sub_20010E0 but requests next state 10
 0x020011F0,arm9_main,68,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,described,guess,flow state: shows message strings 137 and 6 (sub_2126230)
 0x02001238,arm9_main,80,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,described,guess,"flow state: requests next state 9 when mode is 3, else 11"
-0x02001290,arm9_main,4,nullsub_11,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,named,guess,"guess: part of the frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42) code (address neighbours)"
+0x02001290,arm9_main,4,flow_state_do_nothing,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,named,guess,"guess: part of the frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42) code (address neighbours)"
 0x02001294,arm9_main,104,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,described,guess,"flow state: on a condition plays/shows item 35, else requests next state 8"
 0x02001300,arm9_main,76,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,described,guess,flow state: shows message strings 127 and 4 after sub_2125EBC(33)
 0x02001350,arm9_main,304,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,described,guess,"flow state tick: counts frames in +52; after >90 frames (or a result) requests state 7, else state 8"
@@ -140,7 +140,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020017CC,arm9_main,96,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,described,guess,flow state: requests next state 3
 0x02001830,arm9_main,68,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,described,guess,flow state: shows message strings 125 and 4
 0x02001878,arm9_main,296,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",a1:u32,,auto,described,guess,"flow state: chooses next state (2, 5, 6 or 8) from mode value at +44 and the global at 0x021759B4"
-0x020019AC,arm9_main,4,nullsub_10,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,named,guess,"guess: part of the frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42) code (address neighbours)"
+0x020019AC,arm9_main,4,flow_state_do_nothing_2,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,named,guess,"guess: part of the frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42) code (address neighbours)"
 0x020019B0,arm9_main,136,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,described,guess,flow state tick: after >120 frames requests state 1 and sets flag bit 0 if racer record (92-byte at 0x0217560A) flags 0xF03 are all set
 0x02001A44,arm9_main,44,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)",,,auto,described,guess,flow state exit: runs sub_2056F98 and clears flow-manager flag bit 1
 0x02001A74,arm9_main,68,,game,"frontend flow-state callbacks (flow manager at *0x021a99c0: next-state id at +40, change-pending at +42)","a0:u32, a2:u32, a3:u32",,auto,described,guess,"flow manager per-frame: ticks its object state machine (sub_2046B40), clears a field in the argument when state is 11, calls sub_2125928"
@@ -868,7 +868,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020191F4,arm9_main,212,,game,effects,a0:u32,u64,auto,described,guess,SPL: draws all main particles of an emitter (picks draw routine from draw type 0-4)
 0x020192E0,arm9_main,2096,,game,"final review rows in 0x020d-0x020f and 0x0213 (t016j review, haiku-t016)","a0:u32, a1:u32, a3:u32",void,auto,described,likely,"SPL manager tests SPA resource flag0x10000 before sub_201C74C child birth (v38); ordinary primary-only resources still update/recycle. PrimaryParticlePool::tick_with_children now delegates to primary-only tick for those resources, preventing drift runtime panic."
 0x02019B28,arm9_main,708,,game,effects,"a0:u32, a1:u32, a2:u32",void,auto,described,likely,"initializes emitter from 88-byte SPA base: position offset, signed-short direction, speed/size/lifetime/rate controls, opacity, zero age/fraction/velocity, INT_MIN plane override and texture repeat; point-birth field subset ported"
-0x02019DF4,arm9_main,4,spl_util_set_texture_stub,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours) Name from tylzars/mkds.
+0x02019DF4,arm9_main,4,spl_util_set_texture_noop,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours) Name from tylzars/mkds.
 0x02019DF8,arm9_main,216,,game,effects,a0:u32,u64,auto,described,likely,SPL binds particle texture and texture-size scaling matrix (texgen mode1); normalized quad UVs become texel coordinates; source-derived native texture bridge
 0x02019EE4,arm9_main,1116,,game,effects,"a0:u32, a1:u32",,auto,described,guess,"uncertain: SPL draw one oriented polygon particle (builds basis from direction, scale, rotation, color, sends 3D commands)"
 0x0201A364,arm9_main,1112,,game,effects,"a0:u32, a1:u32",,auto,described,likely,"SPL primary velocity-oriented world quad draw; builds cross-product basis and resource-selected rotation, scales then supplies view LOAD/local MULT; original drift spark local matrices/quad inputs replay-confirmed"
@@ -1815,7 +1815,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02046524,arm9_main,112,,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)","a0:u32, a1:u32",u32,auto,described,guess,"random number in [0, a2) from the LCG state at a1 (64-bit multiply-add, high word scaling)"
 0x02046594,arm9_main,176,,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",a3:u32,void,auto,described,guess,"numbers the human-type racers in order (+0x26E) or sets -1, stores the count at +0x3E1"
 0x02046648,arm9_main,240,,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",a0:u32,u32,auto,described,guess,"bool: course group a1 is available (always for groups 0,1,4,5; others test unlock bits via sub_205FBB8)"
-0x0204673C,arm9_main,4,nullsub_19,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",,void,auto,named,guess,"guess: part of the race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28) code (address neighbours)"
+0x0204673C,arm9_main,4,race_config_do_nothing,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",,void,auto,named,guess,"guess: part of the race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28) code (address neighbours)"
 0x02046740,arm9_main,88,,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",,void,auto,described,guess,"cup advance: race number (+0x248) = finished races + 1, sets next course id from the cup table (0x02154128), state 3"
 0x020467A0,arm9_main,44,,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",,void,auto,described,guess,resets cup results (sub_205DB50) and sets race number to 1
 0x020467D0,arm9_main,84,,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",a0:u32,u32,auto,described,guess,finds which cup (0-7) contains course a1 in the 8x4 cup table; 9 if not found
@@ -1825,8 +1825,8 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02046968,arm9_main,208,,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",a0:u32,void,auto,described,guess,"counts the first a1 racers: total non-absent, human (type 0 or 3) and per-team counts into config +0x3D0..+0x3D3"
 0x02046A3C,arm9_main,72,,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",a0:u32,void,auto,described,guess,"allocates the 1024-byte race config and 33-byte course list, then sets up cup state (sub_205D0BC, sub_205DC54)"
 0x02046A88,arm9_main,68,,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",a0:u32,,auto,described,guess,copies the 8-pointer callback table at 0x02164838 and starts a scene via sub_20487FC (first callback sub_2046AE4)
-0x02046AD0,arm9_main,4,nullsub_29,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",,,auto,named,guess,"guess: part of the race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28) code (address neighbours)"
-0x02046AD4,arm9_main,4,nullsub_30,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",,,auto,named,guess,"guess: part of the race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28) code (address neighbours)"
+0x02046AD0,arm9_main,4,course_cup_do_nothing,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",,,auto,named,guess,"guess: part of the race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28) code (address neighbours)"
+0x02046AD4,arm9_main,4,course_cup_do_nothing_2,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",,,auto,named,guess,"guess: part of the race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28) code (address neighbours)"
 0x02046AD8,arm9_main,12,,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",,,auto,described,guess,thunk: tail-calls sub_20446E0
 0x02046AE4,arm9_main,88,,game,"race configuration object *0x021759a0: setup, commit, cup progression (0x2043d10-0x2046648); profile slots at *0x0217a9e8 (+20/+24/+28)",,,auto,described,guess,scene init callback: creates a task/layer object (sub_2038D88/2038D28/2037ABC) from descriptor 0x02154868
 0x02046B40,arm9_main,140,,game,"goomba squash dispatcher (codex, 2026-10-08)","a0:u32, a2:u32, a3:u32",u64,auto,described,likely,"shared state dispatcher: consume pending transition, reset elapsed ticks, run new entry and update in same call, then increment elapsed; Goomba timing matches all 600 captured updates"
@@ -1924,7 +1924,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0204A550,arm9_main,68,,game,misc,a0:u32,,auto,described,guess,"packs 8 function pointers from table off_204A594 into a local array and calls sub_20487FC(a1, array) (scene main loop launcher); returns 0"
 0x0204A598,arm9_main,80,,game,misc,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,described,guess,"probably queries sub_21A23A8; if a1 non-null and result nonzero, writes a1[2]=7 when *a1==7 else 0; returns the result"
 0x0204A5E8,arm9_main,12,,game,misc,,,auto,described,guess,thunk: tail-calls off_204A5F0
-0x0204A5F4,arm9_main,4,nullsub_31,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
+0x0204A5F4,arm9_main,4,emblem_scene_do_nothing,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
 0x0204A5F8,arm9_main,40,,game,misc,,,auto,described,guess,"probably controller/input init: object from sub_20364E8/E0, sub_20399A8, sub_2043C14 (controller slot records), then sub_21A23D4 on the result"
 0x0204A620,arm9_main,44,,game,misc,a0:u32,u32,auto,described,guess,predicate: object type at +8 == 2 and 2 * u16 at +4 > dword_204A64C (probably stream has more entries)
 0x0204A650,arm9_main,20,,game,misc,a0:u32,u32,auto,described,guess,predicate: returns whether object type at +8 == 3
@@ -2277,10 +2277,10 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02057D9C,arm9_main,80,,game,misc,a1:u32,u64,auto,described,guess,"ARM wait loop: while word +248 of *off_2057DEC is nonzero, calls sub_200C894(1,1) (OS_WaitIrq); returns the final value."
 0x02057DF0,arm9_main,144,,game,misc,"a0:u32, a2:u32, a3:u32",void,auto,described,guess,"ARM push into a 10-slot ring at *off_2057E80 (slot index from counter +40, skipping occupied slots); stores a1 and the slot index; returns 1, or 0 if busy at +248 or full."
 0x02057E8C,arm9_main,68,,game,misc,,,auto,described,guess,"ARM noreturn main loop: if pending flag +248 of *off_2057ED0 is set, pops a callback via sub_2057F8C and calls it (or clears the flag), then calls sub_200DC3C each iteration."
-0x02057ED4,arm9_main,4,nullsub_4,game,misc,,void,auto,named,guess,guess: part of the misc code (address neighbours)
+0x02057ED4,arm9_main,4,save_do_nothing,game,misc,,void,auto,named,guess,guess: part of the misc code (address neighbours)
 0x02057ED8,arm9_main,172,,game,misc,a0:u32,void,auto,described,guess,"ARM init: allocates a 252-byte object at off_2057F84 via sub_2036BEC, allocates a 2048-byte buffer and calls sub_200E28C and sub_200DF68; clears the 10-slot ring and index +40."
 0x02057F8C,arm9_main,88,,game,misc,a0:u32,u32,auto,described,guess,"ARM queue pop: scans the 10-slot ring backwards from the index at +40, clears the found slot and returns its value (0 if empty)."
-0x02057FE4,arm9_main,2,nullsub_33,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
+0x02057FE4,arm9_main,2,mp_transfer_do_nothing,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
 0x02057FE8,arm9_main,146,,game,misc,,,auto,described,guess,state update on a counter byte in *off_205807C (bitmask test via sub_20503CC); when the counter exceeds 8 sets word +16 to 11 and returns 1. Probably menu/selection stepping.
 0x02058090,arm9_main,12,,game,misc,,,auto,described,guess,clears a byte at *off_205809C+dword_20580A0 and returns that offset value.
 0x020580A4,arm9_main,122,,game,misc,,,auto,described,guess,"probably input/menu event step: if state at *off_2058120 is 1 and bitmask matches, sets event word +16 to 14; otherwise calls sub_20503CC with a word from +dword_205812C."
@@ -2555,7 +2555,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02061FB8,arm9_main,16,,game,race scene frame / fade / init (0x02061874-0x02063800),,u32,auto,described,guess,getter: field +4 of struct at 0x0217AA34
 0x02061FCC,arm9_main,24,,game,race scene frame / fade / init (0x02061874-0x02063800),,void,auto,described,guess,sets a halfword global to 1 then tail-calls a function pointer
 0x02061FEC,arm9_main,16,,game,race scene frame / fade / init (0x02061874-0x02063800),,u32,auto,described,guess,getter: signed halfword global
-0x02062000,arm9_main,4,nullsub_24,game,race scene frame / fade / init (0x02061874-0x02063800),,void,auto,named,guess,guess: part of the race scene frame / fade / init (0x02061874-0x02063800) code (address neighbours)
+0x02062000,arm9_main,4,record_scene_do_nothing,game,race scene frame / fade / init (0x02061874-0x02063800),,void,auto,named,guess,guess: part of the race scene frame / fade / init (0x02061874-0x02063800) code (address neighbours)
 0x02062004,arm9_main,108,,game,race scene frame / fade / init (0x02061874-0x02063800),,u64,auto,described,guess,"race scene teardown: frees kart/camera objects (sub_20848FC), clears pointers, copies saved flag"
 0x02062078,arm9_main,456,,game,race scene frame / fade / init (0x02061874-0x02063800),a2:u32,void,auto,described,guess,"draws the 3D race scene: camera, two lights, kart/course/objects draw calls via sub_1FF9048, then effects and HUD 3D parts"
 0x02062254,arm9_main,44,,game,race scene frame / fade / init (0x02061874-0x02063800),a0:u32,void,auto,described,guess,stores 3 halfwords from a1 (light/ambient colour or direction) into race state +64/+66/+68
@@ -2596,7 +2596,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020641F0,arm9_main,1220,,game,kart damage,a0:u32,void,auto,described,likely,"| [`KartDamage::end_tick`] | `sub_1FFA4B4` (tail, spin), `sub_20641F0` (the flipped body) |"
 0x020646C0,arm9_main,48,,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",a0:u32,,auto,described,guess,kart per-tick: ghost recorder update then sub_1FFCC50
 0x020646F0,arm9_main,744,,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)","a0:u32, a1:u32, a2:u32",u64,auto,described,guess,"initialises kart start position/orientation from start grid (or fixed table in mode 5), snaps to ground by KCL test, builds rotation matrices"
-0x020649E8,arm9_main,4,nullsub_26,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",,,auto,named,guess,"guess: part of the kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct) code (address neighbours)"
+0x020649E8,arm9_main,4,kart_do_nothing,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",,,auto,named,guess,"guess: part of the kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct) code (address neighbours)"
 0x020649EC,arm9_main,808,,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)","a0:u32, a1:u32",void,auto,described,guess,"kart object init: picks per-mode update/draw function pointers (+524..+544), links vectors/matrices, init camera-follow, animation, sound, etc."
 0x02064D44,arm9_main,24,,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",a0:u32,,auto,described,guess,"calls sub_1FFC064 with kart +452, +140, size 1024 (copy/transform kart matrix)"
 0x02064D60,arm9_main,464,,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)","a0:u32, a1:u32",void,auto,described,guess,"kart orientation update: blends yaw toward target, builds rotation matrices from lean/drift angles"
@@ -2639,7 +2639,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02067F94,arm9_main,252,,game,kart damage,"a0:u32, a1:u32, a3:u32",,auto,described,likely,"reaction 10, damage state 5 (sub_206A980)"
 0x02068094,arm9_main,76,,game,kart damage,"a0:u32, a2:u32, a3:u32",,auto,described,likely,"reaction 9, run over (sub_206B020)"
 0x020680E0,arm9_main,252,,game,kart damage,"a0:u32, a1:u32, a3:u32",,auto,described,likely,"reaction 8, blown away (sub_206ADD0)"
-0x020681E0,arm9_main,4,nullsub_34,game,,,,auto,named,,
+0x020681E0,arm9_main,4,kart_do_nothing_2,game,,,,auto,named,,
 0x020681E4,arm9_main,12,,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",a1:u32,,auto,described,guess,"damage handler stub: *a2 = 0, returns 0"
 0x020681F0,arm9_main,580,,game,effects,"a0:u32, a2:u32, a3:u32",u64,auto,described,likely,mini-turbo countersteer charge transitions: stage 2 blue flare 126 and SE 210; stage 3 switches wheel effects and starts red flares 22/23 when drift contact allows
 0x02068440,arm9_main,84,,game,CPU driver,"a0:u32, a1:u32, a3:u32",void,auto,described,likely,"mini-turbo at once (`sub_2068440(kart, 3)`)."
@@ -2752,10 +2752,10 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02072D84,arm9_main,296,,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)","a0:u32, a1:u32, a3:u32",u64,auto,described,guess,"kart invincibility (star/mega) decay tick: scales +1212, counts +960 frames, fires item-end sounds at frames 22/25/85, ends after 120"
 0x02072EB8,arm9_main,1008,,game,effects,a0:u32,,auto,described,likely,"respawn placement: checkpoint JGPT (battle cycles the respawn index; helper returns the battle route pointer), SDK quantized yaw, per-racer 30-unit side/forward grid offsets except mode1 time trial, pitch (-along*sinX) and roll (side*sinZ) height adjustments, then +40 units. Placement and reset yaw match306 controlled original calls (102 time-trial /204 spread) in the hand port; native bridge wired. Rescue timing/visuals and full reset parity remain open"
 0x020732D8,arm9_main,252,,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",a0:u32,void,auto,described,guess,"kart ""finished/falling"" tick: sets kart state byte, if flag 0x20 runs sub_2068B98 else plays 25-frame scale ramp on visual scales"
-0x020733E8,arm9_main,4,nullsub_36,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",,,auto,named,guess,"guess: part of the kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct) code (address neighbours)"
+0x020733E8,arm9_main,4,kart_do_nothing_3,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",,,auto,named,guess,"guess: part of the kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct) code (address neighbours)"
 0x020733EC,arm9_main,568,,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",a0:u32,,auto,described,guess,"kart object creation: sets update hook, init flags, sound, allocates HUD struct (344 bytes) and net struct (184 bytes), registers collision handles"
 0x02073630,arm9_main,592,,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",,void,auto,described,guess,builds the kart-vs-object reaction handler tables at 0x0217ABF8 / 0x0217AC34 (15 entries each) by game/course mode; also sets mega-size constant
-0x020738F4,arm9_main,4,nullsub_37,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",,,auto,named,guess,"guess: part of the kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct) code (address neighbours)"
+0x020738F4,arm9_main,4,kart_do_nothing_4,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",,,auto,named,guess,"guess: part of the kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct) code (address neighbours)"
 0x020738F8,arm9_main,12,,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",a0:u32,u32,auto,described,guess,abs(x): returns absolute value of a1
 0x02073904,arm9_main,1244,,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",a0:u32,void,auto,described,guess,"camera noise/shake: advances 64-bit LCG state, builds two jitter vectors from camera right/up axes and low-pass filters them into camera position/target"
 0x02073E04,arm9_main,72,,game,"kart update / draw / init (0x02063830-0x02065xxx; kart +0x80 pos, +0x74 id, +0x7c flags, +0x514 sub-struct)",a0:u32,u32,auto,described,guess,"camera helper: dot of (point - camera eye) with camera axis, scaled by halfword +620"
@@ -2962,7 +2962,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0207CA60,arm9_main,72,,game,misc,"a0:u32, a1:u32",,auto,described,guess,decrements timer at result+2; when it reaches 0 calls sub_207D194; probably CPU item timer variant
 0x0207CAA8,arm9_main,88,,game,misc,"a0:u32, a1:u32",,auto,described,guess,dispatches on racer kind at row+96: if 3 calls off_207CB04 else off_207CB08; thin dispatch
 0x0207CB0C,arm9_main,88,,game,misc,"a0:u32, a1:u32",,auto,described,guess,dispatches on racer kind at row+96: if 4 calls off_207CB68 else off_207CB6C; thin dispatch
-0x0207CB70,arm9_main,4,nullsub_38,game,,,,auto,named,,
+0x0207CB70,arm9_main,4,cpu_do_nothing,game,,,,auto,named,,
 0x0207CB74,arm9_main,256,,game,CPU driver,"a0:u32, a1:u32, a3:u32",,auto,described,likely,`sub_207CC74` / `sub_207CB74`: only when within 20 degrees of the target.
 0x0207CC74,arm9_main,256,,game,CPU driver,"a0:u32, a1:u32, a3:u32",,auto,described,likely,`sub_207CC74` / `sub_207CB74`: only when within 20 degrees of the target.
 0x0207CD74,arm9_main,1052,,game,CPU driver,"a0:u32, a1:u32",void,auto,described,likely,"`sub_207D35C`: throw, aimed by place (`sub_207CD74`)."
@@ -3225,7 +3225,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02089E68,arm9_main,96,,game,misc,a0:u32,,auto,described,guess,"probably per-frame timer step: decrements the halfword at *result, sets result[1] = scaled value by dword_2089EC8, and clears the word at +8 once the timer"
 0x02089ECC,arm9_main,36,,game,misc,a0:u32,,auto,described,guess,"probably initializes a 12-byte record: halfwords 10 and 12, a halfword from dword_2089EF0, and int 1 at +8."
 0x02089EF4,arm9_main,164,,game,misc,"a0:u32, a1:u32, a3:u32",u64,auto,described,guess,"probably sets the race-phase state at off_2089F98+1852 (9 = finished); on a state change calls sub_208A31C, resets the counter at +1856, and for states 1/3"
-0x02089F9C,arm9_main,4,nullsub_20,game,misc,,void,auto,named,guess,guess: part of the misc code (address neighbours)
+0x02089F9C,arm9_main,4,phase_do_nothing,game,misc,,void,auto,named,guess,guess: part of the misc code (address neighbours)
 0x02089FA0,arm9_main,556,,game,misc,,void,auto,described,guess,"probably per-frame render setup: copies the camera matrix from sub_21471BC into off_208A1CC; if state is not 9, loops over the record list calling sub_214AD4C"
 0x0208A218,arm9_main,252,,game,misc,a3:u32,void,auto,described,guess,probably per-frame phase tick: advances the counter at +1856 and moves state to 9 when it exceeds +1858; calls sub_2087DE0 on up to three child objects per
 0x0208A31C,arm9_main,320,,game,misc,"a0:u32, a3:u32",void,auto,described,guess,"probably sets the phase/animation state: stores table entry a1 (off_208A45C+4*a1) at struct+32, sets mode +1852 = a1, and for each entry calls sub_2087F84 with"
@@ -3259,7 +3259,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0208B934,arm9_main,904,,game,,a0:u32,void,auto,unknown,,
 0x0208BD04,arm9_main,20,,game,misc,a0:u32,,auto,described,guess,thunk; calls function pointer off_208BD1C with object *off_208BD18 and a1
 0x0208BD20,arm9_main,32,,game,misc,a0:u32,,auto,described,guess,probably object init: sub_207E35C(a1) then sub_207D6A4 on a1+232
-0x0208BD40,arm9_main,4,nullsub_27,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
+0x0208BD40,arm9_main,4,cpu_node_do_nothing,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
 0x0208BD44,arm9_main,120,,game,misc,"a0:u32, a1:u32",,auto,described,guess,"probably kart-object init for slot a2: sub_207A974 lookup, zeroes a1+340/+276/+280, sub_207E400, sub_207D814, sets kart flag 0x40 at +124 on a global mismatch"
 0x0208BDC0,arm9_main,32,,game,misc,a0:u32,,auto,described,guess,probably object teardown: sub_207E4A4(a1) then sub_207D6A4 on a1+232
 0x0208BDE0,arm9_main,32,,game,misc,"a0:u32, a1:u32",,auto,described,guess,probably object release: sub_207E564(a1) then returns sub_207D7E4(a1+232)
@@ -3371,7 +3371,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0208FBA0,arm9_main,260,,game,items,"a0:u32, a1:u32",,auto,described,guess,"CPU item handler: rank-random throw direction, else aim-flag/angle based throw direction"
 0x0208FCAC,arm9_main,112,,game,items,"a0:u32, a1:u32",,auto,described,guess,CPU item handler: aim-flag and angle test selects throw direction (sub_207C548 / sub_207C47C)
 0x0208FD24,arm9_main,88,,game,items,"a0:u32, a1:u32",,auto,described,guess,dispatch by kart state (kart +0x60 == 4) to one of two item callbacks via function pointers
-0x0208FD88,arm9_main,4,nullsub_39,game,items,,,auto,named,guess,guess: part of the items code (address neighbours)
+0x0208FD88,arm9_main,4,cpu_throw_do_nothing,game,items,,,auto,named,guess,guess: part of the items code (address neighbours)
 0x0208FDCC,arm9_main,80,,game,items,"a0:u32, a1:u32",,auto,described,guess,"CPU item handler (second wait-timer variant): when timer at +0 expired and kart +0x70 below 40960, uses item (sub_207C6D0)"
 0x0208FE1C,arm9_main,60,,game,items,"a0:u32, a1:u32",,auto,described,guess,"CPU item handler: when timer at +0 expired, uses item (sub_207C614)"
 0x0208FE58,arm9_main,160,,game,items,"a0:u32, a1:u32",,auto,described,guess,"CPU item handler: when timer expired, rank-random picks throw direction"
@@ -3644,7 +3644,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0209AF80,arm9_main,20,,game,map objects,a0:u32,u32,auto,described,guess,table lookup: first entry of sin/cos table at index angle>>4
 0x0209AF98,arm9_main,232,,game,map objects,a0:u32,,auto,described,likely,crab init (random first pause)
 0x0209B088,arm9_main,356,,game,map objects,"a0:u32, a1:u32",,auto,described,likely,"crab draw: body frame is walk clock +0xA8 >> 12, claw frame is idle clock +0xAC >> 12; draws crab and crab_hand independently, with body/claw roll matrices. Rust pattern_frames and native CrabPattern now consume the two clocks. Original update clocks/wait/RNG replayed across 600 controlled calls in all four states; fresh draw-hook coverage remains unavailable."
-0x0209B1F8,arm9_main,4,nullsub_40,game,map objects,,,auto,named,guess,guess: part of the map objects code (address neighbours)
+0x0209B1F8,arm9_main,4,crab_do_nothing,game,map objects,,,auto,named,guess,guess: part of the map objects code (address neighbours)
 0x0209B1FC,arm9_main,92,,game,map objects,a0:u32,,auto,described,guess,"loads <rom string>, <rom string>, <rom string> and <rom string>"
 0x0209B270,arm9_main,208,,game,map objects,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,described,guess,crab class hit callback: on kind 1 computes push away from the hitting kart/object (sub_209B388)
 0x0209B344,arm9_main,68,,game,effects,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,described,likely,"crab kart callback: code 1 -> sub_209B388 with kart position, travel (+0x68), velocity"
@@ -3708,13 +3708,13 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0209CF34,arm9_main,1084,,game,"model wrapper / class allocation helpers, berry & cream (cream cake), bound, sun (sub_209bd90-209d84c)","a1:u32, a2:u32",,auto,described,guess,"sun tick: waits for kart proximity or timer, follows path, bobbing; sounds 546/5625"
 0x0209D394,arm9_main,100,,game,"model wrapper / class allocation helpers, berry & cream (cream cake), bound, sun (sub_209bd90-209d84c)","a0:u32, a1:u32, a2:u32, a3:u32",,auto,described,guess,per-object init loop: sets timer +0xA8 from class by game mode (1 or 5)
 0x0209D3FC,arm9_main,476,,game,"model wrapper / class allocation helpers, berry & cream (cream cake), bound, sun (sub_209bd90-209d84c)","a0:u32, a1:u32",,auto,described,guess,"sun draw: matrix, circular offset using angle tables, scale, model draw with LOD"
-0x0209D5E8,arm9_main,4,nullsub_41,game,"model wrapper / class allocation helpers, berry & cream (cream cake), bound, sun (sub_209bd90-209d84c)",,,auto,named,guess,"guess: part of the model wrapper / class allocation helpers, berry & cream (cream cake), bound, sun (sub_209bd90-209d84c) code (address neighbours)"
+0x0209D5E8,arm9_main,4,class_kind_do_nothing,game,"model wrapper / class allocation helpers, berry & cream (cream cake), bound, sun (sub_209bd90-209d84c)",,,auto,named,guess,"guess: part of the model wrapper / class allocation helpers, berry & cream (cream cake), bound, sun (sub_209bd90-209d84c) code (address neighbours)"
 0x0209D5EC,arm9_main,80,,game,"model wrapper / class allocation helpers, berry & cream (cream cake), bound, sun (sub_209bd90-209d84c)",a0:u32,,auto,described,guess,"loads <rom string>, <rom string> and <rom string>"
 0x0209D650,arm9_main,64,,game,"model wrapper / class allocation helpers, berry & cream (cream cake), bound, sun (sub_209bd90-209d84c)",a0:u32,,auto,described,guess,"object init: path follower start (sub_20D7DA8), spawns child (sub_20AC588), zero velocity"
 0x0209D694,arm9_main,324,,game,"model wrapper / class allocation helpers, berry & cream (cream cake), bound, sun (sub_209bd90-209d84c)","a0:u32, a1:u32",void,auto,described,guess,spawns an object at a position with velocity (lifetime 450 frames) from the pool
 0x0209D800,arm9_main,60,,game,"model wrapper / class allocation helpers, berry & cream (cream cake), bound, sun (sub_209bd90-209d84c)",,,auto,described,guess,allocates actor-family class (sub_209BF70) for the object (ids 397 / 406)
 0x0209D84C,arm9_main,1248,,game,"model wrapper / class allocation helpers, berry & cream (cream cake), bound, sun (sub_209bd90-209d84c)",a1:u32,,auto,described,guess,"falling-object tick: state 0 countdown then sound, state 1 falls with gravity -410 and KCL ground test (sub_1FFDEE4)"
-0x0209DD40,arm9_main,4,nullsub_42,game,,,,auto,named,,
+0x0209DD40,arm9_main,4,sun_fireball_do_nothing,game,,,,auto,named,,
 0x0209DD44,arm9_main,160,,game,map objects,"a0:u32, a2:u32, a3:u32",,auto,described,guess,"object hit callback: on hit kind 1 (if not already hit) sets flags, timer 360, pops up (vy 12288), sets two child bounds"
 0x0209DDEC,arm9_main,212,,game,map objects,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,described,likely,0x1AE class callback
 0x0209DECC,arm9_main,48,,game,map objects,a0:u32,,auto,described,guess,"marks object flag, deletes object and frees its slot"
@@ -3794,7 +3794,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020A1B6C,arm9_main,352,,game,map objects,a0:u32,void,auto,described,guess,bubble ranking up: swaps rank values with lower-ranked racers that now score lower
 0x020A1CD8,arm9_main,252,,game,map objects,a0:u32,u32,auto,described,guess,points for a racer by placement: formula depends on mode (2 or 4); clamps to 1..3
 0x020A1DDC,arm9_main,88,,game,map objects,"a0:u32, a2:u32, a3:u32",void,auto,described,guess,clears column a1 of the pairwise records (+0x24) for all racers
-0x020A1E3C,arm9_main,4,nullsub_25,game,map objects,,void,auto,named,guess,guess: part of the map objects code (address neighbours)
+0x020A1E3C,arm9_main,4,racer_kart_do_nothing,game,map objects,,void,auto,named,guess,guess: part of the map objects code (address neighbours)
 0x020A1E40,arm9_main,160,,game,map objects,"a0:u32, a1:u32",void,auto,described,guess,sets racer team/index (+0x44) from kart +0x78 when kart condition holds
 0x020A1EE4,arm9_main,724,,game,map objects,"a0:u32, a1:u32, a3:u32",u32,auto,described,guess,"pairwise hit tracking between racers a1 and a2: updates counts, triggers score callbacks"
 0x020A21BC,arm9_main,68,,game,effects,"a0:u32, a1:u32, a2:u32, a3:u32",void,auto,described,guess,"if a2 non-zero, calls score-change callback stored at global +0x39C (if set), returns a1"
@@ -3883,7 +3883,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020A78B0,arm9_main,20,,game,"battle mode: balloons (<rom string>), shine runners (shine16), pokey (0x1b2) (sub_20a3948-20a7894)",a0:u32,u32,auto,described,guess,table lookup: first entry of sin/cos table at index angle>>4
 0x020A78C8,arm9_main,244,,game,"battle mode: balloons (<rom string>), shine runners (shine16), pokey (0x1b2) (sub_20a3948-20a7894)","a0:u32, a2:u32, a3:u32",,auto,described,guess,"Pokey per-object init loop: 4 body segments, wave phases and speed from path length (class +0x28)"
 0x020A79C4,arm9_main,1248,,game,map objects,"a0:u32, a1:u32",,auto,described,likely,"Pokey (0x1B2) draw: 3 body sprites + head, 10 up then 20 apart"
-0x020A7EB0,arm9_main,4,nullsub_44,game,,,,auto,named,,
+0x020A7EB0,arm9_main,4,pokey_do_nothing,game,,,,auto,named,,
 0x020A7EB4,arm9_main,84,,game,misc,a0:u32,,auto,described,guess,"probably creates two object instances via sub_209BD08 (from off_20A7F08 and off_20A7F10), stores them at off_20A7F0C/off_20A7F14, initializes both via"
 0x020A7F18,arm9_main,160,,game,misc,"a0:u32, a2:u32, a3:u32",,auto,described,guess,"probably item/hit handler: if *a3==1 calls sub_20A8098 and ORs flags from off_20A7FB8/FBC into a1+2; else plays a sound if a1+164 is 0, sets a1+164=60"
 0x020A7FC4,arm9_main,176,,game,effects,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,described,likely,Pokey kart callback: code 1 -> sub_20A8098 + no-contact flags; else the bump sound and 60-tick cooldown
@@ -3897,7 +3897,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020A9268,arm9_main,2000,,game,misc,"a1:u32, a2:u32, a3:u32",,auto,described,likely,"# Iron ball (`sub_20A9268` tick, `sub_20A9A5C` init)"
 0x020A9A5C,arm9_main,480,,game,misc,a0:u32,,auto,described,likely,"# Iron ball (`sub_20A9268` tick, `sub_20A9A5C` init)"
 0x020A9C54,arm9_main,120,,game,misc,"a1:u32, a3:u32",,auto,described,guess,"probably per-object update: if obj+300 set and obj+120 masked is below dword_20A9CCC and obj+280 is 1..0x1C, calls sub_20E53AC on obj+232; else returns the value."
-0x020A9CD0,arm9_main,4,nullsub_45,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
+0x020A9CD0,arm9_main,4,iron_ball_do_nothing,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
 0x020A9CD4,arm9_main,188,,game,misc,"a0:u32, a1:u32",,auto,described,guess,"probably draw/submit routine for object a2: sub_1FF9048 writes params (ids 20,25,26,27), sub_20E6CF8(a2+4), a color lookup via sub_2146D60 from off_20A9D90, then sub_209BB2C."
 0x020A9D98,arm9_main,16,,game,misc,,,auto,described,guess,thin wrapper calling off_20A9DAC with a1 and *off_20A9DA8.
 0x020A9DB0,arm9_main,44,,game,misc,a0:u32,,auto,described,guess,"creates an object via sub_209BD08(a1, off_20A9DDC), stores it in *off_20A9DE0, and initialises it with sub_209B940(obj, 63)."
@@ -4005,13 +4005,13 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020AC9C8,arm9_main,44,,game,misc,a0:u32,,auto,described,guess,"allocates an object via sub_209BD08(a1, off_20AC9F4), stores pointer in *off_20AC9F8, and initialises it with sub_209B940(obj, 63)."
 0x020AC9FC,arm9_main,12,,game,misc,,,auto,described,guess,thunk: calls off_20ACA04 with a1.
 0x020ACA08,arm9_main,22,,game,misc,a0:u32,,auto,described,guess,"if a1 non-null, sets its halfword +4 to 11 and calls sub_2105E98 (stops/fades a sound handle)."
-0x020ACA20,arm9_main,2,nullsub_46,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
+0x020ACA20,arm9_main,2,title_do_nothing,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
 0x020ACA24,arm9_main,118,,game,misc,a0:u32,,auto,described,guess,"probably chooses a sound id from a 5-entry table copied from off_20ACA9C based on state at *off_20ACAA0+84, sets a1+4 to it, and plays it via sub_2105E98."
 0x020ACAA4,arm9_main,16,,game,misc,a0:u32,void,auto,described,guess,setter: stores a1 into *off_20ACAB4+116.
 0x020ACAB8,arm9_main,16,,game,misc,a0:u32,void,auto,described,guess,setter: stores a1 into *off_20ACAC8+32.
-0x020ACACC,arm9_main,2,nullsub_47,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
+0x020ACACC,arm9_main,2,hud_do_nothing,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
 0x020ACAD0,arm9_main,42,,game,misc,,,auto,described,guess,"probably chooses and starts a track/sound: calls sub_20ADAF8 and sub_20AE488, stores result at *off_20ACAFC+96, and calls sub_20ADAD0 when the first value is 10 or more before sub_20ACFF4."
-0x020ACB00,arm9_main,8,j_nullsub_48,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
+0x020ACB00,arm9_main,8,hud_do_nothing_2,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
 0x020ACB08,arm9_main,178,,game,misc,,,auto,described,guess,"probably fills a 15 x 2 tile grid (halfword +4 per 64-byte row) with value 248 or sub_20AE4C0 results, then calls sub_20ACFF4 with a computed entry from sub_20ADAD0."
 0x020ACBC0,arm9_main,36,,game,misc,,u32,auto,described,guess,returns bit 0 of byte +49 of the object at *off_20ACBE4 (boolean flag getter).
 0x020ACBE8,arm9_main,8,,game,misc,a0:u32,u32,auto,described,guess,returns u16 at +6 of its argument (field getter).
@@ -4026,12 +4026,12 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020ACEF4,arm9_main,8,,game,misc,,u32,auto,described,guess,"trivial stub, returns constant 8."
 0x020ACF04,arm9_main,58,,game,misc,,void,auto,described,guess,"switches on state +84 of *off_20ACF40: calls sub_2105AC0 with 9 for states 0-2, 8 for states 3-4."
 0x020ACF44,arm9_main,162,,game,misc,,,auto,described,guess,"fills a 15+2 entry list (64-byte stride, u16 at +4) at +104 of *off_20ACFE8 with sub_20AE4C0 values (zeros if sub_20ADAF8() >= 10), then sub_20ADAD0(2,8)."
-0x020ACFEC,arm9_main,8,j_nullsub_48_0,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
+0x020ACFEC,arm9_main,8,hud_do_nothing_3,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
 0x020ACFF4,arm9_main,42,,game,misc,,void,auto,described,guess,"calls sub_20AD028, then sub_2124C30 with fields of *off_20AD020 (+104, +108, +116, +168) and offset dword_20AD024 (display commit)."
 0x020AD028,arm9_main,450,,game,misc,,void,auto,described,guess,"probably builds a 2-layer tile/sprite buffer from *off_20AD1EC state, calls sub_2124100 for layers 0 and 1, switch on state +84 sets per-cell flags."
-0x020AD230,arm9_main,2,nullsub_48,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
+0x020AD230,arm9_main,2,hud_do_nothing_4,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
 0x020AD234,arm9_main,42,,game,misc,,,auto,described,guess,"threshold is 107 if *(off_20AD260+80) is 0, else 0; calls sub_20ADAD0(1,8) when sub_20ADAF8() >= threshold, then tail-calls sub_20AD268."
-0x020AD264,arm9_main,2,nullsub_49,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
+0x020AD264,arm9_main,2,hud_do_nothing_5,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
 0x020AD268,arm9_main,110,,game,misc,,void,auto,described,guess,"probably timed fade/transition: frame counter at +100 of *off_20AD2D8, sub_20AD2F0 calls for frames below 107, at 107 sets +80 = 1 and calls sub_20AD2DC(1)."
 0x020AD2DC,arm9_main,16,,game,misc,a0:u32,void,auto,described,guess,stores its argument into *(*off_20AD2EC) and returns it (setter).
 0x020AD2F0,arm9_main,56,,game,misc,"a0:u32, a1:u32, a2:u32, a3:u32",void,auto,described,guess,"wrapper of sub_214A40C(dword_20AD328, a1..a4), probably an engine A display window/blend call."
@@ -4530,11 +4530,11 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020CAE24,arm9_main,16,,game,"minimap marker lists, player order list, and the ""choises"" choice menu (0x020c7d8c-0x020cae24)",a0:u32,void,auto,described,guess,setter: choice menu state +0x74 = value
 0x020CAE38,arm9_main,24,,game,choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec),,u32,auto,described,guess,"getter: bit 2 of choice-menu state +0x1C, sign-extended (flag)"
 0x020CAE54,arm9_main,16,,game,choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec),,u32,auto,described,guess,getter: choice menu state +0x20
-0x020CAE68,arm9_main,2,nullsub_50,game,choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec),,,auto,named,guess,guess: part of the choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec) code (address neighbours)
+0x020CAE68,arm9_main,2,choice_menu_do_nothing,game,choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec),,,auto,named,guess,guess: part of the choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec) code (address neighbours)
 0x020CAE6C,arm9_main,10,,game,choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec),a0:u32,,auto,described,guess,sets u16 +4 of record to 13 if record non-null
-0x020CAE78,arm9_main,2,nullsub_51,game,choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec),,,auto,named,guess,guess: part of the choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec) code (address neighbours)
+0x020CAE78,arm9_main,2,choice_menu_do_nothing_2,game,choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec),,,auto,named,guess,guess: part of the choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec) code (address neighbours)
 0x020CAE7C,arm9_main,10,,game,choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec),a0:u32,,auto,described,guess,sets u16 +4 of record to 0 if record non-null
-0x020CAE88,arm9_main,2,nullsub_52,game,choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec),,,auto,named,guess,guess: part of the choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec) code (address neighbours)
+0x020CAE88,arm9_main,2,choice_menu_do_nothing_3,game,choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec),,,auto,named,guess,guess: part of the choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec) code (address neighbours)
 0x020CAE8C,arm9_main,98,,game,choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec),,,auto,described,guess,copies an 11-word table (message ids) to stack and picks a message by mode; draws it
 0x020CAF00,arm9_main,8,,game,choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec),,,auto,described,guess,thunk to function pointer
 0x020CAF08,arm9_main,122,,game,choice menu (cont.) and main menu screen manager (0x020cae38-0x020cc5ec),,,auto,described,guess,choice screen layout A: sets sprite scroll values (-40) and 15 sprite-entry x positions (240) when option count >= 10
@@ -4783,7 +4783,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020D1158,arm9_main,52,,game,misc,a0:u32,u32,auto,described,guess,thin wrapper; indirect call off_20D1160().
 0x020D118C,arm9_main,8,,game,misc,,u32,auto,described,guess,trivial getter returning dword_20D1194.
 0x020D1198,arm9_main,252,,game,misc,a0:u32,void,auto,described,guess,"clears a bit in MEMORY[0x4000000], then builds two cell-OBJ copies with sub_20B837C and sub_20224E0 at a1+8*count; updates the count at a1+1024."
-0x020D1298,arm9_main,4,nullsub_22,game,misc,,void,auto,named,guess,guess: part of the misc code (address neighbours)
+0x020D1298,arm9_main,4,sound_do_nothing,game,misc,,void,auto,named,guess,guess: part of the misc code (address neighbours)
 0x020D129C,arm9_main,16,,game,misc,,void,auto,described,guess,take-and-null getter; returns global at off_20D12AC and clears it.
 0x020D12B0,arm9_main,44,,game,misc,,void,auto,described,guess,allocates 4 bytes via sub_2036BEC into *off_20D12DC from the heap handle of sub_20364E0.
 0x020D12E0,arm9_main,276,,game,misc,,void,auto,described,guess,"probably rebuilds a cell/OAM list from +12 via sub_20224E0 (limit 540), sets count at +1040, flushes with sub_200EE74, then sub_214CC04."
@@ -4797,7 +4797,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020D1A98,arm9_main,832,,game,misc,a0:u32,void,auto,described,guess,"draws up to five cell sprites with sub_20B85DC and sub_20224E0, count derived from a scaled value at *off_20D1DDC and dword_20D1DE0; updates count at a1+1024."
 0x020D1DE8,arm9_main,484,,game,misc,"a0:u32, a1:u32",void,auto,described,guess,"copies a 20-entry table from off_20D1FCC to the stack, writes OBJ placement/scale attributes for a2 (sub_20B4CEC, sub_20AE5C4, sub_20AE4C0)."
 0x020D1FD4,arm9_main,180,,game,misc,a0:u32,void,auto,described,guess,"gets value via sub_20B33F4; if state conditions hold, calls sub_20D1DE8, then sub_20D18D4 (count<10) or sub_20D1A98."
-0x020D2090,arm9_main,4,nullsub_23,game,misc,,void,auto,named,guess,guess: part of the misc code (address neighbours)
+0x020D2090,arm9_main,4,sprite_course_do_nothing,game,misc,,void,auto,named,guess,guess: part of the misc code (address neighbours)
 0x020D2094,arm9_main,16,,game,misc,,void,auto,described,guess,take-and-null getter; returns global at off_20D20A4 and clears it.
 0x020D20A8,arm9_main,200,,game,misc,,void,auto,described,guess,"allocates 40 bytes via sub_2036BEC into *off_20D2174, sets a mode field from state (5 -> 4, 3 with +28==2 -> +984 16-bit, else 0), sub_20B4CEC with scale 4096."
 0x020D2178,arm9_main,110,,game,misc,a0:u32,u32,auto,described,guess,"probably encodes a number into a digit bitmask: divides a1 by dword_20D21E8, 100 and 10 via sub_2133068 and returns OR of 1<<digit for each place."
@@ -4998,9 +4998,9 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020DAA10,arm9_main,140,,game,map objects,a0:u32,,auto,described,likely,"Goomba state 5 spring-back: velocity += (4096-squash)>>3, decay by 3481/4096, add to squash; elapsed >60 queues walking state 0 on next tick; exact 600-update runtime replay"
 0x020DAAA0,arm9_main,132,,game,goomba (kuribo),a0:u32,,auto,described,likely,"Goomba spring-back state 5 entry: plays recovery sound, clears collision-disabled bit 0, zeroes squash velocity without restoring squash height"
 0x020DAB2C,arm9_main,108,,game,goomba (kuribo),a0:u32,,auto,described,likely,Goomba flat state 4: respawning objects queue state 5 when elapsed >300 (302 update calls); one-shot objects decrement draw alpha +256 and remove at zero
-0x020DAB98,arm9_main,4,nullsub_53,game,,,,auto,named,,
+0x020DAB98,arm9_main,4,goomba_do_nothing,game,,,,auto,named,,
 0x020DAB9C,arm9_main,88,,game,map objects,a0:u32,,auto,described,likely,Goomba state 3 compression: squash *=3481/4096; below 819 queues flat state 4 on next tick
-0x020DABFC,arm9_main,4,nullsub_54,game,map objects,,,auto,named,guess,guess: part of the map objects code (address neighbours)
+0x020DABFC,arm9_main,4,goomba_do_nothing_2,game,map objects,,,auto,named,guess,guess: part of the map objects code (address neighbours)
 0x020DAC00,arm9_main,84,,game,map objects,a0:u32,,auto,described,likely,Goomba state 2 initial stretch: squash *=4710/4096; above 6144 queues compression state 3 on next tick (earlier squash-only label hid this initial stretch)
 0x020DAC58,arm9_main,24,,game,goomba (kuribo),a0:u32,,auto,described,likely,Goomba stretch state 2 entry sets collision-disabled bit 0
 0x020DAC74,arm9_main,368,,game,goomba (kuribo),a0:u32,,auto,described,guess,"Goomba corpse physics: gravity -1024 per tick, sphere vs KCL ground (sub_1FFDEE4), snaps up and bounces; blends orientation, caps at 180"
@@ -5028,7 +5028,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020DC308,arm9_main,56,,game,chain chomp (wanwan) and chain/stake,,,auto,described,guess,loads <rom string> and <rom string> (Chain Chomp model and shadow)
 0x020DC354,arm9_main,204,,game,map objects,a0:u32,,auto,described,likely,Chain Chomp state 5 path walk
 0x020DC428,arm9_main,20,,game,effects,a0:u32,,auto,described,likely,"Chomp state 5 enter: pitch 0x555, slerp rate 0x1C2"
-0x020DC444,arm9_main,4,nullsub_55,game,,,,auto,named,,
+0x020DC444,arm9_main,4,chomp_do_nothing,game,,,,auto,named,,
 0x020DC448,arm9_main,32,,game,chain chomp (wanwan) and chain/stake,a0:u32,,auto,described,guess,uncertain: Chain Chomp init constants: sets +0xE8/+0xEC to 0x555/0x1C2 and linked object +0xA8 to 0x599
 0x020DC474,arm9_main,356,,game,map objects,a0:u32,,auto,described,likely,Chain Chomp state 3 return toward the stake
 0x020DC5DC,arm9_main,32,,game,map objects,a0:u32,,auto,described,likely,Chain Chomp state 3 enter
@@ -5112,11 +5112,11 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020DFF70,arm9_main,24,,game,items,a0:u32,u32,auto,described,likely,is a lava block (id 202)
 0x020DFF88,arm9_main,24,,game,items,a0:u32,void,auto,described,guess,tail thunk: calls sub_20E1E38 with the block render object (0x0217B764) and callback sub_20E1DEC
 0x020DFFAC,arm9_main,168,,game,"goomba squash dispatcher (codex, 2026-10-08)",a0:u32,,auto,described,likely,sliding block state 2: slow down on a sine
-0x020E0058,arm9_main,4,nullsub_56,game,"goomba squash dispatcher (codex, 2026-10-08)",,,auto,named,guess,"guess: part of the goomba squash dispatcher (codex, 2026-10-08) code (address neighbours)"
+0x020E0058,arm9_main,4,block_do_nothing,game,"goomba squash dispatcher (codex, 2026-10-08)",,,auto,named,guess,"guess: part of the goomba squash dispatcher (codex, 2026-10-08) code (address neighbours)"
 0x020E005C,arm9_main,156,,game,"goomba squash dispatcher (codex, 2026-10-08)",a0:u32,,auto,described,likely,"sliding block state 1: cruise, brake before a stop"
 0x020E00F8,arm9_main,52,,game,items,a0:u32,,auto,described,guess,copies +0x168 to +0x148 and sets +0x154 = value * table entry (+0x34 of 84-byte records at *(+0x144))
 0x020E012C,arm9_main,188,,game,"goomba squash dispatcher (codex, 2026-10-08)",a0:u32,,auto,described,likely,sliding block state 0: speed up on a sine over the first 1/16
-0x020E01EC,arm9_main,4,nullsub_57,game,"goomba squash dispatcher (codex, 2026-10-08)",,,auto,named,guess,"guess: part of the goomba squash dispatcher (codex, 2026-10-08) code (address neighbours)"
+0x020E01EC,arm9_main,4,block_do_nothing_2,game,"goomba squash dispatcher (codex, 2026-10-08)",,,auto,named,guess,"guess: part of the goomba squash dispatcher (codex, 2026-10-08) code (address neighbours)"
 0x020E01F0,arm9_main,328,,game,"goomba squash dispatcher (codex, 2026-10-08)","a1:u32, a2:u32, a3:u32",,auto,described,likely,"sliding block tick (waits at points, state machine for the speed curve)"
 0x020E0340,arm9_main,84,,game,misc,,,auto,described,guess,"Heap-allocates a 40-byte object, copies a 40-byte template from off_20E0398 into it, stores the pointer in off_20E0394, calls sub_20E6F50 on the global, returns the pointer."
 0x020E039C,arm9_main,84,,game,misc,,,auto,described,guess,"Heap-allocates a 44-byte object, copies a 44-byte template from off_20E03F4 into it, stores pointer in off_20E03F0, calls sub_20D49D8 on it, returns the pointer."
@@ -5157,7 +5157,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020E2FE4,arm9_main,304,,game,"final review rows in 0x020d-0x020f and 0x0213 (t016j review, haiku-t016)","a0:u32, a1:u32, a2:u32, a3:u32",,auto,described,likely,"event handler for the code *a3 == 1: when a2 is set computes the direction from sub_21484D0 and stores the sign into +180, sets +20 = 0x4000, +144 = 6, +146 = 1, ORs the flag at off_20E3114 and calls sub_20F8DDC; otherwise the same with the object's own position"
 0x020E311C,arm9_main,276,,game,effects,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,described,likely,"Monty Mole kart callback: code 1 (star) -> state 6 knocked up 0x4000 rolling, code 2 -> state 7 (unless ghost racer, race config +112 == 2)"
 0x020E3238,arm9_main,100,,game,effects,a0:u32,,auto,described,likely,"Monty state 7 update: vy -= 614, below bottom -> state 5, roll +-1024"
-0x020E32A0,arm9_main,4,nullsub_58,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours)
+0x020E32A0,arm9_main,4,mole_do_nothing,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours)
 0x020E32A4,arm9_main,92,,game,effects,a0:u32,,auto,described,likely,"Monty state 6 update: roll +-1024, vy -= 1024, below bottom -> state 5"
 0x020E3300,arm9_main,24,,game,effects,a0:u32,,auto,described,likely,Monty state 6 enter: no-contact flag
 0x020E331C,arm9_main,28,,game,items,a0:u32,,auto,described,likely,"Monty Mole state 5 (hidden, wait)"
@@ -5194,11 +5194,11 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020E4320,arm9_main,60,,game,effects,a0:u32,u32,auto,described,likely,"is a turning platform (ids 203, 206, 208, 209)"
 0x020E435C,arm9_main,24,,game,misc,a0:u32,void,auto,described,guess,Calls off_20E4378 with table pointer and parameter
 0x020E4380,arm9_main,36,,game,effects,a0:u32,,auto,described,likely,turning platform state 3: rest; after rest ticks -> 0
-0x020E43A4,arm9_main,4,nullsub_59,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours)
+0x020E43A4,arm9_main,4,turning_platform_do_nothing,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours)
 0x020E43A8,arm9_main,128,,game,effects,a0:u32,,auto,described,likely,"turning platform state 2: factor -= step, yaw += factor*speed; after ramp: speed reversed -> 3"
 0x020E4428,arm9_main,12,,game,effects,a0:u32,,auto,described,likely,turning platform state 2 enter: factor 4096
 0x020E4434,arm9_main,60,,game,effects,a0:u32,,auto,described,likely,turning platform state 1: yaw += speed; after run ticks (if set) -> 2
-0x020E4470,arm9_main,4,nullsub_60,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours)
+0x020E4470,arm9_main,4,turning_platform_do_nothing_2,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours)
 0x020E4474,arm9_main,100,,game,effects,a0:u32,,auto,described,likely,"turning platform state 0: factor += step, yaw += factor*speed; after ramp -> 1"
 0x020E44D8,arm9_main,12,,game,effects,a0:u32,,auto,described,likely,turning platform state 0 enter: speed factor 0
 0x020E44E4,arm9_main,296,,game,effects,"a1:u32, a2:u32, a3:u32",,auto,described,likely,"turning platform tick: state machine, yaw delta x up axis as angular velocity (+0x124), matrix = RotY(yaw) x NKM matrix, position along -y by +0x104"
@@ -5243,11 +5243,11 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020E57F4,arm9_main,8,,game,misc,a3:u32,,auto,described,guess,returns byte *a4; trivial callback stub.
 0x020E57FC,arm9_main,48,,game,misc,"a0:u32, a1:u32, a3:u32",,auto,described,guess,if a2->+668 is 1 or 3 sets flag bits (*off_20E582C) in a1+120; returns byte *a4 (callback stub).
 0x020E5830,arm9_main,32,,game,misc,a0:u32,,auto,described,guess,"if timer +132 exceeds u16 +196 resets state (+144=0, +146=1); small expiry check."
-0x020E5850,arm9_main,4,nullsub_61,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
+0x020E5850,arm9_main,4,hand_rotation_do_nothing,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
 0x020E5854,arm9_main,100,,game,misc,a0:u32,,auto,described,likely,"Tick-Tock Clock's hands (0xCD): init `sub_20E5684`, turning `sub_20E5854`."
 0x020E58B8,arm9_main,12,,game,misc,a0:u32,,auto,described,guess,sets timer +200 to 0x4000; trivial init.
 0x020E58C4,arm9_main,56,,game,misc,a0:u32,,auto,described,guess,"per-frame: angle +126 += +198; if +194 nonzero and +132 exceeds it, sets state 2."
-0x020E58FC,arm9_main,4,nullsub_62,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
+0x020E58FC,arm9_main,4,hand_rotation_do_nothing_2,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
 0x020E5900,arm9_main,80,,game,misc,a0:u32,,auto,described,guess,per-frame: timer +200 += +204; angle +126 += scaled velocity; when +132 > +192 sets state 1.
 0x020E5950,arm9_main,12,,game,misc,a0:u32,,auto,described,guess,clears timer +200; trivial reset.
 0x020E595C,arm9_main,52,,game,misc,"a1:u32, a2:u32, a3:u32",,auto,described,guess,"per-frame update: ticks state machine (sub_2046B40 on +128), builds rotation vector from angle +126 (sub_20D77E0), converts to matrix at +40 (sub_1FFCCD0)."
@@ -5327,7 +5327,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020E8418,arm9_main,120,,game,misc,,,auto,described,guess,"Checks race progress, updates graphics Y scale value"
 0x020E84B0,arm9_main,648,,game,"final review rows in 0x020d-0x020f and 0x0213 (t016j review, haiku-t016)",,,auto,described,likely,"racer path-follow tick: the progress at *off_20E873C selects a pair of 16-bit entries from table off_20E8748 (index progress >> 4), interpolates the position, and calls sub_20EA1D4 at the end of the path (progress >= 0x10000)"
 0x020E8790,arm9_main,596,,game,"final review rows in 0x020d-0x020f and 0x0213 (t016j review, haiku-t016)",,,auto,described,likely,"curve-follower init like sub_20E82DC: sets the state word 2 at off_20E89E4, the flags at off_20E89E8..F8 to 1 and 0, and resets the sub-record at +12 of the child at off_20E89FC"
-0x020E8A74,arm9_main,4,nullsub_63,game,,,,auto,named,,
+0x020E8A74,arm9_main,4,obj_do_nothing,game,,,,auto,named,,
 0x020E8A78,arm9_main,60,,game,misc,,,auto,described,guess,"resets five global state words (first set to 4, others 0); trivial init."
 0x020E8AC8,arm9_main,2804,,game,"final review rows in 0x020d-0x020f and 0x0213 (t016j review, haiku-t016)",,void,auto,described,likely,"2.8 KB per-frame kart physics and course collision: runs KCL sphere probes on the kart and applies the wall, floor and item-box responses; skipped when the state at off_20E95BC +14 is 4"
 0x020E9658,arm9_main,396,,game,misc,,void,auto,described,guess,"Transforms coordinate system matrices, copies 12 values from source data"
@@ -5547,7 +5547,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020F6830,arm9_main,120,,game,"final review rows in 0x020d-0x020f and 0x0213 (t016j review, haiku-t016)","a0:u32, a1:u32, a2:u32",,auto,described,likely,"passing-kart wobble: when |size - target| squared < 429025, +0x100 = (|dot(a2,a3)| * 410 >> 12) >> 1 (Banana::nudge, not wired to kart contacts yet)"
 0x020F68B0,arm9_main,440,,game,kart,a0:u32,void,auto,described,likely,"(`sub_20F6A6C`, update `sub_20F68B0`) while its size springs up to full and settles."
 0x020F6A6C,arm9_main,356,,game,kart,"a0:u32, a1:u32",void,auto,described,likely,"(`sub_20F6A6C`, update `sub_20F68B0`) while its size springs up to full and settles."
-0x020F6BE4,arm9_main,4,nullsub_64,game,,,,auto,named,,
+0x020F6BE4,arm9_main,4,obj_do_nothing_2,game,,,,auto,named,,
 0x020F6BE8,arm9_main,608,,game,items,"a0:u32, a1:u32, a2:u32, a3:u32",void,auto,described,likely,"kart velocity/position update: projects the velocity against the surface normal (sub_214848C), subtracts the normal component, and normalises with sub_2039860 when the squared length >= 16"
 0x020F6E58,arm9_main,180,,game,items,a0:u32,void,auto,described,likely,"per-frame object move: rotates the direction vector +240 by sub_20397A8 (cross product) and sub_2147FD8 scaled by +268 (sign from +264); sets flag 0x80, subtracts 1024 from +96, applies sub_2148504, decrements the timer +216 and at <= 0 calls sub_20F0F70"
 0x020F6F10,arm9_main,176,,game,sound,"a0:u32, a1:u32, a2:u32",u64,auto,described,likely,"per-frame racer post-update: r = sub_20F7184(a1,0,0); if r <= 1 calls sub_20F91FC(a1, table value at off_20F6FC0 + 168*(+68) + 152); when r == 0 and +116 bit 0x8000000 is set and a2 != 0 and the racer id != 5, calls sub_20FE7A0(id, 3, a3, +78)"
@@ -5698,9 +5698,9 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020FDF64,arm9_main,156,,game,kart,a0:u32,,auto,described,likely,"use too), 1 resting (`sub_20FE120`), 2 explosion (`sub_20FE00C` / `sub_20FDF64`). The per-tick"
 0x020FE00C,arm9_main,260,,game,kart,a0:u32,,auto,described,likely,"use too), 1 resting (`sub_20FE120`), 2 explosion (`sub_20FE00C` / `sub_20FDF64`). The per-tick"
 0x020FE120,arm9_main,72,,game,kart,a0:u32,,auto,described,likely,"use too), 1 resting (`sub_20FE120`), 2 explosion (`sub_20FE00C` / `sub_20FDF64`). The per-tick"
-0x020FE168,arm9_main,4,nullsub_65,game,kart,,,auto,named,guess,guess: part of the kart code (address neighbours)
+0x020FE168,arm9_main,4,bob_omb_do_nothing,game,kart,,,auto,named,guess,guess: part of the kart code (address neighbours)
 0x020FE16C,arm9_main,224,,game,kart,a0:u32,,auto,described,likely,"next tick): 0 flight (`sub_20FE16C`, built on the flight function `sub_20F2DF0` that bananas"
-0x020FE264,arm9_main,4,nullsub_66,game,,,,auto,named,,
+0x020FE264,arm9_main,4,bob_omb_do_nothing_2,game,,,,auto,named,,
 0x020FE268,arm9_main,348,,game,"racer state handlers (t016 review, haiku-t016)","a0:u32, a1:u32",,auto,described,likely,"bob-omb launch (item type 2/3 handler): chooses the throw by the button flags (+0xEC & 0x20 = drop, 0x10 = hard throw, else plain) and calls sub_20F3150 with three stack arguments the decompile hides: base speed, upward speed, drop lift = (0x7800/0x5000/8602 drop, 0x9800/0x5000/8602 hard, 0x6000/0x5000/1434 plain); sets the item's +0x134 to min(0.12*kart speed + 0.2, 0.8) and plays SE 218"
 0x020FE3D8,arm9_main,112,,game,items,a0:u32,,auto,described,likely,"object init: sub_21471BC(+316), sub_2046BE8(+388, off_20FE448, 4), sub_2046BCC(+388, 0), +368 = 300, +372 = 0, +376 = 8 (u16), +380 = dword_20FE44C, +384 = 0, +364 = 0, +416 = 1, +408 = 0; returns 1"
 0x020FE450,arm9_main,10,,game,misc,,void,auto,described,guess,thin indirect call through off_20FE468 with args from data table entries
@@ -5749,11 +5749,11 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020FFC98,arm9_main,96,,game,effects,a0:u32,,auto,described,likely,"drum state 4: factor -= step, angle += max(factor*speed, 150); after the ramp -> 5"
 0x020FFCF8,arm9_main,12,,game,effects,a0:u32,,auto,described,likely,drum state 4 enter: factor 4096
 0x020FFD04,arm9_main,56,,game,effects,a0:u32,,auto,described,likely,drum state 3: angle += speed; after the run (setting 0 hi) -> 4
-0x020FFD3C,arm9_main,4,nullsub_67,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours)
+0x020FFD3C,arm9_main,4,pinball_drum_do_nothing,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours)
 0x020FFD40,arm9_main,84,,game,effects,a0:u32,,auto,described,likely,"drum state 2: factor += step, angle += factor*speed; after the ramp -> 3"
 0x020FFD94,arm9_main,12,,game,effects,a0:u32,,auto,described,likely,drum state 2 enter: speed factor 0
 0x020FFDA0,arm9_main,32,,game,effects,a0:u32,,auto,described,likely,drum state 0: wait (setting 1 hi) ticks -> 2
-0x020FFDC0,arm9_main,4,nullsub_68,game,,,,auto,named,,
+0x020FFDC0,arm9_main,4,pinball_drum_do_nothing_2,game,,,,auto,named,,
 0x020FFDC4,arm9_main,12,,game,misc,a1:u32,,auto,described,guess,thin indirect call through off_20FFDD0 with a2+128
 0x020FFDD4,arm9_main,224,,game,effects,"a0:u32, a2:u32, a3:u32",,auto,described,likely,"drum manager: when every drum is idle, a random order (off_20FFEB4, 6 permutations) of the fast/middle/slow speeds, all to state 0"
 0x020FFEB8,arm9_main,140,,game,effects,"a1:u32, a3:u32",,auto,described,likely,drum draw: rotation about x by -angle replaces the object's matrix
@@ -5912,7 +5912,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02108EA0,arm9_main,16,,game,sound,a0:u32,u32,auto,described,guess,getter: address of 20-byte sound slot record number a1
 0x02108EB4,arm9_main,12,,game,sound,"a0:u32, a1:u32",void,auto,described,guess,setter: table[a1] = a2 (sound global array)
 0x02108EC4,arm9_main,12,,game,sound,,void,auto,described,guess,thin wrapper calling sub_212D5E0 with a constant (restore interrupts style)
-0x02108ED8,arm9_main,4,nullsub_7,game,sound,,void,auto,named,guess,guess: part of the sound code (address neighbours)
+0x02108ED8,arm9_main,4,snd_do_nothing,game,sound,,void,auto,named,guess,guess: part of the sound code (address neighbours)
 0x02108EDC,arm9_main,312,,game,sound,"a0:u32, a1:u32, a2:u32",void,auto,described,likely,"`sub_2108EDC(count, limit)`: the count advanced (HUD / sound hook)."
 0x02109038,arm9_main,24,,game,sound,"a0:u32, a1:u32, a2:u32",void,auto,described,guess,"sets sound-object +0x3C to a2, +0x40 to -1, tail-calls a function pointer"
 0x02109054,arm9_main,12,,game,sound,,void,auto,described,guess,thin wrapper: calls sub_210C1B0(a1)
@@ -5921,7 +5921,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021090C4,arm9_main,72,,game,sound,"a0:u32, a1:u32, a2:u32, a3:u32",u64,auto,described,likely,"sounds are archive 0, entry = the id passed to `sub_21090C4`)."
 0x02109110,arm9_main,24,,game,sound,"a0:u32, a1:u32, a2:u32",void,auto,described,guess,"sets sound-object +0x3C to a2, +0x40 to -1, tail-calls a function pointer (same as sub_2109038)"
 0x0210912C,arm9_main,60,,game,sound,,void,auto,described,guess,"re-initialises sound parameter tables: sub_2109468, then sub_210D4A4/D040/D030/D020 setup"
-0x02109178,arm9_main,12,j_nullsub_17,game,sound,,void,auto,named,guess,guess: part of the sound code (address neighbours)
+0x02109178,arm9_main,12,sound_do_nothing_2,game,sound,,void,auto,named,guess,guess: part of the sound code (address neighbours)
 0x02109184,arm9_main,124,,game,sound,"a0:u32, a3:u32",,auto,described,guess,uncertain: computes two fixed-point values (>>12) from a sound emitter via sub_2073E4C/E04 after writing a hardware control reg and waiting for busy flag
 0x0210920C,arm9_main,156,,game,sound,"a0:u32, a2:u32, a3:u32",,auto,described,likely,"Kart engine sound (`sub_2024A88`) and the positioned-sound model (`sub_21092B0`, `sub_210920C`)."
 0x021092B0,arm9_main,424,,game,sound,a0:u32,,auto,described,likely,"Kart engine sound (`sub_2024A88`) and the positioned-sound model (`sub_21092B0`, `sub_210920C`)."
@@ -5942,8 +5942,8 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0210AA0C,arm9_main,8,,game,sound,,,auto,described,guess,stub: returns 0
 0x0210AA14,arm9_main,280,,game,sound,"a0:u32, a1:u32, a2:u32",,auto,described,guess,"starts a one-shot sound for a sound entry a2 (type from sound table +5: 2/3/6 selects a bank variant), for local player kart also sets pan bias, then adjusts volume"
 0x0210AB30,arm9_main,12,,game,sound,a0:u32,void,auto,described,guess,sets object +0x2C to a function pointer (sound object callback setup)
-0x0210AB40,arm9_main,4,nullsub_28,game,sound,,,auto,named,guess,guess: part of the sound code (address neighbours)
-0x0210AB44,arm9_main,4,nullsub_70,game,sound,,,auto,named,guess,guess: part of the sound code (address neighbours)
+0x0210AB40,arm9_main,4,object_kart_do_nothing,game,sound,,,auto,named,guess,guess: part of the sound code (address neighbours)
+0x0210AB44,arm9_main,4,object_kart_do_nothing_2,game,sound,,,auto,named,guess,guess: part of the sound code (address neighbours)
 0x0210AB48,arm9_main,168,,game,sound,"a0:u32, a1:u32",void,auto,described,guess,plays a countdown/announcer-style jingle sequence (id 12 or 13 + 14*a1) on a temp handle with volume 0x6E
 0x0210ABF4,arm9_main,352,,game,sound,"a0:u32, a1:u32, a2:u32, a3:u32",void,auto,described,guess,"kart voice/horn sound manager: stops queued voice entries of type 2, then in race start states starts voice sequence (14*a2+13) at volume a4 or defers to sub_210C86C"
 0x0210AD58,arm9_main,116,,game,sound,"a0:u32, a1:u32",,auto,described,guess,"queues a kart voice request (kart a1, voice a2) into the 8-entry queue, or plays at once if it is the local player's kart"
@@ -5964,7 +5964,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0210B7A8,arm9_main,64,,game,sound,a0:u32,u64,auto,described,likely,"Not ported (all of them): sounds and effects (`sub_210B7A8` / `sub_208B7BC` / `sub_20D275C`),"
 0x0210B7EC,arm9_main,100,,game,sound,"a0:u32, a1:u32",void,auto,described,likely,Doppler tracker (`sub_210B7EC`): the last squared camera distance (whole units) and the pitch rate
 0x0210B850,arm9_main,32,,game,sound,a0:u32,u64,auto,described,guess,"resets delta tracker: values -1, rate 0, shift 6"
-0x0210B870,arm9_main,4,nullsub_15,game,sound,,void,auto,named,guess,guess: part of the sound code (address neighbours)
+0x0210B870,arm9_main,4,request_map_do_nothing,game,sound,,void,auto,named,guess,guess: part of the sound code (address neighbours)
 0x0210B874,arm9_main,64,,game,sound,"a0:u32, a1:u32",void,auto,described,guess,plays sound at volume 127 with pitch from a2>>12 + 5 and applies a pitch/pan tweak to the handle
 0x0210B8BC,arm9_main,48,,game,sound,a1:u32,void,auto,described,guess,thin wrapper: tail-calls sub_21090C4 (kart sound) with a1
 0x0210B8F4,arm9_main,40,,game,sound,"a0:u32, a1:u32",void,auto,described,guess,"thin wrapper: sub_210DDF4 call with fixed tables and (a1, a2)"
@@ -5975,7 +5975,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0210BAC0,arm9_main,16,,game,sound,,u64,auto,described,guess,clears a global sound counter
 0x0210BAD4,arm9_main,16,,game,sound,,,auto,described,guess,"plays sound a2 on a1 at volume 127, param 0 via sub_2109078"
 0x0210BAE8,arm9_main,12,,game,sound,a0:u32,void,auto,described,guess,sets object +0x30 to a function pointer (sound object callback setup)
-0x0210BAF8,arm9_main,4,nullsub_43,game,,,,auto,named,,
+0x0210BAF8,arm9_main,4,object_do_nothing,game,,,,auto,named,,
 0x0210BAFC,arm9_main,104,,game,kart,"a0:u32, a1:u32, a2:u32",u32,auto,described,likely,"Collision type and variant of the wall last touched (picks its sound, `sub_210BAFC`)."
 0x0210BB74,arm9_main,104,,game,sound,"a0:u32, a1:u32, a2:u32",u32,auto,described,likely,"Brake sound by surface (group 3, `sub_210BB74`), indexed by the surface sound index."
 0x0210BBEC,arm9_main,16,,game,sound,"a0:u32, a1:u32, a2:u32",void,auto,described,guess,setter: table[32*a1 + 4*a2] = a3 (per-character sound id table)
@@ -6015,22 +6015,22 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0210D1A4,arm9_main,88,,game,sound,"a0:u32, a1:u32",void,auto,described,guess,"applies a voice-handle op (sub_212C620(v, a1, a2)) to every voice in the global pool"
 0x0210D200,arm9_main,196,,game,sound,"a0:u32, a1:u32, a2:u32",void,auto,described,guess,stops all voices of all emitters in the active list with fade a1 and unlinks them
 0x0210D2CC,arm9_main,436,,game,sound,"a1:u32, a2:u32, a3:u32",void,auto,described,guess,"global sound per-frame update: updates pending emitters, runs update callbacks, releases finished emitters"
-0x0210D4A0,arm9_main,4,nullsub_17,game,sound,,,auto,named,guess,guess: part of the sound code (address neighbours)
+0x0210D4A0,arm9_main,4,emitter_function_do_nothing,game,sound,,,auto,named,guess,guess: part of the sound code (address neighbours)
 0x0210D4A4,arm9_main,184,,game,sound,"a0:u32, a1:u32",void,auto,described,guess,initialises the voice pool of a2 28-byte records at a1 and the three emitter lists
 0x0210D570,arm9_main,28,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",a0:u32,void,auto,described,guess,releases all emitters (sub_210D0EC) and sets *a1 = 0
-0x0210D58C,arm9_main,4,nullsub_16,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",,void,auto,named,guess,"guess: part of the music/stream player state, event queue and pools (0x0210d570-0x0210e4c8) code (address neighbours)"
+0x0210D58C,arm9_main,4,emitters_do_nothing,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",,void,auto,named,guess,"guess: part of the music/stream player state, event queue and pools (0x0210d570-0x0210e4c8) code (address neighbours)"
 0x0210D590,arm9_main,48,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",a0:u32,void,auto,described,guess,if BGM player a1 has a valid stream id (+0xB != 0xFF) stops its handle (+0x0C) with fade a2
 0x0210D5C0,arm9_main,72,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",a0:u32,void,auto,described,likely,"the course music starts over, as `sub_210D5C0` restarts it"
 0x0210D614,arm9_main,64,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)","a0:u32, a1:u32, a2:u32",u64,auto,described,guess,"starts BGM sequence a2 on player a1 via sub_210D7DC, using default handle if a3 is null"
 0x0210D65C,arm9_main,100,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)","a0:u32, a2:u32, a3:u32",void,auto,described,guess,"sets player state to 3 (fade-out?) and, if substate is 3, restarts its sequence"
 0x0210D6CC,arm9_main,100,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)","a0:u32, a2:u32, a3:u32",void,auto,described,guess,"sets player state to 2 and, if substate is 2, restarts its sequence"
-0x0210D73C,arm9_main,4,nullsub_6,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",,void,auto,named,guess,"guess: part of the music/stream player state, event queue and pools (0x0210d570-0x0210e4c8) code (address neighbours)"
+0x0210D73C,arm9_main,4,stream_do_nothing,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",,void,auto,named,guess,"guess: part of the music/stream player state, event queue and pools (0x0210d570-0x0210e4c8) code (address neighbours)"
 0x0210D740,arm9_main,104,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)","a0:u32, a1:u32, a2:u32, a3:u32",void,auto,described,guess,"initialises a BGM player record: id, owner a2, type a3, stream a4, clears two handles, state 1"
 0x0210D7AC,arm9_main,44,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",,void,auto,described,guess,"ends sound frame: calls nullsub if flag set, then sub_212BA74 (sound update)"
 0x0210D7DC,arm9_main,88,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)","a0:u32, a1:u32, a2:u32",u64,auto,described,guess,"starts sequence a1 on handle a3 (stops it first), selects player/bank for it and sets its volume a2"
 0x0210D834,arm9_main,28,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",a0:u32,,auto,described,guess,initialises sound with parameter a1: calls sub_212F638 and stores a1
 0x0210D854,arm9_main,52,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",a0:u32,void,auto,described,guess,sets up a 4096-byte sound buffer aligned to 32 bytes from heap a1 and stores a1
-0x0210D890,arm9_main,4,nullsub_8,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",,,auto,named,guess,"guess: part of the music/stream player state, event queue and pools (0x0210d570-0x0210e4c8) code (address neighbours)"
+0x0210D890,arm9_main,4,fade_steps_do_nothing,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",,,auto,named,guess,"guess: part of the music/stream player state, event queue and pools (0x0210d570-0x0210e4c8) code (address neighbours)"
 0x0210D894,arm9_main,168,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)","a0:u32, a1:u32, a2:u32",void,auto,described,guess,"sound system start: allocates a sound heap of a2 bytes at a1, creates NNS sound heap, optional sound-archive load, clears handle, inits event table"
 0x0210D960,arm9_main,12,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",,u32,auto,described,guess,getter: master sound volume (global)
 0x0210D970,arm9_main,12,,game,"music/stream player state, event queue and pools (0x0210d570-0x0210e4c8)",a0:u32,void,auto,described,guess,setter: master sound volume
@@ -6100,7 +6100,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0210F9AC,arm9_main,60,,game,sound,a0:u32,void,auto,described,guess,schedules a delayed sound callback keyed by sub_2086080 of kart id
 0x0210F9F0,arm9_main,52,,game,sound,a0:u32,,auto,described,guess,increments a global counter and plays kart sound via sub_21090C4
 0x0210FA28,arm9_main,16,,game,sound,,void,auto,described,guess,clears a global sound counter
-0x0210FA3C,arm9_main,4,nullsub_35,game,sound,,void,auto,named,guess,guess: part of the sound code (address neighbours)
+0x0210FA3C,arm9_main,4,channel_flag_do_nothing,game,sound,,void,auto,named,guess,guess: part of the sound code (address neighbours)
 0x0210FA40,arm9_main,48,,game,sound,"a0:u32, a1:u32",u64,auto,described,guess,sets or clears bit 2 of a global flag word when a1==1 (if a2 nonzero)
 0x0210FA74,arm9_main,52,,game,sound,"a0:u32, a1:u32",u64,auto,described,guess,sets or clears bit 1 of sound flag word (a1==1) and resets word+4
 0x0210FAAC,arm9_main,20,,game,sound,,void,auto,described,guess,sets bit 3 (0x8) in sound flag word
@@ -6464,7 +6464,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0211EC54,arm9_main,270,,game,"race-mode state block, slot events and results panels (t016f review, batch 3, haiku-t016)",,void,auto,described,likely,counterpart of sub_211EB28 on off_211ED64: resets the state fields (+48 = 0 and the related words)
 0x0211ED80,arm9_main,566,,game,"race-mode state block, slot events and results panels (t016f review, batch 3, haiku-t016)",,void,auto,described,likely,"per-frame layout of the results panel (566 bytes): clears or sets the panel cells, skipped when the state at off_211EFB8 is 2"
 0x0211EFEC,arm9_main,540,,game,"race-mode state block, slot events and results panels (t016f review, batch 3, haiku-t016)",,void,auto,described,likely,builds the results-screen widgets (540 bytes): loads values with sub_204799C and the sub_20B helpers into the widget structs
-0x0211F240,arm9_main,2,nullsub_18,game,,,void,auto,named,,
+0x0211F240,arm9_main,2,g2d_resource_do_nothing,game,,,void,auto,named,,
 0x0211F244,arm9_main,92,,game,"sprite/tile drawing, text streams, soft-float, kart-linked model objects (t016f review, haiku-t016)","a0:u32, a1:u32, a2:u32, a3:u32",void,auto,described,likely,"wrapper: loads one 2D resource through sub_2124748 from table off_211F2A4[a1], block 14 or 30 by the a7 flag"
 0x0211F2AC,arm9_main,8,,game,misc,,void,auto,described,guess,Returns off_211F2B4 and zeroes it (take-and-clear).
 0x0211F2B8,arm9_main,92,,game,"sprite/tile drawing, text streams, soft-float, kart-linked model objects (t016f review, haiku-t016)",a0:u32,void,auto,described,likely,allocates a 16-byte object into *off_211F314 and fills its four fields from sub_204799C lookups via sub_20B49BC
@@ -6499,11 +6499,11 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0211FF74,arm9_main,52,,game,"info strips, lock brackets and small setup (t016e review, batch 4, haiku-t016)",,,auto,described,likely,"when the word at *off_211FFA8[0] +7992 is set, clears bit 2 of the halfword at off_211FFAC +1884 and returns the +1792 pointer"
 0x0211FFB0,arm9_main,72,,game,"info strips, lock brackets and small setup (t016e review, batch 4, haiku-t016)","a0:u32, a1:u32",,auto,described,likely,"when a2 is nonzero brackets sub_2036B30(object, a2) with sub_200FCA0 and sub_200FCB4 (lock and unlock)"
 0x0211FFFC,arm9_main,68,,game,"info strips, lock brackets and small setup (t016e review, batch 4, haiku-t016)","a1:u32, a2:u32",,auto,described,likely,"same lock/unlock bracket around sub_2036B74(object, a2, a3); returns its result"
-0x02120044,arm9_main,4,nullsub_71,game,,,,auto,named,,
+0x02120044,arm9_main,4,session_slot_do_nothing,game,,,,auto,named,,
 0x02120048,arm9_main,12,,game,misc,,,auto,described,guess,Thunk: tail-calls the function pointer at off_2120050.
 0x02120054,arm9_main,56,,game,"info strips, lock brackets and small setup (t016e review, batch 4, haiku-t016)","a1:u32, a2:u32, a3:u32",,auto,described,likely,"calls sub_21A321C(off_212008C[0]) and sub_21A3208(off_2120090), then sets the two flag words at +16 and +18 of *off_2120094 to 1"
 0x02120098,arm9_main,12,,game,misc,,,auto,described,guess,Thunk: tail-calls the function pointer at off_21200A0.
-0x021200A4,arm9_main,4,nullsub_72,game,,,,auto,named,,
+0x021200A4,arm9_main,4,session_slot_do_nothing_2,game,,,,auto,named,,
 0x021200A8,arm9_main,68,,game,"race-mode state block, slot events and results panels (t016f review, batch 3, haiku-t016)",,,auto,described,likely,when sub_2120D14() is nonzero sets the control word and returns 1
 0x021200F0,arm9_main,12,,game,misc,,,auto,described,guess,Thunk: tail-calls the function pointer at off_21200F8.
 0x021200FC,arm9_main,68,,game,"race-mode state block, slot events and results panels (t016f review, batch 3, haiku-t016)","a1:u32, a3:u32",,auto,described,likely,when sub_211F91C() is nonzero sets the control and returns 1
@@ -7000,7 +7000,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0213442C,arm9_main,60,,sdk,misc,"a0:u32, a1:u32, a2:u32, a3:u32",u64,auto,described,guess,"calls sub_2135144 with global off_2134468 and the four args, then tail-calls sub_2133FD8. Thin wrapper."
 0x0213446C,arm9_main,156,,sdk,"sprite/tile drawing, text streams, soft-float, kart-linked model objects (t016f review, haiku-t016)","a0:u32, a1:u32",u32,auto,described,likely,"stream commit: delta = field at a1+36 minus a1+28, stored at a1+40 and passed to the callback"
 0x02134508,arm9_main,52,,sdk,"soft-float cores, os callbacks, printf/strtod family, small grid/hud helpers (t016g review, batch 3, haiku-t016)",a0:u32,void,auto,described,likely,"resets a cursor struct: field 9 = field 7, field 10 = field 8 minus (field 6 & field 11)"
-0x0213453C,arm9_main,4,nullsub_14,game,,,void,auto,named,,
+0x0213453C,arm9_main,4,file_buffer_do_nothing,game,,,void,auto,named,,
 0x02134540,arm9_main,848,,game,sound,"a0:u32, a1:u32, a2:u32, a3:u32",u32,auto,described,likely,848-byte buffered transfer routine: checks the stream status with sub_213C94C (flag -1 when not ready) and computes the transfer size a2 * a3
 0x02134890,arm9_main,284,,sdk,"soft-float cores, os callbacks, printf/strtod family, small grid/hud helpers (t016g review, batch 3, haiku-t016)","a0:u32, a1:u32, a2:u32, a3:u32",u32,auto,described,likely,per-channel OS lock-count helper (sub_200EC08 / sub_200ECxx) with a 3-way choice by the channel pointer
 0x021349C4,arm9_main,292,,game,sound,a0:u32,u32,auto,described,likely,per-handler state machine step for a 0x124-byte stream object; calls sub_21343B0 when the handler is null
@@ -7018,7 +7018,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02134DF8,arm9_main,192,,sdk,"soft-float cores, os callbacks, printf/strtod family, small grid/hud helpers (t016g review, batch 3, haiku-t016)","a0:u32, a1:u32, a2:u32",u64,auto,described,likely,memmove: copies with overlap handling (backward copy when the destination is above the source)
 0x02134EB8,arm9_main,96,,sdk,misc,"a0:u32, a1:u32, a2:u32",u64,auto,described,guess,memcpy-style byte copy into word-aligned destination via ROR byte-lane stores; copies a3 bytes from a2 to result.
 0x02134F18,arm9_main,248,,sdk,misc,"a0:u32, a1:u32, a2:u32, a3:u32",void,auto,described,guess,"memset: fills a3 bytes at result with byte a2, aligns then stores 32-byte blocks with replicated pattern."
-0x02135010,arm9_main,4,nullsub_73,game,misc,,void,auto,named,guess,guess: part of the misc code (address neighbours)
+0x02135010,arm9_main,4,file_buffer_do_nothing_2,game,misc,,void,auto,named,guess,guess: part of the misc code (address neighbours)
 0x02135014,arm9_main,52,,sdk,misc,"a0:u32, a1:u32, a2:u32, a3:u32",void,auto,described,guess,variadic wrapper: forwards to sub_2135078 with size -1 (unbounded sprintf-style).
 0x02135048,arm9_main,48,,sdk,misc,"a0:u32, a1:u32, a2:u32, a3:u32",void,auto,described,guess,variadic wrapper: forwards to sub_2135078 with a size limit (snprintf-style).
 0x02135078,arm9_main,200,,sdk,misc,"a0:u32, a1:u32, a2:u32, a3:u32",void,auto,described,guess,"sprintf back-end: builds an output-struct {buf, size, count}, runs format core sub_21352E0 via off_2135140, then NUL-terminates the buffer within size."
@@ -7272,7 +7272,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02148538,arm9_main,444,,sdk,kart,"a0:u32, a1:u32, a2:u32",u32,auto,described,likely,"`FX_Atan2(y, x)` in fx12 radians (`sub_2148538`)."
 0x02148714,arm9_main,464,,sdk,effects,"a0:u32, a1:u32, a2:u32, a3:u32",u32,auto,described,likely,"FX_Atan2Idx(x, z): 16 bit angle 0 along +z, 0x4000 along +x (table off_21488E4 indexed by ratio>>5)"
 0x021488E8,arm9_main,28,,sdk,NitroSDK / NNS,"a0:u32, a1:u32",u32,auto,unknown,likely,
-0x02148904,arm9_main,4,nullsub_3,sdk,NitroSDK / NNS,,void,auto,named,likely,
+0x02148904,arm9_main,4,gx_do_nothing,sdk,NitroSDK / NNS,,void,auto,named,likely,
 0x02148908,arm9_main,44,,sdk,NitroSDK / NNS,"a0:u32, a1:u32",u64,auto,unknown,likely,
 0x02148934,arm9_main,24,,sdk,NitroSDK / NNS,a0:u32,void,auto,unknown,likely,
 0x02148950,arm9_main,104,,sdk,NitroSDK / NNS,"a0:u32, a1:u32, a2:u32",void,auto,unknown,likely,
@@ -7715,19 +7715,19 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02184894,ov9_000,32,,game,online (Wi-Fi Connection play),,void,auto,unknown,,
 0x021848B8,ov9_000,8,,game,online (Wi-Fi Connection play),,,auto,unknown,,
 0x021848C0,ov9_000,62,,game,online (Wi-Fi Connection play),,,auto,unknown,,
-0x02184900,ov9_000,2,nullsub_79,game,online (Wi-Fi Connection play),,void,auto,named,,
+0x02184900,ov9_000,2,screen_do_nothing,game,online (Wi-Fi Connection play),,void,auto,named,,
 0x02184904,ov9_000,20,,game,online (Wi-Fi Connection play),,,auto,unknown,,
 0x0218491C,ov9_000,126,,game,online (Wi-Fi Connection play),a0:u32,,auto,unknown,,
 0x021849AC,ov9_000,32,,game,online (Wi-Fi Connection play),,void,auto,unknown,,
 0x021849D0,ov9_000,8,,game,online (Wi-Fi Connection play),,,auto,unknown,,
 0x021849D8,ov9_000,66,,game,online (Wi-Fi Connection play),,,auto,unknown,,
-0x02184A1C,ov9_000,2,nullsub_80,game,online (Wi-Fi Connection play),,void,auto,named,,
+0x02184A1C,ov9_000,2,screen_wi_do_nothing,game,online (Wi-Fi Connection play),,void,auto,named,,
 0x02184A20,ov9_000,20,,game,online (Wi-Fi Connection play),,,auto,unknown,,
 0x02184A38,ov9_000,52,,game,online (Wi-Fi Connection play),a0:u32,,auto,unknown,,
 0x02184A70,ov9_000,32,,game,online (Wi-Fi Connection play),,void,auto,unknown,,
 0x02184A94,ov9_000,8,,game,online (Wi-Fi Connection play),,,auto,unknown,,
 0x02184A9C,ov9_000,112,,game,online (Wi-Fi Connection play),,,auto,unknown,,
-0x02184B18,ov9_000,2,nullsub_81,game,online (Wi-Fi Connection play),,void,auto,named,,
+0x02184B18,ov9_000,2,network_screen_do_nothing,game,online (Wi-Fi Connection play),,void,auto,named,,
 0x02184B1C,ov9_000,20,,game,online (Wi-Fi Connection play),,,auto,unknown,,
 0x02184B34,ov9_000,58,,game,online (Wi-Fi Connection play),a0:u32,,auto,unknown,,
 0x02184B74,ov9_000,32,,game,online (Wi-Fi Connection play),,void,auto,unknown,,
@@ -7747,7 +7747,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021851FC,ov9_000,8,,game,online (Wi-Fi Connection play),,,auto,unknown,,
 0x02185208,ov9_000,238,,game,online (Wi-Fi Connection play),a0:u32,,auto,unknown,,
 0x02185310,ov9_000,32,,game,online (Wi-Fi Connection play),,void,auto,unknown,,
-0x02185334,ov9_000,2,nullsub_82,game,online (Wi-Fi Connection play),,,auto,named,,
+0x02185334,ov9_000,2,friend_code_do_nothing,game,online (Wi-Fi Connection play),,,auto,named,,
 0x02185338,ov9_000,82,,game,online (Wi-Fi Connection play),,,auto,unknown,,
 0x02185390,ov9_000,78,,game,online (Wi-Fi Connection play),,void,auto,unknown,,
 0x021853E4,ov9_000,114,,game,online (Wi-Fi Connection play),,void,auto,unknown,,
@@ -7759,7 +7759,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02185674,ov9_000,202,,game,online (Wi-Fi Connection play),,void,auto,unknown,,
 0x02185754,ov9_000,44,,game,online (Wi-Fi Connection play),,void,auto,unknown,,
 0x02185784,ov9_000,32,,game,,,void,auto,unknown,,
-0x021857A8,ov9_000,2,nullsub_83,game,online (Wi-Fi Connection play),,,auto,named,,
+0x021857A8,ov9_000,2,exit_transition_do_nothing,game,online (Wi-Fi Connection play),,,auto,named,,
 0x021857AC,ov9_000,50,,game,online (Wi-Fi Connection play),,,auto,unknown,,
 0x021857E4,ov9_000,32,,game,online (Wi-Fi Connection play),,void,auto,unknown,,
 0x02185808,ov9_000,172,,game,,,void,auto,unknown,,
@@ -8440,7 +8440,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0219BAD0,ov9_000,4,,game,online (Wi-Fi Connection play),"a0:u32, a1:u32, a2:u32, a3:u32",u64,auto,unknown,,
 0x0219BAD4,ov9_000,60,,game,,a0:u32,,auto,unknown,,
 0x0219BB1C,ov9_000,12,,game,online (Wi-Fi Connection play),"a1:u32, a2:u32, a3:u32",u32,auto,unknown,,
-0x0219BB28,ov9_000,2,nullsub_77,game,online (Wi-Fi Connection play),,,auto,named,,
+0x0219BB28,ov9_000,2,peer_do_nothing,game,online (Wi-Fi Connection play),,,auto,named,,
 0x0219BB34,ov9_000,60,,game,,,,auto,unknown,,
 0x0219BB78,ov9_000,76,,game,online (Wi-Fi Connection play),a0:u32,void,auto,unknown,,
 0x0219BBC8,ov9_000,112,,game,,,,auto,unknown,,
@@ -8449,7 +8449,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0219BDB8,ov9_000,176,,game,,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,unknown,,
 0x0219BE74,ov9_000,96,,game,,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,unknown,,
 0x0219BEDC,ov9_000,394,,game,,,,auto,unknown,,
-0x0219C090,ov9_000,2,nullsub_78,game,online (Wi-Fi Connection play),,void,auto,named,,
+0x0219C090,ov9_000,2,peer_do_nothing_2,game,online (Wi-Fi Connection play),,void,auto,named,,
 0x0219C094,ov9_000,44,,game,online (Wi-Fi Connection play),,u32,auto,unknown,,
 0x0219C0C0,ov9_000,224,,game,,,,auto,unknown,,
 0x0219C1B0,ov9_000,362,,game,,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,unknown,,
@@ -8517,20 +8517,20 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0219DA74,ov9_000,20,,game,online (Wi-Fi Connection play),"a0:u32, a1:u32",void,auto,unknown,,
 0x0219DA88,ov9_000,80,,game,online (Wi-Fi Connection play),,u64,auto,unknown,,
 0x0219DAE4,ov9_000,504,,game,online (Wi-Fi Connection play),"a0:u32, a2:u32, a3:u32",u64,auto,unknown,,
-0x0219DD14,ov9_000,2,nullsub_84,game,online (Wi-Fi Connection play),,,auto,named,,
+0x0219DD14,ov9_000,2,net_do_nothing,game,online (Wi-Fi Connection play),,,auto,named,,
 0x0219DD18,ov9_000,106,,game,online (Wi-Fi Connection play),"a0:u32, a1:u32, a3:u32",,auto,unknown,,
 0x0219DD88,ov9_000,114,,game,online (Wi-Fi Connection play),a0:u32,,auto,unknown,,
 0x0219DE18,ov9_000,12,,game,,"a0:u32, a1:u32",,auto,unknown,,
 0x0219DE28,ov9_000,8,,game,online (Wi-Fi Connection play),,,auto,unknown,,
 0x0219DE30,ov9_000,4,,game,online (Wi-Fi Connection play),,,auto,unknown,,
 0x0219DE34,ov9_000,106,,game,online (Wi-Fi Connection play),"a0:u32, a1:u32",,auto,unknown,,
-0x0219DEA4,ov9_000,2,nullsub_85,game,online (Wi-Fi Connection play),,,auto,named,,
-0x0219DEA8,ov9_000,2,nullsub_86,game,online (Wi-Fi Connection play),,,auto,named,,
+0x0219DEA4,ov9_000,2,match__do_nothing,game,online (Wi-Fi Connection play),,,auto,named,,
+0x0219DEA8,ov9_000,2,match__do_nothing_2,game,online (Wi-Fi Connection play),,,auto,named,,
 0x0219DEAC,ov9_000,238,,game,online (Wi-Fi Connection play),"a0:u32, a1:u32, a3:u32",,auto,unknown,,
 0x0219DFB0,ov9_000,232,,game,online (Wi-Fi Connection play),a0:u32,u32,auto,unknown,,
 0x0219E098,ov9_000,12,,game,,,,auto,unknown,,
 0x0219E0A4,ov9_000,64,,game,,a0:u32,,auto,unknown,,
-0x0219E100,ov9_000,2,nullsub_87,game,online (Wi-Fi Connection play),,void,auto,named,,
+0x0219E100,ov9_000,2,match__do_nothing_3,game,online (Wi-Fi Connection play),,void,auto,named,,
 0x0219E104,ov9_000,660,,game,online (Wi-Fi Connection play),"a0:u32, a1:u32, a2:u32",,auto,unknown,,
 0x0219E3B0,ov9_000,116,,game,online (Wi-Fi Connection play),"a0:u32, a1:u32",u64,auto,unknown,,
 0x0219E428,ov9_000,62,,game,online (Wi-Fi Connection play),"a0:u32, a1:u32",u64,auto,unknown,,
@@ -9068,7 +9068,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021B0288,ov9_000,56,,game,online (Wi-Fi Connection play),,u32,auto,unknown,,
 0x021B02C8,ov9_000,330,,game,online (Wi-Fi Connection play),a0:u32,void,auto,unknown,,
 0x021B0498,ov9_000,4,,game,online (Wi-Fi Connection play),,,auto,unknown,,
-0x021B049C,ov9_000,2,nullsub_88,game,online (Wi-Fi Connection play),,,auto,named,,
+0x021B049C,ov9_000,2,socket_tcp_do_nothing,game,online (Wi-Fi Connection play),,,auto,named,,
 0x021B04A0,ov9_000,32,,game,online (Wi-Fi Connection play),,void,auto,unknown,,
 0x021B04C4,ov9_000,158,,game,online (Wi-Fi Connection play),"a0:u32, a3:u32",void,auto,unknown,,
 0x0218050C,ov9_001,136,,game,"sprite/tile drawing, text streams, soft-float, kart-linked model objects (t016f review, haiku-t016)",a0:u32,,auto,described,likely,"overlay-9 entry refresh: calls sub_21805CC and sub_20AE718, and clears the flag at a1+4 when sub_218059C reports completion"
@@ -9157,7 +9157,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02181C00,ov9_001,24,,game,misc,,,auto,described,guess,"wrapper; returns sub_209BFA8(off_2181C18, 0, 0, 1, 1), allocating an actor-family class record"
 0x02181C1C,ov9_001,978,,game,sound,a1:u32,,auto,described,likely,per-frame state machine (978 bytes) dispatched by a jump table on the state word at +24
 0x02182516,ov9_001,8,,game,sound,,void,auto,described,likely,thunk: indirect call through a function pointer with no arguments
-0x0218252C,ov9_001,2,nullsub_75,game,,,,auto,named,,
+0x0218252C,ov9_001,2,obj_object_do_nothing,game,,,,auto,named,,
 0x02182530,ov9_001,224,,game,"sprite/tile drawing, text streams, soft-float, kart-linked model objects (t016f review, haiku-t016)",a0:u32,,auto,described,likely,resets a list of kart-linked objects from their source records
 0x0218261C,ov9_001,184,,game,sound,"a0:u32, a1:u32",,auto,described,likely,"draw routine for a kart-linked effect when +176 > 0 and +160 != 0: sub_1FF9048 sends the display data, sub_209B940/sub_209B9A4/sub_209B688 set the model fields, sub_209BBD0 and sub_209BB2C draw it"
 0x021826DC,ov9_001,62,,game,"sprite/tile drawing, text streams, soft-float, kart-linked model objects (t016f review, haiku-t016)",a0:u32,,auto,described,likely,"init of a model object: creates it with sub_219B458(a1, off_218271C), then sub_219B2C8, sub_209B940(obj, 63) and sub_209BA08(obj, 2)"
@@ -9288,7 +9288,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x02185B98,ov9_001,138,,game,animation,a1:u32,,auto,described,likely,per-frame state machine on a2+172: state 2 counts up and the others handle their transitions
 0x02185C2C,ov9_001,78,,game,animation,a0:u32,,auto,described,likely,batch flag update over an object pointer list: when the result is nonzero clears the flag word of each entry
 0x02185C80,ov9_001,114,,game,animation,"a0:u32, a1:u32",,auto,described,likely,setup/copy: sends parameter blocks via sub_1FF9048 (id 20 with value 30 among them) and sets +76 = (+4) >> 4 on the object
-0x02185CF8,ov9_001,2,nullsub_76,game,,,,auto,named,,
+0x02185CF8,ov9_001,2,mission_list_do_nothing,game,,,,auto,named,,
 0x02185CFC,ov9_001,68,,game,"final [review] pass: thunks, cell bit helpers, ui ticks, object constructors, race-motion step (t016i review, haiku-t016)",a0:u32,,auto,described,likely,"creates a shared object via sub_219B458(a1, off_2185D40) and then sub_219B2C8"
 0x02185D54,ov9_001,80,,game,animation,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,described,likely,interaction/collision check between two actors: returns 0 when the actor flags a3 and a4 exclude the test
 0x02185DB0,ov9_001,270,,game,sound,a0:u32,,auto,described,likely,"object constructor/init: sub_20D2450(a1), derives the angle and stores it at +126"
@@ -9987,7 +9987,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0219D914,ov9_001,88,,game,animation,,void,auto,described,likely,text/name input callback: returns when sub_2125F54 is clear or the object at off_219D96C +40 says otherwise
 0x0219D978,ov9_001,4,,game,misc,"a0:u32, a1:u32, a2:u32, a3:u32",void,auto,described,guess,"thin wrapper: returns sub_219D97C(a1, a2)"
 0x0219D97C,ov9_001,248,,game,misc,,,auto,described,guess,counts how many of a2 entries (12-byte stride from a1) satisfy sub_2152698(); returns that count
-0x0219DA74,ov9_001,2,nullsub_74,game,,a3:u32,,auto,named,,
+0x0219DA74,ov9_001,2,do_nothing,game,,a3:u32,,auto,named,,
 0x0219DA80,ov9_001,56,,game,"thunks, menu-result dispatchers, screen-mode guards, small state setters (t016h review, haiku-t016)",,void,auto,described,likely,state step on the ov9 screen object off_219DAB8: bumps the counter at +20 and dispatches on the state
 0x0219DABC,ov9_001,626,,game,"result rows, dialog and screen state ticks, soft-float 64-bit routines (t016g review, batch 2, haiku-t016)",,void,auto,described,likely,per-frame input handler for a cursor/choice screen (626 bytes): reads the touch and button words and moves the cursor
 0x0219DD54,ov9_001,26,,game,misc,,void,auto,described,guess,"if return button (sub_2128294) is pressed, sets screen state +4=3 and returns its result"
@@ -10212,7 +10212,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021B7CA4,ov9_003,8,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021B7CAC,ov9_003,6,,game,Wi-Fi connection setup utility,"a1:u32, a2:u32",void,auto,unknown,,
 0x021B7CB8,ov9_003,8,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021B7CC0,ov9_003,2,nullsub_89,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021B7CC0,ov9_003,2,handshake_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021B7CC4,ov9_003,24,,game,Wi-Fi connection setup utility,"a0:u32, a1:u32, a2:u32, a3:u32",void,auto,unknown,,
 0x021B7CDC,ov9_003,70,,game,Wi-Fi connection setup utility,a1:u32,u32,auto,unknown,,
 0x021B7D28,ov9_003,26,,game,Wi-Fi connection setup utility,"a0:u32, a1:u32, a2:u32, a3:u32",void,auto,unknown,,
@@ -10507,7 +10507,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C2D5C,ov9_003,50,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C2D94,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C2DB4,ov9_003,62,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C2DFC,ov9_003,2,nullsub_90,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C2DFC,ov9_003,2,choice_selection_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C2E00,ov9_003,212,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C2EEC,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C2F04,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10521,7 +10521,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C3174,ov9_003,62,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C31BC,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C31DC,ov9_003,76,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C3230,ov9_003,2,nullsub_91,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C3230,ov9_003,2,selection_exit_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C3234,ov9_003,42,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C3260,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C3278,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10533,7 +10533,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C33D0,ov9_003,50,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C3408,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C3428,ov9_003,30,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C344C,ov9_003,2,nullsub_92,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C344C,ov9_003,2,fade_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C3450,ov9_003,26,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C346C,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C3484,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10545,7 +10545,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C35D0,ov9_003,54,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C360C,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C362C,ov9_003,30,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C3650,ov9_003,2,nullsub_93,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C3650,ov9_003,2,notice_exit_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C3654,ov9_003,26,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C3670,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C3688,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10560,7 +10560,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C3A3C,ov9_003,62,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C3A84,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C3AA4,ov9_003,106,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C3B1C,ov9_003,2,nullsub_94,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C3B1C,ov9_003,2,option_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C3B20,ov9_003,164,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C3BDC,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C3BF4,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10571,8 +10571,8 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C3E4C,ov9_003,90,,game,Wi-Fi connection setup utility,a0:u32,,auto,unknown,,
 0x021C3EB0,ov9_003,100,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C3F24,ov9_003,28,,game,Wi-Fi connection setup utility,,,auto,unknown,,
-0x021C3F44,ov9_003,2,nullsub_95,game,Wi-Fi connection setup utility,,void,auto,named,,
-0x021C3F48,ov9_003,2,nullsub_96,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C3F44,ov9_003,2,destination_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C3F48,ov9_003,2,destination_do_nothing_2,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C3F4C,ov9_003,18,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C3F60,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C3F88,ov9_003,36,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10582,7 +10582,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C4070,ov9_003,50,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C40A8,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C40C8,ov9_003,30,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C40EC,ov9_003,2,nullsub_97,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C40EC,ov9_003,2,fade_do_nothing_2,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C40F0,ov9_003,26,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C410C,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C4124,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10594,7 +10594,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C423C,ov9_003,42,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C426C,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C428C,ov9_003,30,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C42B0,ov9_003,2,nullsub_98,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C42B0,ov9_003,2,fade_do_nothing_3,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C42B4,ov9_003,26,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C42D0,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C42E8,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10606,7 +10606,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C4458,ov9_003,62,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C44A0,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C44C0,ov9_003,54,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C4500,ov9_003,2,nullsub_99,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C4500,ov9_003,2,fade_choice_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C4504,ov9_003,42,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C4530,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C4548,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10617,7 +10617,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C4668,ov9_003,30,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C4690,ov9_003,70,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C46DC,ov9_003,40,,game,Wi-Fi connection setup utility,,,auto,unknown,,
-0x021C4708,ov9_003,2,nullsub_100,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C4708,ov9_003,2,fade_do_nothing_4,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C470C,ov9_003,18,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C4720,ov9_003,34,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C4748,ov9_003,36,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10627,7 +10627,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C486C,ov9_003,62,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C48B4,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C48D4,ov9_003,54,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C4914,ov9_003,2,nullsub_101,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C4914,ov9_003,2,fade_choice_do_nothing_2,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C4918,ov9_003,42,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C4944,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C495C,ov9_003,40,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10639,8 +10639,8 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C4AA0,ov9_003,130,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C4B38,ov9_003,62,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C4B84,ov9_003,56,,game,Wi-Fi connection setup utility,,,auto,unknown,,
-0x021C4BC4,ov9_003,2,nullsub_102,game,Wi-Fi connection setup utility,,void,auto,named,,
-0x021C4BC8,ov9_003,2,nullsub_103,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C4BC4,ov9_003,2,message_fade_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C4BC8,ov9_003,2,message_fade_do_nothing_2,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C4BCC,ov9_003,78,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C4C24,ov9_003,28,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C4C44,ov9_003,40,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10652,7 +10652,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C4E8C,ov9_003,78,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C4EE4,ov9_003,38,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C4F14,ov9_003,34,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C4F3C,ov9_003,2,nullsub_104,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C4F3C,ov9_003,2,exit_fade_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C4F40,ov9_003,46,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C4F70,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C4F88,ov9_003,28,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10670,7 +10670,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C5218,ov9_003,62,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C5260,ov9_003,40,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C5290,ov9_003,28,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C52B0,ov9_003,2,nullsub_105,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C52B0,ov9_003,2,prompt_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C52B4,ov9_003,46,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C52E4,ov9_003,128,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C5374,ov9_003,44,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10682,7 +10682,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C5508,ov9_003,30,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C5530,ov9_003,78,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C5584,ov9_003,40,,game,Wi-Fi connection setup utility,,,auto,unknown,,
-0x021C55B0,ov9_003,2,nullsub_106,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C55B0,ov9_003,2,notice_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C55B4,ov9_003,18,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C55C8,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C55E8,ov9_003,36,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10727,7 +10727,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C6A8C,ov9_003,120,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C6B18,ov9_003,36,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C6B40,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
-0x021C6B5C,ov9_003,2,nullsub_107,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C6B5C,ov9_003,2,text_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C6B60,ov9_003,296,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C6C9C,ov9_003,18,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C6CB0,ov9_003,24,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10747,7 +10747,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C7264,ov9_003,94,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C72D4,ov9_003,36,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C72FC,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
-0x021C7318,ov9_003,2,nullsub_108,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C7318,ov9_003,2,ip_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C731C,ov9_003,106,,game,Wi-Fi connection setup utility,"a0:u32, a3:u32",u32,auto,unknown,,
 0x021C738C,ov9_003,518,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C75A4,ov9_003,18,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10761,7 +10761,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C7898,ov9_003,54,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C78D4,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C78F4,ov9_003,30,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C7918,ov9_003,2,nullsub_109,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C7918,ov9_003,2,screen_do_nothing_2,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C791C,ov9_003,26,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C7938,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C7950,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10812,8 +10812,8 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C961C,ov9_003,316,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C9780,ov9_003,64,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C97C4,ov9_003,40,,game,Wi-Fi connection setup utility,,,auto,unknown,,
-0x021C97F0,ov9_003,2,nullsub_110,game,Wi-Fi connection setup utility,,void,auto,named,,
-0x021C97F4,ov9_003,2,nullsub_111,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C97F0,ov9_003,2,exit_dialog_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C97F4,ov9_003,2,exit_dialog_do_nothing_2,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C97F8,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C981C,ov9_003,52,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C9854,ov9_003,56,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10826,7 +10826,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C9A5C,ov9_003,70,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C9AAC,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C9ACC,ov9_003,34,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C9AF4,ov9_003,2,nullsub_112,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C9AF4,ov9_003,2,dialog_transition_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C9AF8,ov9_003,46,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C9B28,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C9B48,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10842,7 +10842,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C9DDC,ov9_003,62,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C9E24,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C9E44,ov9_003,34,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021C9E6C,ov9_003,2,nullsub_113,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021C9E6C,ov9_003,2,connection_fade_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021C9E70,ov9_003,46,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021C9EA0,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021C9EC0,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10854,7 +10854,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021C9FE8,ov9_003,30,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021CA010,ov9_003,78,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CA064,ov9_003,40,,game,Wi-Fi connection setup utility,,,auto,unknown,,
-0x021CA090,ov9_003,2,nullsub_114,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CA090,ov9_003,2,timed_screen_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021CA094,ov9_003,18,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CA0A8,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CA0C8,ov9_003,36,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10867,7 +10867,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021CA2C0,ov9_003,70,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CA310,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CA330,ov9_003,34,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021CA358,ov9_003,2,nullsub_115,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CA358,ov9_003,2,connection_screen_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021CA35C,ov9_003,46,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021CA38C,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CA3AC,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10882,7 +10882,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021CA60C,ov9_003,54,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CA648,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CA668,ov9_003,34,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021CA690,ov9_003,2,nullsub_116,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CA690,ov9_003,2,fades_connection_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021CA694,ov9_003,30,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021CA6B4,ov9_003,176,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021CA778,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10901,7 +10901,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021CADE8,ov9_003,84,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CAE48,ov9_003,40,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CAE78,ov9_003,206,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021CAF60,ov9_003,2,nullsub_117,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CAF60,ov9_003,2,selection_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021CAF64,ov9_003,192,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021CB02C,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CB044,ov9_003,40,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10916,7 +10916,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021CB490,ov9_003,62,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CB4D8,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CB4F8,ov9_003,58,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021CB53C,ov9_003,2,nullsub_118,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CB53C,ov9_003,2,option_options_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021CB540,ov9_003,278,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021CB670,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CB688,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10928,9 +10928,9 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021CB908,ov9_003,110,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CB988,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CB9A8,ov9_003,28,,game,Wi-Fi connection setup utility,,,auto,unknown,,
-0x021CB9C8,ov9_003,2,nullsub_119,game,Wi-Fi connection setup utility,,void,auto,named,,
-0x021CB9CC,ov9_003,2,nullsub_120,game,Wi-Fi connection setup utility,,void,auto,named,,
-0x021CB9D0,ov9_003,2,nullsub_121,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CB9C8,ov9_003,2,connection_fade_do_nothing_2,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CB9CC,ov9_003,2,connection_fade_do_nothing_3,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CB9D0,ov9_003,2,connection_fade_do_nothing_4,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021CB9D4,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CB9EC,ov9_003,36,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CBA14,ov9_003,70,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10940,7 +10940,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021CBBC0,ov9_003,68,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021CBC10,ov9_003,112,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CBC88,ov9_003,58,,game,Wi-Fi connection setup utility,,,auto,unknown,,
-0x021CBCC8,ov9_003,2,nullsub_122,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CBCC8,ov9_003,2,connection_notice_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021CBCCC,ov9_003,18,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CBCE0,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CBD00,ov9_003,36,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10948,8 +10948,8 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021CBD7C,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CBDA4,ov9_003,42,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CBDD4,ov9_003,36,,game,Wi-Fi connection setup utility,,,auto,unknown,,
-0x021CBDFC,ov9_003,2,nullsub_123,game,Wi-Fi connection setup utility,,void,auto,named,,
-0x021CBE00,ov9_003,2,nullsub_124,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CBDFC,ov9_003,2,connection_notice_do_nothing_2,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CBE00,ov9_003,2,connection_notice_do_nothing_3,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021CBE04,ov9_003,48,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CBE38,ov9_003,78,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CBE90,ov9_003,56,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10958,7 +10958,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021CBF64,ov9_003,30,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021CBF8C,ov9_003,78,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CBFE0,ov9_003,40,,game,Wi-Fi connection setup utility,,,auto,unknown,,
-0x021CC00C,ov9_003,2,nullsub_125,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CC00C,ov9_003,2,delayed_screen_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021CC010,ov9_003,18,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CC024,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CC044,ov9_003,36,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10968,7 +10968,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021CC18C,ov9_003,62,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CC1D4,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CC1F4,ov9_003,54,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021CC234,ov9_003,2,nullsub_126,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CC234,ov9_003,2,selection_do_nothing_2,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021CC238,ov9_003,42,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021CC264,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CC27C,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,
@@ -10985,7 +10985,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021CC618,ov9_003,68,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CC664,ov9_003,26,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CC684,ov9_003,48,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
-0x021CC6BC,ov9_003,2,nullsub_127,game,Wi-Fi connection setup utility,,void,auto,named,,
+0x021CC6BC,ov9_003,2,network_do_nothing,game,Wi-Fi connection setup utility,,void,auto,named,,
 0x021CC6C0,ov9_003,46,,game,Wi-Fi connection setup utility,,void,auto,unknown,,
 0x021CC6F0,ov9_003,22,,game,Wi-Fi connection setup utility,,,auto,unknown,,
 0x021CC708,ov9_003,32,,game,Wi-Fi connection setup utility,,,auto,unknown,,

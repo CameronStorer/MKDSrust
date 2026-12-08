@@ -71,7 +71,7 @@ pub const EVENT_ENTRIES: &[u32] = &[0x020F_8A04, crate::rear_view::UPDATE, crate
 pub static NATIVE: &[Native] = &[
     // Math pilot: opt in with MKDS_NATIVES=math or MKDS_NATIVES=all.
     Native { segment: "arm9_main", entry: 0x020738f8, name: "fx_abs", f: math::abs_block },
-    Native { segment: "arm9_main", entry: 0x02091f44, name: "fx_mul_091f44", f: math::mul_trunc_block },
+    Native { segment: "arm9_main", entry: 0x02091f44, name: "fx_mul_trunc", f: math::mul_trunc_block },
     Native { segment: "arm9_main", entry: 0x021488e8, name: "FX_Mul", f: math::mul_block },
     Native { segment: "arm9_main", entry: 0x02039828, name: "vec_dot_product", f: math::dot_trunc_block },
     Native { segment: "arm9_main", entry: 0x0214848c, name: "VEC_DotProduct", f: math::dot_round_block },
