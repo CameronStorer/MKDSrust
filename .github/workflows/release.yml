@@ -52,6 +52,13 @@ jobs:
           Copy-Item LICENSE pkg/
           Copy-Item recomplauncher.json pkg/
           Compress-Archive -Path pkg/* -DestinationPath MKDSrust-windows-x64.zip
+          # The Android builder: the same program, opened through build-android.bat, with its own guide.
+          New-Item -ItemType Directory apk | Out-Null
+          Copy-Item launcher/target/release/MKDSrust.exe apk/
+          Copy-Item launcher/build-android.bat apk/
+          Copy-Item launcher/README-android.txt apk/README.txt
+          Copy-Item LICENSE apk/
+          Compress-Archive -Path apk/* -DestinationPath MKDSrust-android-builder-windows-x64.zip
       - name: Precompiled runtime
         shell: bash
         run: |
@@ -65,6 +72,7 @@ jobs:
           name: windows
           path: |
             MKDSrust-windows-x64.zip
+            MKDSrust-android-builder-windows-x64.zip
             MKDSrust-runtime-windows-x64.pack
             MKDSrust-runtime-windows-x64.pack.sha256
 
@@ -82,6 +90,7 @@ jobs:
           name: linux
           path: |
             MKDSrust-linux-x64.tar.gz
+            MKDSrust-android-builder-linux-x64.tar.gz
             MKDSrust-runtime-linux-x64.pack
             MKDSrust-runtime-linux-x64.pack.sha256
 
@@ -101,10 +110,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files="MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz MKDSrust-runtime-windows-x64.pack MKDSrust-runtime-windows-x64.pack.sha256 MKDSrust-runtime-linux-x64.pack MKDSrust-runtime-linux-x64.pack.sha256"
+          files="MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz MKDSrust-android-builder-windows-x64.zip MKDSrust-android-builder-linux-x64.tar.gz MKDSrust-runtime-windows-x64.pack MKDSrust-runtime-windows-x64.pack.sha256 MKDSrust-runtime-linux-x64.pack MKDSrust-runtime-linux-x64.pack.sha256"
           ls -l $files
           # Checksums of every download, for players to compare (docs/ANTIVIRUS.md).
-          sha256sum MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz MKDSrust-runtime-windows-x64.pack MKDSrust-runtime-linux-x64.pack > SHA256SUMS.txt
+          sha256sum MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz MKDSrust-android-builder-windows-x64.zip MKDSrust-android-builder-linux-x64.tar.gz MKDSrust-runtime-windows-x64.pack MKDSrust-runtime-linux-x64.pack > SHA256SUMS.txt
           cat SHA256SUMS.txt
           files="$files SHA256SUMS.txt"
           notes="src/docs/releases/$TAG.md"

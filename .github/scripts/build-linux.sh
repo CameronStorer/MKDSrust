@@ -22,6 +22,11 @@ cp launcher/build-android.sh pkg/MKDSrust/ && chmod +x pkg/MKDSrust/build-androi
 cp LICENSE pkg/MKDSrust/
 cp recomplauncher.json pkg/MKDSrust/
 tar -C pkg -czf MKDSrust-linux-x64.tar.gz MKDSrust
+# The Android builder: the same program, started through build-android.sh, with its own guide.
+rm -rf apk && mkdir -p apk/MKDSrust-android-builder
+cp pkg/MKDSrust/MKDSrust pkg/MKDSrust/build-android.sh LICENSE apk/MKDSrust-android-builder/
+cp launcher/README-android.txt apk/MKDSrust-android-builder/README.txt
+tar -C apk -czf MKDSrust-android-builder-linux-x64.tar.gz MKDSrust-android-builder
 # The precompiled runtime players of this version download, made by the packaged launcher from its own source and
 # toolchain; its link kit comes from this glibc 2.31 system, so games link for glibc 2.31 and newer.
 pkg/MKDSrust/MKDSrust --export-runtime "$PWD/runtime"
@@ -31,4 +36,4 @@ ls runtime/linkkit
 sha256sum MKDSrust-runtime-linux-x64.pack | cut -d' ' -f1 > MKDSrust-runtime-linux-x64.pack.sha256
 ls -l MKDSrust-runtime-linux-x64.pack*
 # Files written in the container belong to root; let the runner clean up.
-chmod -R a+rwX pkg launcher/target runtime MKDSrust-linux-x64.tar.gz MKDSrust-runtime-linux-x64.pack*
+chmod -R a+rwX pkg apk launcher/target runtime MKDSrust-linux-x64.tar.gz MKDSrust-android-builder-linux-x64.tar.gz MKDSrust-runtime-linux-x64.pack*

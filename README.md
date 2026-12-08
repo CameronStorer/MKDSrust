@@ -48,12 +48,12 @@ Screenshots from a build of the author's own cartridge. MKDSrust ships no game d
 | **Recompilation**: the whole game runs natively | ✅ Complete. All 12,736 functions translated; exact mode matches the DS frame for frame. |
 | **Decompilation**: functions named and typed | ✅ Complete in scope (99.5% of 9,496 functions; ARM7 and online code excluded). |
 | **MKDSrust and mods** | ✅ Released ([latest](https://github.com/CameronStorer/MKDSrust/releases/latest)). Widescreen 1.3 adds the Combined layout: the whole game in one widescreen picture. |
-| **Readable Rust**: plain Rust without the simulated DS | 🟡 In progress. 39% of functions have real parameters and 20% no longer use the simulated CPU. Now testing a route that runs converted code directly on the game's memory. |
+| **Readable Rust**: plain Rust without the simulated DS | 🟡 In progress. Since 2.3.0, 10,112 of the game's functions are plain Rust without the simulated DS processor (4,978 in 2.2.1). Next: one Rust file per original source file, real names throughout, real parameters. |
 | **MKDSrust Toolbox** (asset editor) | ⏸ Paused. |
 
 Where this is going: **[the roadmap](docs/ROADMAP.md)**, MKDSrust as the complete modding tool for Mario Kart DS.
 
-**Android (experimental):** in the Windows or Linux download, `build-android.bat` / `build-android.sh` make the game as an app for your own phone from your own dump, on your PC, then install it over USB or Wi-Fi: on-screen DS buttons, the touch screen as the stylus, controllers, portrait or landscape. See [docs/ANDROID.md](docs/ANDROID.md).
+**Android (experimental):** download `MKDSrust-android-builder-windows-x64.zip` (Windows) or `MKDSrust-android-builder-linux-x64.tar.gz` (Linux) from the [latest release](https://github.com/CameronStorer/MKDSrust/releases/latest), extract it, and run `build-android.bat` / `./build-android.sh` (they are also in the normal download). They make the game as an app for your own phone from your own dump, on your PC, then install it over USB or Wi-Fi: on-screen DS buttons, the touch screen as the stylus, controllers, portrait or landscape. See [docs/ANDROID.md](docs/ANDROID.md).
 
 Windows and Linux both have a release; a Linux build plays the same race frame for frame as the Windows build. macOS is untested.
 
