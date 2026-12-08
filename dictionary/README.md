@@ -11,6 +11,7 @@ they contain no game code or extracted assets.
 | `structs.csv`, `fields.csv` | Structure layouts and field metadata |
 | `field_uses.csv` | Evidence linking instructions to fields |
 | `globals.csv` | Global address metadata |
+| `direct_baseline.csv` | Functions generated as direct Rust in 2.2.1 (segment, entry): calls to any other function keep the check the dispatcher made there, so the game runs exactly as before |
 
 Research methods, maintenance scripts and technical notes live in the
 [documentation repository](https://github.com/CameronStorer/MKDSrust-Docs).

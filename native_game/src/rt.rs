@@ -162,6 +162,14 @@ pub trait Bus: Mem {
     fn slice_end(&mut self, _c: &mut Cpu, _pc: u32, _cost: u32) -> bool {
         false
     }
+    /// A dispatch point (direct code about to call a function the dispatcher would have entered): would the
+    /// dispatch loop end the slice here (budget used up, code written)? Cheap; `false` without a fiber runtime.
+    #[inline]
+    fn dispatch_due(&mut self) -> bool {
+        false
+    }
+    /// Ends the slice at `pc` as the dispatch loop does there (after [`Bus::dispatch_due`]).
+    fn dispatch_point(&mut self, _c: &mut Cpu, _pc: u32) {}
 }
 
 /// Takes an IRQ before the instruction at `pc` (bit 0 = Thumb): IRQ mode, lr = next + 4, SPSR = the

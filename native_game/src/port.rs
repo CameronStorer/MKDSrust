@@ -81,9 +81,16 @@ impl Port<'_> {
     pub fn mcr(&mut self, c: &mut Cpu, cp: u8, op1: u8, crn: u8, crm: u8, op2: u8, v: u32) { self.bus.mcr(c, cp, op1, crn, crm, op2, v) }
     #[inline]
     pub fn slice_end(&mut self, c: &mut Cpu, pc: u32, cost: u32) -> bool { self.bus.slice_end(c, pc, cost) }
+    #[inline]
+    pub fn dispatch_due(&mut self) -> bool { self.bus.dispatch_due() }
+    #[inline]
+    pub fn dispatch_point(&mut self, c: &mut Cpu, pc: u32) { self.bus.dispatch_point(c, pc) }
 }
 
 impl Bus for Port<'_> {
+    #[inline]
+    fn dispatch_due(&mut self) -> bool { self.bus.dispatch_due() }
+    fn dispatch_point(&mut self, c: &mut Cpu, pc: u32) { self.bus.dispatch_point(c, pc) }
     fn can_suspend(&self) -> bool { self.bus.can_suspend() }
     fn ram_window(&mut self) -> *mut () { self.hw.cast() }
     #[inline]

@@ -126,6 +126,7 @@ mod tests {
             "native_game/Cargo.lock",
             "native_game/native/Cargo.lock",
             "dictionary/FUNCTION_BOUNDARIES.csv",
+            "dictionary/direct_baseline.csv",
             "native_game/native/src/lib.rs",
         ] {
             assert!(dir.join(file).is_file(), "{file}");

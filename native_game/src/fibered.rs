@@ -554,6 +554,19 @@ impl Bus for GuestBus {
         }
         self.m().mcr(c, cp, o1, n, cm, o2, v)
     }
+    #[inline]
+    fn dispatch_due(&mut self) -> bool {
+        let g = self.g();
+        let quiet = g.quiet;
+        let s = g.s();
+        (s.cpu.budget == 0 && !quiet) || s.machine.hw.code_epoch != s.code_epoch
+    }
+    fn dispatch_point(&mut self, _c: &mut Cpu, pc: u32) {
+        // as the dispatch loop: end the slice, then check again
+        while self.dispatch_due() {
+            self.g().end_slice(pc, "dispatch point");
+        }
+    }
     fn slice_end(&mut self, _c: &mut Cpu, pc: u32, cost: u32) -> bool {
         // `_c` must not be used after a suspension: the host changed the CPU meanwhile (budget,
         // IRQ entry), and the compiler may assume a `&mut` argument is not changed behind it. The

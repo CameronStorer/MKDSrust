@@ -14,7 +14,7 @@
 //!   continues in the T0 translation, which stays registered for every block.
 use crate::ir::{self, CmpOp, Width, E, H, S};
 use crate::lift::{Func, Image};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
 #[path = "raise_emit_flags.rs"]
@@ -394,6 +394,78 @@ fn boundary_for(target: u32) -> Option<BoundarySig> {
     convention_for(target).filter(|d| d.preserved & CALLEE_SAVED == CALLEE_SAVED)
 }
 
+/// Full boundary calls (native builds, on by default, `MKDS_FULL_BOUNDARY=0` opts out): a direct function may also call a function that is not
+/// proven to keep the saved registers. Around such a call it writes back every register it holds and reads
+/// back the volatile ones and the saved ones it holds, which is what code without locals does at every call.
+pub fn full_boundary_enabled() -> bool {
+    boundary_enabled() && std::env::var("MKDS_FULL_BOUNDARY").map_or(true, |v| v != "0")
+}
+
+/// Calls through a register (with full boundary calls; `MKDS_ABI_CALLS=0` opts out): the callee is unknown, so it is
+/// taken to follow the ARM calling convention, as every other call already is for its parameters: it reads
+/// r0-r3 (and r12), may change them, and keeps r4-r11 and sp.
+pub fn abi_calls_enabled() -> bool {
+    full_boundary_enabled() && std::env::var("MKDS_ABI_CALLS").map_or(true, |v| v != "0")
+}
+
+/// Dispatch points (with full boundary calls; `MKDS_DISPATCH_POINTS=0` opts out): before a direct call, the check the
+/// dispatch loop makes when it enters a function (a slice ends there once code was written or the budget is
+/// used up), so slices end where they did when the call went through the dispatcher.
+pub fn dispatch_points_enabled() -> bool {
+    full_boundary_enabled() && std::env::var("MKDS_DISPATCH_POINTS").map_or(true, |v| v != "0")
+}
+
+/// The functions that were direct when the dispatch points were last placed (`segment,entry` rows, from
+/// `MKDS_DIRECT_LIST`): every call to one of them already bypassed the dispatcher.
+/// (rows, entries of the rows outside overlays)
+static DISPATCH_BASELINE: std::sync::OnceLock<(HashSet<(String, u32)>, HashSet<u32>)> = std::sync::OnceLock::new();
+
+pub fn set_dispatch_baseline(csv: &str) {
+    let rows: HashSet<(String, u32)> = csv.lines().skip(1).filter_map(|l| {
+        let (s, e) = l.split_once(',')?;
+        Some((s.trim().to_string(), u32::from_str_radix(e.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).ok()?))
+    }).collect();
+    let resident = rows.iter().filter(|(s, _)| !s.starts_with("ov9_")).map(|r| r.1).collect();
+    let _ = DISPATCH_BASELINE.set((rows, resident));
+}
+
+/// Was the function at `entry` direct in the baseline: the caller's own row, or (a callee) the row a direct call
+/// from `seg` reaches (its own segment's, else one outside overlays).
+fn in_baseline(seg: &str, entry: u32, callee: bool) -> bool {
+    // no baseline (unit tests): nothing to keep in step with
+    let Some((rows, resident)) = DISPATCH_BASELINE.get() else { return true };
+    rows.contains(&(seg.to_string(), entry)) || callee && resident.contains(&entry)
+}
+
+fn dispatch_point(c: &Ctx, target: u32) -> String {
+    if !(c.selfn && dispatch_points_enabled()) { return String::new(); }
+    // a call to a function that was already direct never reached the dispatcher (every caller called it directly)
+    let seg = CURRENT.with(|x| x.borrow().0.clone());
+    if in_baseline(&seg, target, true) { return String::new(); }
+    let sync = if c.local_flags { flag_locals::sync(crate::raise::NZCV, false) } else { String::new() };
+    // sp and lr as the IRQ entry needs them, where this function holds them in locals
+    let spill: String = mask_regs(held_regs(c) & 0x6000).map(|r| format!("c.r[{r}] = {}; ", ir::reg_name(r))).collect();
+    format!("if m.dispatch_due() {{ let outer = c.r; {spill}{sync}m.dispatch_point(c, {target:#X}); c.r = outer; }} ")
+}
+
+/// The registers a function's body names (its locals).
+fn held_regs(c: &Ctx) -> u16 {
+    let (mut used, mut written) = (BTreeSet::new(), BTreeSet::new());
+    for b in c.blocks.values() {
+        for ins in &b.insts {
+            ins.stmts.iter().for_each(|s| regs_s(s, &mut used, &mut written));
+            if let Some(g) = &ins.guard { regs_e(g, &mut used); }
+        }
+    }
+    to_mask(&used.union(&written).copied().collect())
+}
+
+/// The parameters of a call that only a full boundary can make (none when a direct or checked one can).
+fn full_for(target: u32) -> Option<u16> {
+    if !full_boundary_enabled() || direct_for(target).is_some() || boundary_for(target).is_some() { return None; }
+    Some(convention_for(target).map_or(VOLATILE, |d| d.params))
+}
+
 fn mask_regs(m: u16) -> impl Iterator<Item = u8> {
     (0..15u8).filter(move |i| m >> i & 1 != 0)
 }
@@ -454,6 +526,21 @@ fn regs_ext(s: &S, all: u16, used: &mut BTreeSet<u8>, written: &mut BTreeSet<u8>
         }
         if let Some(d) = boundary_for(*t) {
             used.extend(mask_regs(d.params | 1 << 13 | 1 << 14));
+            written.extend(mask_regs(VOLATILE));
+            return;
+        }
+        // a jump counts only when it leaves for another function (a branch inside this one has no convention row)
+        let leaves = matches!(s, S::Call { .. }) || convention_for(*t).is_some();
+        if let Some(params) = full_for(*t).filter(|_| leaves) {
+            used.extend(mask_regs(all | params | 1 << 13 | 1 << 14));
+            written.extend(mask_regs(VOLATILE | all & 0x0FF0));
+            return;
+        }
+    }
+    if let S::Call { target, .. } = s {
+        if !matches!(target, E::Const(_)) && abi_calls_enabled() {
+            regs_e(target, used);
+            used.extend(mask_regs(VOLATILE | 1 << 13 | 1 << 14));
             written.extend(mask_regs(VOLATILE));
             return;
         }
@@ -611,8 +698,13 @@ fn preserved_regs(blocks: &BTreeMap<u32, Block>, order: &[u32], entry: u32, all:
             if !saves {
                 let (mut used, mut written) = (BTreeSet::new(), BTreeSet::new());
                 regs_s(s, &mut used, &mut written);
+                if let S::Call { target, .. } = s {
+                    if !matches!(target, E::Const(_)) { used.extend(mask_regs(VOLATILE)); }
+                }
                 if let S::Call { target: E::Const(t), .. } = s {
                     used.extend(mask_regs(convention_for(*t).map_or(VOLATILE, |d| d.params)));
+                    // a full boundary writes back every register it holds
+                    if full_for(*t).is_some() { used.extend(0..15); }
                 }
                 if used.iter().any(|&r| r < 15 && matches!(x.regs[r as usize], Sym::Entry(4..=11))) {
                     *keep = 0;
@@ -865,6 +957,15 @@ fn step_sym(st: &mut SymState, s: &S, all: u16, kept: &dyn Fn(u32) -> Option<u16
                 st.slots.retain(|&k, _| k >= o);
             }
         }
+        S::Call { .. } if abi_calls_enabled() => {
+            // through a register: the calling convention (r0-r3, r12 and lr change; r4-r11 and sp are kept)
+            for r in mask_regs(0x500F) {
+                st.regs[r as usize] = Sym::Unk;
+            }
+            if let Sym::Sp(o) = st.regs[13] {
+                st.slots.retain(|&k, _| k >= o);
+            }
+        }
         S::Do(E::Call(H::Msr, _)) => {
             // a mode switch may swap r8-r14 (checked at run time: a return elsewhere leaves exactly)
             for r in 8..15 {
@@ -889,6 +990,7 @@ fn stmt_escape(s: &S) -> Option<&'static str> {
     let bad = |h: H| matches!(h, H::Swi | H::BlockUser | H::Mrc | H::Mcr);
     match s {
         S::Call { target: E::Const(_), .. } => None,
+        S::Call { .. } if abi_calls_enabled() => None,
         S::Call { .. } => Some("computed call"),
         S::Goto(E::Const(_)) => None,
         S::Goto(e) => has_helper(e, &bad).then_some("helper"),
@@ -3127,6 +3229,7 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
             let sync = if c.local_flags && d.cpu { flag_locals::sync(crate::raise::NZCV, false) } else { String::new() };
             let reload = if c.local_flags && d.cpu { flag_locals::sync(crate::raise::NZCV, true) } else { String::new() };
             let call = direct_call(c, *t, &d, &d.name);
+            let sync = format!("{}{sync}", dispatch_point(c, *t));
             let stmt = if typed_sig_enabled() { typed_call_stmt(c, *t, &d, &call, true) } else {
                 let rets: Vec<String> = mask_regs(d.rets).map(ir::reg_name).collect();
                 if rets.is_empty() { format!("let x = {call};") } else { format!("let x: u32; (x, {}) = {call};", rets.join(", ")) }
@@ -3136,6 +3239,10 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
         S::Goto(E::Const(t)) if c.selfn && boundary_for(*t).is_some() => {
             let d = boundary_for(*t).unwrap();
             line(out, &boundary_call(*t, &ir::reg_name(14), &d, c.local_flags));
+            line(out, "exit!(x);");
+        }
+        S::Goto(E::Const(t)) if c.selfn && full_for(*t).is_some() && convention_for(*t).is_some() => {
+            line(out, &full_boundary_call(c, *t, &ir::reg_name(14), full_for(*t).unwrap()));
             line(out, "exit!(x);");
         }
         S::Goto(e) => {
@@ -3154,6 +3261,7 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
             let sync = if c.local_flags && d.cpu { flag_locals::sync(crate::raise::NZCV, false) } else { String::new() };
             let reload = if c.local_flags && d.cpu { flag_locals::sync(crate::raise::NZCV, true) } else { String::new() };
             let call = direct_call(c, *t, &d, &path);
+            let sync = format!("{}{sync}", dispatch_point(c, *t));
             if typed_sig_enabled() {
                 // typed call; a leaf with an implicit `lr` returns no pc: it returns to `lr`. That is `ret` (no
                 // check needed) only when this very instruction set `lr` to `ret` (a standard `bl`, see `lr_set_to`); otherwise the
@@ -3180,6 +3288,10 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
             let bad = if c.selfn { format!("R::bad_return(x, {ret:#X})") } else { "exit!(x)".into() };
             line(out, &format!("if x != {ret:#X} {{ {bad}; }}"));
         }
+        S::Call { target: E::Const(t), ret } if c.selfn && full_for(*t).is_some() => {
+            line(out, &full_boundary_call(c, *t, &format!("{ret:#X}"), full_for(*t).unwrap()));
+            line(out, &format!("if x != {ret:#X} {{ R::bad_return(x, {ret:#X}); }}"));
+        }
         S::IfSome(e, _) if c.nospill && block_return(s).is_some() => {
             line(out, &format!("{} exit!(iw(v));{}", inline_block(e), block_note(e)))
         }
@@ -3197,6 +3309,14 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
             let sp: String = banked.iter().map(|&i| format!("c.r[{i}] = {}; ", ir::reg_name(i))).collect();
             let rl: String = banked.iter().map(|&i| format!(" {} = c.r[{i}];", ir::reg_name(i))).collect();
             line(out, &format!("{sp}{};{rl}", ir::expr_locals(e)))
+        }
+        S::Call { target, ret } if c.selfn && !matches!(target, E::Const(_)) && abi_calls_enabled() => {
+            // a call through a register (a function pointer): checked like a dispatcher boundary
+            let (fsync, freload) = if c.local_flags { (flag_locals::sync(crate::raise::NZCV, false), flag_locals::sync(crate::raise::NZCV, true)) } else { Default::default() };
+            let spill: String = mask_regs(VOLATILE | 1 << 13 | 1 << 14).map(|r| format!("c.r[{r}] = {}; ", ir::reg_name(r))).collect();
+            let reload: String = mask_regs(VOLATILE).map(|r| format!("{} = c.r[{r}]; ", ir::reg_name(r))).collect();
+            line(out, &format!("let fptr = {}; let sp0 = c.r[13]; {spill}{fsync}let x = m.call(c, fptr, {ret:#X}); c.r[13] = sp0; {reload}{freload}// function pointer", ir::expr_locals(target)));
+            line(out, &format!("if x != {ret:#X} {{ R::bad_return(x, {ret:#X}); }}"));
         }
         S::Call { target, ret } => {
             let name = match target {
@@ -3291,6 +3411,27 @@ fn fx_param_scan(blocks: &BTreeMap<u32, Block>, fields: &FieldMap, params: u16, 
         }
     }
     out
+}
+
+/// A call to a function not proven to keep the saved registers: every register the caller holds goes to
+/// `c.r` first, and the volatile ones and the saved ones it holds come back after (see [`full_for`]).
+fn full_boundary_call(c: &Ctx, target: u32, ret: &str, params: u16) -> String {
+    let (fsync, freload) = if c.local_flags { (flag_locals::sync(crate::raise::NZCV, false), flag_locals::sync(crate::raise::NZCV, true)) } else { Default::default() };
+    let (mut used, mut written) = (BTreeSet::new(), BTreeSet::new());
+    for b in c.blocks.values() {
+        for ins in &b.insts {
+            ins.stmts.iter().for_each(|s| regs_s(s, &mut used, &mut written));
+            if let Some(g) = &ins.guard { regs_e(g, &mut used); }
+        }
+    }
+    let held = to_mask(&used.union(&written).copied().collect());
+    let spill: String = mask_regs(held | params | 1 << 13 | 1 << 14)
+        .map(|r| format!("c.r[{r}] = {}; ", ir::reg_name(r))).collect();
+    let reload: String = mask_regs(VOLATILE | held & 0x0FF0)
+        .map(|r| format!("{} = c.r[{r}]; ", ir::reg_name(r))).collect();
+    // the dispatcher's register file is put back afterwards: the saved registers written here belong to this frame,
+    // and code below a direct caller must not see them (as in `poll!`)
+    format!("let outer = c.r; {spill}{fsync}let x = m.call(c, {target:#X}, {ret}); {reload}{freload}c.r = outer; // full dispatcher boundary")
 }
 
 fn boundary_call(target: u32, ret: &str, d: &BoundarySig, local_flags: bool) -> String {

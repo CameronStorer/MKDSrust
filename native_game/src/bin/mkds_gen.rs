@@ -896,6 +896,9 @@ fn direct_excluded_with(math_on: bool, gameplay_on: bool) -> HashSet<u32> {
     x.extend(recomp::native::EVENT_ENTRIES.iter().map(|e| e & !1));
     x.extend([recomp::os_hle::OS_GET_TICK, 0x0200_DE50, 0x0200_E6EC, 0x0200_E738]);
     if raise_emit::poll_direct_enabled() { x.insert(0x01FF_8058); }
+    // the overlay-load hooks run at dispatch (the session re-checks overlay residency after them): with full
+    // boundary calls their callers become direct, and a direct call would pass them by
+    if raise_emit::full_boundary_enabled() { x.extend([recomp::os_hle::FS_AFTER_LOAD_OVERLAY, recomp::os_hle::FS_OVERLAY_CODE_READY]); }
     x
 }
 
@@ -922,9 +925,34 @@ fn poll_context_paths(jobs: &[(String, &lift::Func, String, Option<String>)], fa
                 }
             }
         }
-        if next == bad { return bad; }
+        if next == bad { break; }
         bad = next;
     }
+    if std::env::var_os("MKDS_CONTEXT_REPORT").is_some() {
+        // diagnostics: what seeds the set, and how large it is from the context code alone
+        let mut seeds: BTreeMap<&str, usize> = BTreeMap::new();
+        for (i, (_, f, _, _)) in jobs.iter().enumerate() {
+            let why = if roots.contains(&(f.entry & !1)) { "context root" } else { match &facts[i] { None => "not raised", Some(x) => x.escape.unwrap_or("") } };
+            if !why.is_empty() { *seeds.entry(why).or_default() += 1; }
+        }
+        let mut core: HashSet<(String, u32)> = jobs.iter().filter(|(_, f, _, _)| roots.contains(&(f.entry & !1))).map(|(s, f, _, _)| (s.clone(), f.entry)).collect();
+        loop {
+            let mut next = core.clone();
+            for (j, (seg, f, _, _)) in jobs.iter().enumerate() {
+                for &target in facts[j].iter().flat_map(|x| &x.calls) {
+                    let callee = rows.get(&target).and_then(|r| r.iter().copied().find(|&i| jobs[i].0 == *seg)
+                        .or_else(|| r.iter().copied().find(|&i| !jobs[i].0.starts_with("ov9_"))));
+                    if callee.is_some_and(|i| core.contains(&(jobs[i].0.clone(), jobs[i].1.entry))) {
+                        next.insert((seg.clone(), f.entry));
+                    }
+                }
+            }
+            if next == core { break; }
+            core = next;
+        }
+        eprintln!("mkds_gen: context report: {} functions on context paths; seeds {seeds:?}; reaching a context root by known calls: {}", bad.len(), core.len());
+    }
+    bad
 }
 
 /// A direct variant needs the bus when its body uses it or it can reach a direct
@@ -1584,6 +1612,15 @@ fn run() -> Result<ExitCode, String> {
             let facts = raise_emit::take_facts();
             r.ok().and(facts)
         };
+        // the functions that were direct before full boundary calls (2.2.1): dispatch points go before calls to the
+        // others, so slices end where they did (`MKDS_DISPATCH_BASELINE=<file>`, else the dictionary's, beside the
+        // metadata)
+        if raise_emit::dispatch_points_enabled() {
+            let path = std::env::var_os("MKDS_DISPATCH_BASELINE").map(PathBuf::from)
+                .unwrap_or_else(|| args.metadata.with_file_name("direct_baseline.csv"));
+            let csv = std::fs::read_to_string(&path).map_err(|e| format!("dispatch-point baseline {}: {e}", path.display()))?;
+            raise_emit::set_dispatch_baseline(&csv);
+        }
         raise_emit::set_direct(HashMap::new());
         raise_emit::set_boundary(HashMap::new());
         let boundary_requested = raise_emit::boundary_enabled();
@@ -1591,7 +1628,11 @@ fn run() -> Result<ExitCode, String> {
         poll_selected = poll_requested;
         let context_paths = if poll_requested {
             let initial: Vec<_> = par_map(jobs.len(), |i| { let (seg, f, id, src) = &jobs[i]; emit_facts(seg, f, id, src) });
-            poll_context_paths(&jobs, &initial)
+            let paths = poll_context_paths(&jobs, &initial);
+            // experiment: functions that can reach a thread switch become direct too (each guest thread runs
+            // in its own fiber, which keeps their Rust frames across the switch); the switch code itself stays
+            // behind the dispatcher
+            if std::env::var("MKDS_CONTEXT_DIRECT").as_deref() == Ok("1") || raise_emit::full_boundary_enabled() { HashSet::new() } else { paths }
         } else { HashSet::new() };
         let mut poll_before = [0usize; 2];
         let mut poll_before_entries = [HashSet::new(), HashSet::new()];
@@ -1645,7 +1686,11 @@ fn run() -> Result<ExitCode, String> {
                     .then_some(i)).collect();
             let failed: Vec<usize> = handlers.iter().copied().filter(|&i|
                 facts[i].as_ref().is_none_or(|x| x.irq_preserved & 0x2FF0 != 0x2FF0)).collect();
-            let proven = !handlers.is_empty() && failed.is_empty();
+            // With full boundary calls (`MKDS_POLL_NARROW=0` opts out) polls spill only sp and lr even without the
+            // proof: each guest thread runs in its own fiber, which keeps the interrupted function's locals across an
+            // IRQ or a thread switch, and code below the poll sees the register file the dispatcher had (proven by races)
+            let narrow = raise_emit::full_boundary_enabled() && std::env::var("MKDS_POLL_NARROW").map_or(true, |v| v != "0");
+            let proven = !handlers.is_empty() && failed.is_empty() || narrow;
             raise_emit::set_poll_irq_preserved(proven);
             let sample: Vec<String> = failed.iter().take(8).map(|&i| format!("{}/{:#X}", jobs[i].0, jobs[i].1.entry)).collect();
             eprintln!("mkds_gen: poll-direct IRQ proof: {} candidates, {} preserved, {} unproven ({sample:?}); polls use {}", handlers.len(), handlers.len() - failed.len(), failed.len(), if proven { "sp/lr only" } else { "full IRQ/context spill" });
@@ -1691,7 +1736,7 @@ fn run() -> Result<ExitCode, String> {
             let mut changed = false;
             for i in 0..jobs.len() {
                 if closed[i] && facts[i].as_ref().unwrap().calls.iter().any(|&t| reaches(&closed, &jobs[i].0, t).is_none()
-                    && (boundary_pass == 0 || reaches(&boundary_rows, &jobs[i].0, t).is_none())) {
+                    && (boundary_pass == 0 || reaches(&boundary_rows, &jobs[i].0, t).is_none() && !(raise_emit::full_boundary_enabled() && rows.contains_key(&t)))) {
                     closed[i] = false;
                     changed = true;
                 }
@@ -1909,6 +1954,8 @@ fn run() -> Result<ExitCode, String> {
             poll_before_entries[boundary_pass].extend(sigs.keys().copied());
         }
         if poll_pass == 1 {
+            let lost = poll_before_entries[boundary_pass].iter().filter(|i| !sigs.contains_key(i)).count();
+            eprintln!("mkds_gen: poll-direct: {lost} functions direct without polls are not direct with them (MKDS_BOUNDARY={boundary_pass})");
             eprintln!("mkds_gen: poll-direct: direct functions {} -> {} (MKDS_BOUNDARY={boundary_pass}); remaining reasons printed above", poll_before[boundary_pass], sigs.len());
         }
         own_sig.clear();
@@ -1926,6 +1973,15 @@ fn run() -> Result<ExitCode, String> {
         if boundary_requested { unsafe { std::env::set_var("MKDS_BOUNDARY", "1"); } }
     }
     if poll_selected { raise_emit::add_typed_info(std::mem::take(&mut flat_info)); }
+    // `MKDS_DIRECT_LIST=<file>`: the direct functions (segment,entry), the dispatch-point baseline of a later build
+    if let Some(path) = std::env::var_os("MKDS_DIRECT_LIST") {
+        let mut rows: Vec<String> = own_sig.keys().map(|(s, e)| format!("{s},{e:#010X}")).collect();
+        rows.sort();
+        let _ = std::fs::write(&path, format!("segment,entry
+{}
+", rows.join("
+")));
+    }
     // Flat-mode copies (`*_flat_t1`, `direct::__poll_flat_*`) serve only flat dispatch (MKDS_FLAT=1, a diagnostic
     // mode: play runs in fibers, where every bus can suspend). They are about 30% of the generated code, so they are
     // emitted only on request (MKDS_FLAT_COPIES=1); without them flat dispatch falls back to the T0 functions.
