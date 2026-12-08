@@ -454,7 +454,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0200C944,arm9_main,12,,sdk,"nitrosdk os: interrupts, threads, sprintf",,,auto,described,guess,OS timer-style interrupt dispatch wrapper: calls IRQ-handler body with index 4
 0x0200C984,arm9_main,12,,sdk,"nitrosdk os: interrupts, threads, sprintf",,,auto,described,guess,same wrapper with index 0
 0x0200C994,arm9_main,136,,sdk,"nitrosdk os: interrupts, threads, sprintf",a0:u32,,auto,described,guess,"OS interrupt thread-wake handler: calls the registered per-source callback, sets the BIOS IRQ-check flag and wakes waiting threads"
-0x0200CA30,arm9_main,4,nullsub_12,game,"nitrosdk os: interrupts, threads, sprintf",,,auto,named,guess,"guess: part of the nitrosdk os: interrupts, threads, sprintf code (address neighbours)"
+0x0200CA30,arm9_main,4,OS_IrqDummy,game,"nitrosdk os: interrupts, threads, sprintf",,,auto,named,guess,"guess: part of the nitrosdk os: interrupts, threads, sprintf code (address neighbours) Name from tylzars/mkds."
 0x0200CA34,arm9_main,36,,sdk,"nitrosdk os: interrupts, threads, sprintf",,void,auto,described,guess,writes two fixed 32-bit magic values into the DTCM IRQ stack-guard area (0x027E0FE8..)
 0x0200CA68,arm9_main,44,,sdk,"nitrosdk os: interrupts, threads, sprintf",a0:u32,void,auto,described,guess,OS_SetIrqMask-style: with IME off swaps in a new IF value (acknowledge) and returns the old one
 0x0200CA9C,arm9_main,64,,sdk,"nitrosdk os: interrupts, threads, sprintf",a0:u32,u32,auto,described,guess,"OS_DisableIrqMask: clears the given bits in IE (0x4000210) with IME off, returns the old IE"
@@ -868,7 +868,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020191F4,arm9_main,212,,game,effects,a0:u32,u64,auto,described,guess,SPL: draws all main particles of an emitter (picks draw routine from draw type 0-4)
 0x020192E0,arm9_main,2096,,game,"final review rows in 0x020d-0x020f and 0x0213 (t016j review, haiku-t016)","a0:u32, a1:u32, a3:u32",void,auto,described,likely,"SPL manager tests SPA resource flag0x10000 before sub_201C74C child birth (v38); ordinary primary-only resources still update/recycle. PrimaryParticlePool::tick_with_children now delegates to primary-only tick for those resources, preventing drift runtime panic."
 0x02019B28,arm9_main,708,,game,effects,"a0:u32, a1:u32, a2:u32",void,auto,described,likely,"initializes emitter from 88-byte SPA base: position offset, signed-short direction, speed/size/lifetime/rate controls, opacity, zero age/fraction/velocity, INT_MIN plane override and texture repeat; point-birth field subset ported"
-0x02019DF4,arm9_main,4,nullsub_13,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours)
+0x02019DF4,arm9_main,4,spl_util_set_texture_stub,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours) Name from tylzars/mkds.
 0x02019DF8,arm9_main,216,,game,effects,a0:u32,u64,auto,described,likely,SPL binds particle texture and texture-size scaling matrix (texgen mode1); normalized quad UVs become texel coordinates; source-derived native texture bridge
 0x02019EE4,arm9_main,1116,,game,effects,"a0:u32, a1:u32",,auto,described,guess,"uncertain: SPL draw one oriented polygon particle (builds basis from direction, scale, rotation, color, sends 3D commands)"
 0x0201A364,arm9_main,1112,,game,effects,"a0:u32, a1:u32",,auto,described,likely,"SPL primary velocity-oriented world quad draw; builds cross-product basis and resource-selected rotation, scales then supplies view LOAD/local MULT; original drift spark local matrices/quad inputs replay-confirmed"
@@ -903,7 +903,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0201E494,arm9_main,80,,game,effects,"a0:u32, a1:u32",u64,auto,described,likely,"SPL list push-head: prepends node, sets old-head previous link; empty list sets both head and tail; increments count. New particles update before older particles and recycled slots are allocated first; replay-confirmed in 688 original pushes"
 0x0201E4E4,arm9_main,80,,game,effects,a0:u32,void,auto,described,guess,"random unit vector in the XY plane (z=0), via LCG, normalized"
 0x0201E540,arm9_main,92,,game,effects,a0:u32,void,auto,described,likely,"SPL random unit vector: three RNG states cast signed then shifted right8, followed by SDK hardware normalize; confirmed through all 280 point-particle births"
-0x0201E5A8,arm9_main,4,nullsub_5,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours)
+0x0201E5A8,arm9_main,4,wvr_dummy_async_callback,game,effects,,,auto,named,guess,guess: part of the effects code (address neighbours) Name from tylzars/mkds.
 0x0201E5AC,arm9_main,252,,game,effects,a1:u32,,auto,described,guess,"uncertain: PXI (tag 15) receive callback: releases a lock on completion message and calls the stored completion callback with (arg, result)"
 0x0201E6B8,arm9_main,224,,game,effects,"a0:u32, a1:u32",u32,auto,described,guess,uncertain: sends a command (0x20000) on PXI tag 15 to the ARM7 and stores completion callback a1 and arg a2; returns status 1..5
 0x0201E7A8,arm9_main,616,,game,effects,"a0:u32, a1:u32, a2:u32",u32,auto,described,guess,"uncertain: takes a lock id then sends command (0x10000) with parameter 4, 8 or 12 on PXI tag 15, stores callback/arg; returns status 1..7"
@@ -2054,7 +2054,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0204F0B8,arm9_main,56,,game,misc,,void,auto,described,guess,probably sends a request via sub_2006DB0 with state 43 on struct off_204F0F0; restores previous state and clears busy when the call fails.
 0x0204F100,arm9_main,64,,game,misc,a0:u32,,auto,described,guess,"validates header pair (2, 3), calls sub_2050E60(8) on mismatch; stores the 16-bit word at a1+20 into off_204F140 +dword_204F144 and clears busy."
 0x0204F148,arm9_main,72,,game,misc,,void,auto,described,guess,"probably sends a request via sub_2006DDC with channel from struct off_204F190 +135 (or 1) and callback off_204F194, state 42; restores state on failure."
-0x0204F198,arm9_main,2,nullsub_32,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours)
+0x0204F198,arm9_main,2,child_block_transfer_callback,game,misc,,,auto,named,guess,guess: part of the misc code (address neighbours) Name from tylzars/mkds.
 0x0204F19C,arm9_main,120,,game,misc,a0:u32,,auto,described,guess,probably notification handler on code a1+4: code 10 calls sub_204F220; codes 2 and 8 advance a per-slot state byte at off_204F214+dword_204F218.
 0x0204F220,arm9_main,22,,game,misc,"a0:u32, a1:u32",void,auto,described,guess,"if a2 == 4 and the pointer *result is null, marks flag at off_204F238+dword_204F23C as 1; returns the pointer."
 0x0204F240,arm9_main,180,,game,misc,"a0:u32, a1:u32",void,auto,described,guess,probably resets a 12-slot channel table at off_204F2F4+dword_204F2F8 (136-byte stride) and init fields; a2==2 calls sub_204F33C and sub_204EE64.
@@ -4209,7 +4209,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x020B36A4,arm9_main,32,,game,menu / session-state manager (0x020b24f8-0x020b3728),,void,auto,described,guess,init: *state=0 and timer=-120
 0x020B36C8,arm9_main,16,,game,menu / session-state manager (0x020b24f8-0x020b3728),,void,auto,described,guess,clears a global pointer to 0
 0x020B36DC,arm9_main,68,,game,menu / session-state manager (0x020b24f8-0x020b3728),,void,auto,described,guess,allocates 12-byte state block from heap and zeroes it
-0x020B3724,arm9_main,4,nullsub_21,game,,,void,auto,named,,
+0x020B3724,arm9_main,4,race_hud_draw_nop,game,,,void,auto,named,,Name from tylzars/mkds.
 0x020B3728,arm9_main,928,,game,results / ranking screen and its 2d asset loaders (0x020b3728-0x020b4b54),"a2:u32, a3:u32",void,auto,described,guess,"uncertain: per-frame update of a results/ranking-style screen: counts to 10 frames, then picks a jingle by mode and sets up rankings (uses 140-byte per-player records)"
 0x020B3ADC,arm9_main,20,,game,results / ranking screen and its 2d asset loaders (0x020b3728-0x020b4b54),,u64,auto,described,guess,clears first dword of a global state block to 0
 0x020B3AF4,arm9_main,16,,game,results / ranking screen and its 2d asset loaders (0x020b3728-0x020b4b54),,void,auto,described,guess,clears a global pointer to 0
@@ -5773,7 +5773,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x021004C4,arm9_main,72,,game,sound,"a0:u32, a1:u32, a2:u32",,auto,described,likely,"wrapper: calls sub_20FECDC(a1, a2, a3); when a2 and a3 are nonzero returns sub_20FE8AC(a2+68), otherwise the packing result"
 0x0210050C,arm9_main,84,,game,sound,a0:u32,,auto,described,likely,"kart state check (528-byte records from *off_2100560 indexed by kart id): if the record state (+20) is 16, sets it to 19 when kart+344 != -64; returns -64 when kart+344 == -64 and 19 when it changed; otherwise returns its argument unchanged"
 0x02100564,arm9_main,404,,game,animation,"a0:u32, a1:u32",,auto,described,likely,"per-frame kart tick: when +348 is zero, scales the velocity +376/+384 by dword_21006F8 >> 12 and adds it to the position at +364/+372"
-0x02100700,arm9_main,4,nullsub_69,game,,,,auto,named,,
+0x02100700,arm9_main,4,enter_item_teresa_state6,game,,,,auto,named,,Name from tylzars/mkds.
 0x02100704,arm9_main,752,,game,"menu/choice screens, screen constructors and text helpers (t016e review, batch 2, haiku-t016)",a0:u32,,auto,described,likely,"kart action state machine tick: takes the record for the kart id (528 stride, id 8 when negative) and switches the state (+340/+344) to the queued action"
 0x021009FC,arm9_main,328,,game,animation,"a0:u32, a3:u32",,auto,described,likely,kart state entry setup: sets +360 from the state record's +508 (record 528*id) and copies the vector pairs from the record into +388..+408
 0x02100B54,arm9_main,36,,game,misc,"a0:u32, a2:u32, a3:u32",,auto,described,guess,"pops head node of an intrusive list (sentinel at this+196), copies its 3-word payload into this+80..+88, relinks sentinel"
@@ -6937,7 +6937,7 @@ address,segment,size,name,kind,area,args,returns,sig,status,confidence,notes
 0x0212F1AC,arm9_main,76,,game,sound,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,described,likely,"averages two int16 arrays, writing (a + b + 1) >> 1 into a1 for a3 / 2 entries"
 0x0212F1F8,arm9_main,508,,game,sound,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,described,likely,"audio mixing loop over int16 sample blocks, 24 at a time"
 0x0212F3F8,arm9_main,416,,game,sound,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,described,likely,audio filter update over int16 buffers (first taps of each block)
-0x0212F59C,arm9_main,4,nullsub_9,game,,,,auto,named,,
+0x0212F59C,arm9_main,4,nothing_proc,game,,,,auto,named,,Name from tylzars/mkds.
 0x0212F5A0,arm9_main,152,,game,misc,"a0:u32, a1:u32, a2:u32, a3:u32",,auto,described,guess,"callback driver: optional callbacks at a5+8 and a5+16, calls a5+4 with (a1,a2,a3,a5), then sub_200EE74 cache flush on a1 and a2 for length a3"
 0x0212F638,arm9_main,224,,game,"final [review] pass: thunks, cell bit helpers, ui ticks, object constructors, race-motion step (t016i review, haiku-t016)",a0:u32,void,auto,described,likely,"switches the global mode (0..3, default 0), clearing the mode-specific state when it changes"
 0x0212F730,arm9_main,80,,game,sound,"a0:u32, a1:u32, a2:u32",void,auto,described,likely,"sub_212F638(a3) sets the mode, then sub_212D154(a1, a2, 0, 32000, 2, off_212F780, off_212F784) starts a 32000 Hz stream"

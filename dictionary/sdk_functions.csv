@@ -1,6 +1,6 @@
 address,segment,name,kind,args,returns,status,confidence,notes
-0x01FF8000,arm9_autoload1_itcm,itcm_os_irq_dispatcher_picks_highest_priority_01ff8000,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF8058,arm9_autoload1_itcm,itcm_os_thread_reschedule_at_irq_exit_01ff8058,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF8000,arm9_autoload1_itcm,itcm_os_irq_dispatcher_picks_highest_priority,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF8058,arm9_autoload1_itcm,itcm_os_thread_reschedule_at_irq_exit,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x01FF81B4,arm9_autoload1_itcm,NNS_G3dFuncSbc_POSSCALE,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x01FF8220,arm9_autoload1_itcm,NNS_G3dFuncSbc_NODEDESC,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x01FF85D0,arm9_autoload1_itcm,g3d_sbc_node_desc_impl,sdk,,,named,guess,Library entry; identity and signature still need review.
@@ -13,62 +13,62 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x01FF8CC4,arm9_autoload1_itcm,g3d_sbc_call_callback,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x01FF8CF0,arm9_autoload1_itcm,NNS_G3dDraw,sdk,render_obj:*NNSG3dRenderObj,void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x01FF8DEC,arm9_autoload1_itcm,g3d_collect_disabled_anm_map_bits,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF8E64,arm9_autoload1_itcm,nns_g3drs_01ff8e64,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF8FF8,arm9_autoload1_itcm,itcm_sbc_interpreter_loop_dispatches_opcode_low_01ff8ff8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF9144,arm9_autoload1_itcm,itcm_sends_a_display_list_to_the_01ff9144,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF9210,arm9_autoload1_itcm,itcm_dma_complete_callback_clears_the_busy_01ff9210,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF921C,arm9_autoload1_itcm,itcm_spin_waits_until_the_display_list_01ff921c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF9234,arm9_autoload1_itcm,itcm_waits_for_outstanding_display_list_dma_01ff9234,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF92B4,arm9_autoload1_itcm,itcm_waits_for_display_list_dma_then_01ff92b4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF92E0,arm9_autoload1_itcm,itcm_stores_a_pointer_into_the_global_01ff92e0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF9320,arm9_autoload1_itcm,itcm_nns_texture_srt_send_builds_a_01ff9320,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF946C,arm9_autoload1_itcm,itcm_texture_srt_matrix_identity_case_01ff946c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF9490,arm9_autoload1_itcm,itcm_sdk_scale_only_texture_matrix_s_01ff9490,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF94D4,arm9_autoload1_itcm,itcm_texture_srt_matrix_rotation_case_sin_01ff94d4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF9598,arm9_autoload1_itcm,itcm_texture_srt_matrix_scale_rotation_case_01ff9598,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF9684,arm9_autoload1_itcm,itcm_texture_srt_matrix_translation_only_case_01ff9684,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF96CC,arm9_autoload1_itcm,itcm_sdk_scale_translation_texture_matrix_s_01ff96cc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF974C,arm9_autoload1_itcm,itcm_texture_srt_matrix_rotation_translation_case_01ff974c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF9828,arm9_autoload1_itcm,itcm_texture_srt_matrix_scale_rotation_translation_01ff9828,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF8E64,arm9_autoload1_itcm,nns_g3drs,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF8FF8,arm9_autoload1_itcm,itcm_sbc_interpreter_loop_dispatches_opcode_low,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF9144,arm9_autoload1_itcm,itcm_sends_a_display_list_to_the,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF9210,arm9_autoload1_itcm,itcm_dma_complete_callback_clears_the_busy,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF921C,arm9_autoload1_itcm,itcm_spin_waits_until_the_display_list,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF9234,arm9_autoload1_itcm,itcm_waits_for_outstanding_display_list_dma,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF92B4,arm9_autoload1_itcm,itcm_waits_for_display_list_dma_then,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF92E0,arm9_autoload1_itcm,itcm_stores_a_pointer_into_the_global,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF9320,arm9_autoload1_itcm,itcm_nns_texture_srt_send_builds_a,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF946C,arm9_autoload1_itcm,itcm_texture_srt_matrix_identity_case,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF9490,arm9_autoload1_itcm,itcm_sdk_scale_only_texture_matrix_s,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF94D4,arm9_autoload1_itcm,itcm_texture_srt_matrix_rotation_case_sin,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF9598,arm9_autoload1_itcm,itcm_texture_srt_matrix_scale_rotation_case,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF9684,arm9_autoload1_itcm,itcm_texture_srt_matrix_translation_only_case,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF96CC,arm9_autoload1_itcm,itcm_sdk_scale_translation_texture_matrix_s,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF974C,arm9_autoload1_itcm,itcm_texture_srt_matrix_rotation_translation_case,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF9828,arm9_autoload1_itcm,itcm_texture_srt_matrix_scale_rotation_translation,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x01FF9940,arm9_autoload1_itcm,g3d_cache_joint_transform,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF9A94,arm9_autoload1_itcm,itcm_sends_a_joint_s_transform_to_01ff9a94,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF9B70,arm9_autoload1_itcm,itcm_runs_continuous_smoke_red_blue_wheel_01ff9b70,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF9A94,arm9_autoload1_itcm,itcm_sends_a_joint_s_transform_to,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF9B70,arm9_autoload1_itcm,advance_kart_effects,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x01FF9C9C,arm9_autoload1_itcm,itcm_kart_setter_stores_bit_0x1000000_of_01ff9c9c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FF9CB0,arm9_autoload1_itcm,itcm_kart_end_of_effect_cleanup_plays_01ff9cb0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FFA1F8,arm9_autoload1_itcm,itcm_kart_fall_into_water_out_of_01ffa1f8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FFA350,arm9_autoload1_itcm,itcm_clears_given_bits_in_kart_68_01ffa350,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FFA380,arm9_autoload1_itcm,itcm_wall_contact_predicate_true_unless_horizontal_01ffa380,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FFA41C,arm9_autoload1_itcm,itcm_wall_contact_predicate_true_unless_wall_01ffa41c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FFB0CC,arm9_autoload1_itcm,itcm_kart_tick_of_an_8_entry_01ffb0cc,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FF9CB0,arm9_autoload1_itcm,itcm_kart_end_of_effect_cleanup_plays,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FFA1F8,arm9_autoload1_itcm,itcm_kart_fall_into_water_out_of,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FFA350,arm9_autoload1_itcm,itcm_clears_given_bits_in_kart_68,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FFA380,arm9_autoload1_itcm,itcm_wall_contact_predicate_true_unless_horizontal,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FFA41C,arm9_autoload1_itcm,itcm_wall_contact_predicate_true_unless_wall,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FFB0CC,arm9_autoload1_itcm,itcm_kart_tick_of_an_8_entry,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x01FFBFE4,arm9_autoload1_itcm,VEC_MultAdd,sdk,"scale:fx32, a:*const VecFx32, b:*const VecFx32, dst:*VecFx32",void,typed,likely,API-shaped signature; entry identity remains provisional.
-0x01FFC558,arm9_autoload1_itcm,itcm_in_a_given_game_mode_mode_01ffc558,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FFC8CC,arm9_autoload1_itcm,itcm_kart_countdown_at_978_decrements_and_01ffc8cc,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FFC558,arm9_autoload1_itcm,itcm_in_a_given_game_mode_mode,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FFC8CC,arm9_autoload1_itcm,advance_kart_collision_timer,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x01FFC920,arm9_autoload1_itcm,itcm_thunk_to__01ffc920,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FFC92C,arm9_autoload1_itcm,itcm_kart_rank_change_check_reads_current_01ffc92c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FFC9E8,arm9_autoload1_itcm,itcm_plays_a_racer_indexed_sound_voice_01ffc9e8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FFCAC0,arm9_autoload1_itcm,itcm_kart_per_tick_shift_of_previous_01ffcac0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FFCCD0,arm9_autoload1_itcm,itcm_quaternion_to_3x3_basis_with_truncated_01ffccd0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FFD648,arm9_autoload1_itcm,itcm_object_vs_camera_cull_test_horizontal_01ffd648,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x01FFD778,arm9_autoload1_itcm,itcm_object_vs_camera_cull_test_with_01ffd778,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FFC92C,arm9_autoload1_itcm,advance_kart_rank,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x01FFC9E8,arm9_autoload1_itcm,itcm_plays_a_racer_indexed_sound_voice,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x01FFCAC0,arm9_autoload1_itcm,update_kart_prev_values_and_clear_flags,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x01FFCCD0,arm9_autoload1_itcm,matrix3x3_from_quaternion,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x01FFD648,arm9_autoload1_itcm,compute_two_plane_view_test,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x01FFD778,arm9_autoload1_itcm,compute_view_test,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02000920,arm9_main,crt0_word_fill,sdk,,,named,guess,Startup memory fill; not asserted to use the public memory API calling convention.
 0x02000934,arm9_main,MI_UncompressBackward,sdk,bottom:*u8,void,typed,likely,API-shaped signature; entry identity remains provisional.
-0x020009E0,arm9_main,crt0_autoload_copy_mi_autoload_init_020009e0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02000A5C,arm9_main,cp15_setup_osi_initcp15_crt0_part_02000a5c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02003000,arm9_main,fs_main_entry_0x02003000_calls__02003000,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020009E0,arm9_main,crt0_autoload_copy_mi_autoload_init,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02000A5C,arm9_main,cp15_setup_osi_initcp15_crt0_part,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02003000,arm9_main,main,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02003024,arm9_main,FSi_TranslateCommand,sdk,,,named,likely,"Runs one FS command: the archive proc when its mask has the command, else (result 7) the default command table; a result other than 6 (async) completes the command in place."
 0x020031A0,arm9_main,FSi_ReturnResult,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x02003204,arm9_main,fs_fs_default_archive_callback_stub_returns_02003204,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200320C,arm9_main,fs_fs_directory_iterator_resets_current_position_0200320c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02003234,arm9_main,fs_fs_read_of_one_fnt_directory_02003234,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02003204,arm9_main,FSi_CloseFileCommand,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200320C,arm9_main,FSi_OpenFileDirectCommand,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02003234,arm9_main,FSi_OpenFileFastCommand,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x020032B0,arm9_main,FS_GetPathName,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x02003670,arm9_main,fs_fs_path_resolver_walks_a_path_02003670,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200388C,arm9_main,fs_fs_reads_one_fnt_entry_name_0200388c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200399C,arm9_main,fs_fs_reads_one_8_byte_fat_0200399c,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02003670,arm9_main,FSi_FindPathCommand,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200388C,arm9_main,FSi_ReadDirCommand,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200399C,arm9_main,FSi_SeekDirCommand,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02003A34,arm9_main,FSi_WriteFileCommand,sdk,,,named,likely,"Default WRITEFILE command: advances the file position, then calls the archive write callback (archive +0x4C)."
 0x02003A6C,arm9_main,FSi_ReadFileCommand,sdk,,,named,likely,"Default READFILE command: advances the file position (FSFile +0x2C) by the length, then calls the archive read callback (archive +0x48) with (archive, dst, old position, length)."
-0x02003AA4,arm9_main,fs_fs_seek_to_directory_marks_the_02003aa4,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02003AA4,arm9_main,FSi_SeekDirDirect,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02003AD8,arm9_main,FS_ReadFNTData,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x02003B7C,arm9_main,fs_case_insensitive_memory_compare_fs_name_02003b7c,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02003B7C,arm9_main,FSi_StrNICmp,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02003BE0,arm9_main,FS_ReturnResult,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x02003C60,arm9_main,FS_SetArchiveProc,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x02003C80,arm9_main,FS_UnlockArchive,sdk,,,named,likely,Library entry; identity and signature still need review.
@@ -88,7 +88,7 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x02004710,arm9_main,FSi_ReadMemoryCore,sdk,,,named,guess,Memory-table read: copies bytes from a memory address (tables loaded by FS_LoadArchiveTables).
 0x02004734,arm9_main,FSi_ReadMemCallback,sdk,,,named,likely,Default archive read callback: copies from archive base + offset; returns 0 (synchronous).
 0x02004760,arm9_main,FSi_WriteMemCallback,sdk,,,named,likely,Default archive write callback: copies into archive base + offset; returns 0.
-0x02004788,arm9_main,fs_packs_up_to_3_characters_of_02004788,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02004788,arm9_main,FSi_GetPackedName,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x020047EC,arm9_main,FS_SetCurrentDirectory,sdk,path:*const char,BOOL,typed,likely,API-shaped signature; entry identity remains provisional.
 0x02004840,arm9_main,FS_SeekFile,sdk,"file:*FSFile, offset:i32, origin:FSSeekFileMode",BOOL,typed,likely,API-shaped signature; entry identity remains provisional.
 0x020048AC,arm9_main,FS_ReadFile,sdk,"file:*FSFile, dst:*void, bytes:i32",i32,typed,likely,API-shaped signature; entry identity remains provisional.
@@ -99,14 +99,14 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x02004A30,arm9_main,FS_OpenFile,sdk,"file:*FSFile, path:*const char",BOOL,typed,likely,API-shaped signature; entry identity remains provisional.
 0x02004A80,arm9_main,FS_OpenFileFast,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x02004AFC,arm9_main,FS_OpenFileDirect,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x02004B54,arm9_main,fs_openfile_2_02004b54,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02004B98,arm9_main,fs_fs_read_worker_clamps_the_length_02004b98,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02004B54,arm9_main,FS_ConvertPathToFileID,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02004B98,arm9_main,FSi_ReadFileCore,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02004C20,arm9_main,FS_FindPath,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x02004D80,arm9_main,fs_fs_file_directory_struct_init_clears_02004d80,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02004DB0,arm9_main,FS_IsAvailable,sdk,,BOOL,typed,likely,API-shaped signature; entry identity remains provisional.
 0x02004DC0,arm9_main,FS_Init,sdk,dma:u32,void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x02004DFC,arm9_main,FS_LoadTables,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x02004E1C,arm9_main,fs_init_2_02004e1c,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02004E1C,arm9_main,FSi_InitRom,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02004FBC,arm9_main,FSi_EmptyArchiveProc,sdk,,,named,likely,Proc of the ROM archive when no card DMA is configured: returns 4 (unsupported).
 0x02004FC4,arm9_main,FSi_ReadDummyCallback,sdk,,,named,likely,Read callback of the empty ROM archive: returns 1 (failure).
 0x02004FCC,arm9_main,FSi_RomArchiveProc,sdk,,,named,likely,"ROM archive proc: WRITEFILE (1) unsupported, ACTIVATE (9) CARD_LockRom, IDLE (10) CARD_UnlockRom, others 8 (use the default command)."
@@ -118,15 +118,15 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x02005198,arm9_main,FS_LoadOverlayImage,sdk,info:*FSOverlayInfo,BOOL,typed,likely,API-shaped signature; entry identity remains provisional.
 0x020051F4,arm9_main,FS_AfterLoadOverlay,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x02005210,arm9_main,FS_UnloadOverlayCallbacks,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x02005304,arm9_main,fs_unclear_tail_jump_through_a_stacked_02005304,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02005414,arm9_main,fs_compares_a_20_byte_sha1_hash_02005414,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02005304,arm9_main,fs_unclear_tail_jump_through_a_stacked,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02005414,arm9_main,FSi_CompareDigest,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x020054B8,arm9_main,fs_loads_an_overlay_image_blocking_opens_020054b8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02005558,arm9_main,fs_same_as_but_asynchronous_02005558,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02005558,arm9_main,FS_LoadOverlayImageAsync,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x020055F0,arm9_main,FS_LoadOverlayInfo,sdk,"info:*FSOverlayInfo, processor:MIProcessor, id:u32",BOOL,typed,likely,API-shaped signature; entry identity remains provisional.
-0x02005704,arm9_main,fs_loadoverlayinfo_2_02005704,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02005814,arm9_main,fs_fills_a_file_selector_pair_archive_02005814,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200583C,arm9_main,fs_after_an_overlay_load_flushes_data_0200583c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02005880,arm9_main,wm_mb_overlay_image_size_low_24_bits_02005880,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02005704,arm9_main,FSi_LoadOverlayInfoCore,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02005814,arm9_main,FS_GetOverlayFileID,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200583C,arm9_main,FS_ClearOverlayImage,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02005880,arm9_main,FSi_GetOverlayBinarySize,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200589C,arm9_main,mb_begin_pending_request,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02005A30,arm9_main,mb_continue_pending_request,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02005B18,arm9_main,mb_build_fragment_reply,sdk,,,named,guess,Library entry; identity and signature still need review.
@@ -136,7 +136,7 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x02005D08,arm9_main,mb_build_type9_reply,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02005D4C,arm9_main,mb_build_type3_reply,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02005DAC,arm9_main,mb_parse_received_packet,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006144,arm9_main,mb_complete_node_request_maybe,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02006144,arm9_main,run_current_request_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x020061D8,arm9_main,mb_build_completion_event,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x0200628C,arm9_main,mb_copy_received_fragment,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x020062F4,arm9_main,mb_find_missing_fragment,sdk,,,named,guess,Library entry; identity and signature still need review.
@@ -145,300 +145,300 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x0200639C,arm9_main,mb_init_fragment_receiver,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x020063F4,arm9_main,mb_get_send_fragment,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02006458,arm9_main,mb_select_next_send_fragment,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006508,arm9_main,wm_mb_packet_builder_type_11_1_byte_02006508,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200654C,arm9_main,wm_mb_packet_builder_type_10_type_node_0200654c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020065A8,arm9_main,wm_mb_packet_builder_type_9_type_mask_020065a8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020065F8,arm9_main,wm_mb_packet_builder_type_8_type_mask_020065f8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006648,arm9_main,wm_mb_packet_builder_type_7_header_two_02006648,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020066C0,arm9_main,wm_mb_packet_builder_type_6_header_two_020066c0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200671C,arm9_main,wm_mb_packet_builder_type_5_header_two_0200671c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006794,arm9_main,wm_mb_packet_builder_type_4_header_two_02006794,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020067F0,arm9_main,wm_mb_packet_builder_type_3_header_three_020067f0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006858,arm9_main,wm_mb_packet_builder_type_2_header_two_02006858,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020068B4,arm9_main,wm_mb_packet_builder_type_1_keepalive_empty_020068b4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020068F4,arm9_main,wm_mb_receive_hook_if_a_data_pointer_020068f4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006914,arm9_main,wm_mb_send_hook_if_length_0_and_02006914,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200692C,arm9_main,wm_mb_receive_hook_for_a_given_node_0200692c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006954,arm9_main,wm_mb_send_hook_for_a_node_returns_02006954,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006974,arm9_main,wm_mb_shuts_the_packet_layer_down_clears_02006974,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006A10,arm9_main,wm_mb_starts_the_layer_as_parent_sets_02006a10,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006AAC,arm9_main,wm_mb_starts_the_layer_as_child_like_02006aac,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006B50,arm9_main,wm_mb_parent_side_next_outgoing_packet_tries_02006b50,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006BEC,arm9_main,wm_mb_parent_side_receive_runs_the_packet_02006bec,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006C0C,arm9_main,wm_mb_child_side_receive_parser_for_a_02006c0c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006C2C,arm9_main,wm_mb_child_side_next_packet_to_send_02006c2c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006D3C,arm9_main,wm_mb_queues_a_type_10_command_up_02006d3c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006D78,arm9_main,wm_mb_queues_a_type_4_command_with_02006d78,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006DB0,arm9_main,wm_mb_queues_a_type_6_command_with_02006db0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006DDC,arm9_main,wm_mb_queues_a_type_2_command_with_02006ddc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006DF8,arm9_main,wm_mb_removes_the_command_with_id_a1_02006df8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006E74,arm9_main,mb_mb_registers_a_game_entry_id_02006e74,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006EF8,arm9_main,mb_mb_counts_entries_in_the_registered_02006ef8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006F14,arm9_main,mb_mb_sets_the_child_side_packet_02006f14,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006F50,arm9_main,mb_mb_for_child_a2_if_in_02006f50,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006F98,arm9_main,mb_mb_bytes_needed_for_a_fragment_02006f98,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006FDC,arm9_main,mb_returns_the_lowest_set_bit_index_02006fdc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02006FFC,arm9_main,mb_mb_getter_for_the_current_role_02006ffc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007008,arm9_main,mb_mb_setter_for_the_role_node_02007008,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007014,arm9_main,mb_mb_finds_a_game_registry_entry_02007014,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007034,arm9_main,mb_mb_sets_the_game_list_head_02007034,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007040,arm9_main,mb_mb_gets_the_game_list_head_02007040,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200704C,arm9_main,mb_mb_copies_a_156_byte_command_0200704c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020070B0,arm9_main,mb_mb_returns_address_of_the_command_020070b0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020070B8,arm9_main,mb_mb_returns_address_of_the_comm_020070b8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020070C0,arm9_main,mb_mb_sets_the_send_packet_size_020070c0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020070CC,arm9_main,mb_mb_sets_the_receive_packet_size_020070cc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020070D8,arm9_main,mb_mb_gets_the_send_packet_size_020070d8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020070E4,arm9_main,mb_mb_gets_the_receive_packet_size_020070e4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020070F0,arm9_main,mb_mb_resets_the_command_sequence_counter_020070f0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020070FC,arm9_main,mb_mb_increments_the_sequence_counter_never_020070fc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007114,arm9_main,mb_mb_gets_the_sequence_counter_byte_02007114,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007120,arm9_main,mb_mb_raises_user_callback_event_13_02007120,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007138,arm9_main,mb_mb_valid_child_aid_check_1_02007138,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007148,arm9_main,mb_max_of_two_unsigned_values_02007148,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007154,arm9_main,mb_mb_per_registry_sequence_counter_step_02007154,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020071B4,arm9_main,mb_mb_parent_scans_the_15_child_020071b4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020072C0,arm9_main,mb_mb_parent_serves_a_child_s_020072c0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007478,arm9_main,mb_mb_parent_read_completion_step_reads_02007478,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020074D8,arm9_main,mb_mb_parent_handles_children_in_state_020074d8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020075F8,arm9_main,mb_mb_parent_sends_a_one_byte_020075f8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007624,arm9_main,mb_mb_parent_after_a_beacon_scan_02007624,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007698,arm9_main,mb_mb_parent_per_child_incoming_message_02007698,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020079C4,arm9_main,mb_mb_parent_wm_event_handler_connect_020079c4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007CF8,arm9_main,mb_mb_calls_the_user_callback_stored_02007cf8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007D18,arm9_main,mb_mb_sets_child_aid_a1_s_02007d18,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007D50,arm9_main,mb_mb_sets_a_child_s_pending_02007d50,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007DF8,arm9_main,mb_mb_true_if_child_a1_is_02007df8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007E38,arm9_main,mb_mb_copies_child_a1_s_22_02007e38,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007EA0,arm9_main,mb_mb_sets_the_user_callback_pointer_02007ea0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007EC4,arm9_main,mb_mb_builds_the_parent_beacon_parameters_02007ec4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007F38,arm9_main,mb_mb_validates_that_a_program_segment_02007f38,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02007FF0,arm9_main,mb_mb_validates_a_segment_address_range_02007ff0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200806C,arm9_main,mb_mb_maps_a_block_index_to_0200806c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020080E8,arm9_main,mb_mb_precomputes_per_segment_block_counts_020080e8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008188,arm9_main,mb_mb_fills_one_segment_record_rom_02008188,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020082B4,arm9_main,mb_mb_builds_the_download_program_s_020082b4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008310,arm9_main,mb_mb_registers_a_download_program_game_02008310,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200850C,arm9_main,mb_mb_copies_or_zero_fills_a_0200850c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008570,arm9_main,mb_mb_reads_the_rom_header_and_02008570,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008880,arm9_main,mb_mb_size_of_the_download_image_02008880,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020088DC,arm9_main,mb_16_bit_ones_complement_checksum_over_020088dc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008908,arm9_main,mb_mb_flushes_the_data_cache_for_02008908,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008934,arm9_main,mb_mb_child_scanner_returns_the_pointer_02008934,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200895C,arm9_main,mb_mb_child_invalidates_game_slot_a1_0200895c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020089D0,arm9_main,mb_mb_child_clears_slot_a1_s_020089d0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008A14,arm9_main,mb_mb_child_signals_the_scan_done_02008a14,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008A4C,arm9_main,mb_mb_child_marks_slot_a1_as_02008a4c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008AA0,arm9_main,mb_mb_child_stores_a_received_game_02008aa0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008C08,arm9_main,mb_mb_child_stores_one_received_game_02008c08,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008CBC,arm9_main,mb_mb_child_invalidates_slots_whose_6_02008cbc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008D30,arm9_main,mb_mb_child_raises_a_slot_update_02008d30,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008D68,arm9_main,mb_mb_child_resets_and_updates_a_02008d68,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008DBC,arm9_main,mb_mb_child_if_the_beacon_checksum_02008dbc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008E10,arm9_main,mb_mb_child_processes_one_received_beacon_02008e10,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008F00,arm9_main,mb_mb_child_per_scan_tick_timer_02008f00,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02008FF0,arm9_main,mb_mb_child_marks_slot_a1_complete_02008ff0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009098,arm9_main,mb_mb_child_finds_the_slot_matching_02009098,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020091E0,arm9_main,mb_mb_child_fills_a_16_bit_020091e0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020091FC,arm9_main,mb_mb_true_if_a_received_wm_020091fc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200921C,arm9_main,mb_mb_child_processes_a_received_beacon_0200921c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020092A4,arm9_main,mb_mb_child_clears_the_whole_0x5910_020092a4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020092D0,arm9_main,mb_mb_parent_builds_and_sends_the_020092d0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009494,arm9_main,mb_mb_parent_resets_beacon_send_state_02009494,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020094B8,arm9_main,mb_mb_parent_builds_and_sends_the_2_020094b8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020095C4,arm9_main,mb_mb_parent_switches_beacon_state_2_020095c4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020095FC,arm9_main,mb_mb_parent_picks_the_next_game_020095fc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200964C,arm9_main,mb_mb_parent_beacon_state_machine_step_0200964c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020096C0,arm9_main,mb_mb_parent_clears_the_beacon_fragment_020096c0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020096D4,arm9_main,mb_mb_parent_resets_the_beacon_state_020096d4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020096F4,arm9_main,mb_mb_parent_appends_a_game_entry_020096f4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009724,arm9_main,mb_mb_length_of_a_zero_terminated_02009724,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200973C,arm9_main,mb_mb_parent_records_a_child_set_0200973c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020097AC,arm9_main,mb_mb_reads_a_game_s_icon_020097ac,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009828,arm9_main,mb_mb_parent_builds_a_game_s_02009828,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009908,arm9_main,mb_mb_stores_two_user_callbacks_0x0216fc14_02009908,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200991C,arm9_main,mb_mb_stores_a_work_area_pointer_0200991c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009928,arm9_main,mb_mb_reports_a_wm_call_result_02009928,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009958,arm9_main,mb_mb_true_if_the_parent_state_02009958,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009974,arm9_main,mb_mb_builds_a_4_bit_mask_02009974,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020099C0,arm9_main,mb_mb_getter_16_bit_field_12_020099c0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020099CC,arm9_main,mb_mb_getter_32_bit_field_8_020099cc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020099D8,arm9_main,mb_mb_sends_a_data_block_through_020099d8,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02006508,arm9_main,write_bytes_reply_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200654C,arm9_main,write_bytes_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020065A8,arm9_main,write_no_missing_chunk_reply_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020065F8,arm9_main,write_no_missing_chunk_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006648,arm9_main,write_block_node_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020066C0,arm9_main,write_block_node_request_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200671C,arm9_main,write_block_data_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006794,arm9_main,write_block_data_request_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020067F0,arm9_main,write_block_count_reply_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006858,arm9_main,write_block_count_request_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020068B4,arm9_main,write_empty_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020068F4,arm9_main,receive_parent_packet_checked,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006914,arm9_main,build_child_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200692C,arm9_main,receive_packet_from_index_checked,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006954,arm9_main,build_parent_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006974,arm9_main,stop_block_transfer,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006A10,arm9_main,start_child_block_transfer,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006AAC,arm9_main,start_parent_block_transfer,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006B50,arm9_main,build_child_packet_unchecked,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006BEC,arm9_main,receive_parent_packet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006C0C,arm9_main,receive_packet_from_index,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006C2C,arm9_main,build_parent_packet_unchecked,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006D3C,arm9_main,request_send_bytes,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006D78,arm9_main,request_block_data,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006DB0,arm9_main,request_block_node,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006DDC,arm9_main,request_block_count,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006DF8,arm9_main,remove_block,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006E74,arm9_main,add_block,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006EF8,arm9_main,count_blocks,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006F14,arm9_main,try_set_chunk_sizes,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006F50,arm9_main,try_get_block_receive_progress,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006F98,arm9_main,get_chunk_bitmap_size,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006FDC,arm9_main,get_lowest_set_bit_index,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02006FFC,arm9_main,get_own_index,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02007008,arm9_main,set_own_index,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02007014,arm9_main,find_block_by_id,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02007034,arm9_main,set_block_list_head,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02007040,arm9_main,get_block_list_head,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200704C,arm9_main,try_set_next_request,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020070B0,arm9_main,get_next_request_address,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020070B8,arm9_main,get_block_transfer,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020070C0,arm9_main,set_send_chunk_size,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020070CC,arm9_main,set_receive_chunk_size,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020070D8,arm9_main,get_send_chunk_size,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020070E4,arm9_main,get_receive_chunk_size,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020070F0,arm9_main,reset_request_id,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020070FC,arm9_main,advance_request_id,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02007114,arm9_main,get_request_id,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02007120,arm9_main,mb_mb_raises_user_callback_event_13,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02007138,arm9_main,is_child_index_in_range,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02007148,arm9_main,get_larger_value,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02007154,arm9_main,mb_mb_per_registry_sequence_counter_step,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020071B4,arm9_main,mb_mb_parent_scans_the_15_child,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020072C0,arm9_main,mb_mb_parent_serves_a_child_s,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02007478,arm9_main,load_data_range,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020074D8,arm9_main,mb_mb_parent_handles_children_in_state,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020075F8,arm9_main,send_parent_message,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02007624,arm9_main,mb_mb_parent_after_a_beacon_scan,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02007698,arm9_main,mb_mb_parent_per_child_incoming_message,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020079C4,arm9_main,mb_mb_parent_wm_event_handler_connect,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02007CF8,arm9_main,mb_mb_calls_the_user_callback_stored,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02007D18,arm9_main,mb_mb_sets_child_aid_a1_s,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02007D50,arm9_main,mb_mb_sets_a_child_s_pending,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02007DF8,arm9_main,mb_mb_true_if_child_a1_is,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02007E38,arm9_main,mb_mb_copies_child_a1_s_22,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02007EA0,arm9_main,set_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02007EC4,arm9_main,mb_mb_builds_the_parent_beacon_parameters,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02007F38,arm9_main,mb_mb_validates_that_a_program_segment,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02007FF0,arm9_main,mb_mb_validates_a_segment_address_range,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200806C,arm9_main,mb_mb_maps_a_block_index_to,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020080E8,arm9_main,mb_mb_precomputes_per_segment_block_counts,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02008188,arm9_main,mb_mb_fills_one_segment_record_rom,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020082B4,arm9_main,mb_mb_builds_the_download_program_s,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02008310,arm9_main,mb_mb_registers_a_download_program_game,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200850C,arm9_main,copy_or_clear_range,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02008570,arm9_main,mb_mb_reads_the_rom_header_and,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02008880,arm9_main,mb_mb_size_of_the_download_image,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020088DC,arm9_main,compute_u16_checksum,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02008908,arm9_main,flush_and_send_mp_data,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02008934,arm9_main,get_entry_or_null,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200895C,arm9_main,mb_mb_child_invalidates_game_slot_a1,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020089D0,arm9_main,clear_entry,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02008A14,arm9_main,clear_scan_bssid,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02008A4C,arm9_main,set_scan_bssid_from_entry,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02008AA0,arm9_main,mb_mb_child_stores_a_received_game,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02008C08,arm9_main,mb_mb_child_stores_one_received_game,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02008CBC,arm9_main,expire_entries_with_bssid,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02008D30,arm9_main,mb_mb_child_raises_a_slot_update,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02008D68,arm9_main,mb_mb_child_resets_and_updates_a,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02008DBC,arm9_main,replace_entry_if_changed,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02008E10,arm9_main,update_entry_from_scan,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02008F00,arm9_main,update_entry_timers,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02008FF0,arm9_main,mb_mb_child_marks_slot_a1_complete,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02009098,arm9_main,find_or_add_entry,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020091E0,arm9_main,mb_mb_child_fills_a_16_bit,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020091FC,arm9_main,mb_mb_true_if_a_received_wm,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200921C,arm9_main,add_scan_result,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020092A4,arm9_main,clear_entry_table,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020092D0,arm9_main,mb_mb_parent_builds_and_sends_the,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02009494,arm9_main,mb_mb_parent_resets_beacon_send_state,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020094B8,arm9_main,mb_mb_parent_builds_and_sends_the_2,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020095C4,arm9_main,mb_mb_parent_switches_beacon_state_2,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020095FC,arm9_main,advance_game_info_entry,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200964C,arm9_main,set_next_game_info,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020096C0,arm9_main,reset_game_info_walk,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020096D4,arm9_main,init_game_info_list,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020096F4,arm9_main,append_game_info_entry,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02009724,arm9_main,get_u16_string_length,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200973C,arm9_main,mb_mb_parent_records_a_child_set,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x020097AC,arm9_main,load_file_if_size_matches,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02009828,arm9_main,mb_mb_parent_builds_a_game_s,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02009908,arm9_main,set_scan_bssid_callbacks,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200991C,arm9_main,set_entry_table,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02009928,arm9_main,report_command_error,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02009958,arm9_main,mb_mb_true_if_the_parent_state,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02009974,arm9_main,get_game_info_attr,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020099C0,arm9_main,get_tgid,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020099CC,arm9_main,get_ggid,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020099D8,arm9_main,send_mp_data,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02009AA8,arm9_main,WM_SetMPData,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x02009ADC,arm9_main,mb_mb_stores_a_16_bit_value_02009adc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009AE8,arm9_main,mb_mb_parent_handles_a_child_disconnect_02009ae8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009C04,arm9_main,mb_mb_starts_the_beacon_data_cycle_02009c04,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009C34,arm9_main,mb_mb_sets_the_beacon_on_flag_02009c34,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02009ADC,arm9_main,set_max_channel_time,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02009AE8,arm9_main,disconnect_child,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02009C04,arm9_main,mb_mb_starts_the_beacon_data_cycle,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02009C34,arm9_main,request_wireless_reset,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02009C90,arm9_main,mb_thunk_to__02009c90,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02009C98,arm9_main,WM_StartParent,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x02009CC8,arm9_main,mb_mb_sets_the_parent_running_flag_02009cc8,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02009CC8,arm9_main,mb_mb_sets_the_parent_running_flag,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02009CE4,arm9_main,MB_Init,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x02009E70,arm9_main,mb_mb_parent_after_init_starts_wm_02009e70,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009F38,arm9_main,mb_mb_validates_and_stores_parent_info_02009f38,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009FAC,arm9_main,mb_mb_checks_that_the_parent_buffer_02009fac,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02009FF4,arm9_main,mb_init_2_02009ff4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200A184,arm9_main,mb_mb_computes_a_pseudo_random_seed_0200a184,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200A1BC,arm9_main,mb_mb_wm_event_callback_child_parent_0200a1bc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200A77C,arm9_main,mb_mb_forwards_a_wm_completion_to_0200a77c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200A7B0,arm9_main,mb_mb_wm_callback_for_parent_states_0200a7b0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200AD00,arm9_main,mb_mb_restarts_wm_scanning_calls_the_0200ad00,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200AD4C,arm9_main,mb_mb_parent_true_when_idle_in_0200ad4c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200ADA4,arm9_main,mb_mb_parent_advances_the_current_child_0200ada4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200ADFC,arm9_main,mb_mb_copies_data_from_a_cached_0200adfc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200AE60,arm9_main,mb_mb_stores_a_cache_entry_offset_0200ae60,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200AEA8,arm9_main,mb_mb_zeroes_a_112_byte_cache_0200aea8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200AEB4,arm9_main,mb_mb_task_thread_runs_the_first_0200aeb4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200AEEC,arm9_main,mb_mb_task_queue_adds_a_task_0200aeec,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200AFF8,arm9_main,mb_mb_task_queue_true_if_a_0200aff8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B00C,arm9_main,mb_zeroes_a_32_byte_task_record_0200b00c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B018,arm9_main,mb_mb_task_thread_true_if_it_0200b018,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B02C,arm9_main,mb_mb_task_thread_init_creates_the_0200b02c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B08C,arm9_main,mb_mb_task_thread_main_loop_sleeps_0200b08c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B15C,arm9_main,mb_mb_fills_the_wm_connect_parameter_0200b15c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B1B0,arm9_main,mb_mb_child_copies_the_192_byte_0200b1b0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B200,arm9_main,mb_mb_child_connection_step_sender_builds_0200b200,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B344,arm9_main,mb_mb_child_handles_a_received_parent_0200b344,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B43C,arm9_main,mb_mb_child_wm_event_callback_dispatches_0200b43c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B610,arm9_main,mb_mb_child_starts_connecting_to_game_0200b610,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02009E70,arm9_main,start_wireless_initialize,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02009F38,arm9_main,set_mp_limits,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02009FAC,arm9_main,is_mp_size_valid,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02009FF4,arm9_main,init_wireless_work,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200A184,arm9_main,get_beacon_dispersion,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200A1BC,arm9_main,child_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200A77C,arm9_main,child_port_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200A7B0,arm9_main,parent_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200AD00,arm9_main,mb_mb_restarts_wm_scanning_calls_the,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200AD4C,arm9_main,is_mp_ready_to_send_data,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200ADA4,arm9_main,advance_scan_channel,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200ADFC,arm9_main,copy_from_data_ranges,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200AE60,arm9_main,add_data_range,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200AEA8,arm9_main,clear_data_range_table,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200AEB4,arm9_main,request_worker_stop,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200AEEC,arm9_main,queue_worker_task,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200AFF8,arm9_main,is_worker_task_in_use,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B00C,arm9_main,mb_zeroes_a_32_byte_task_record,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200B018,arm9_main,is_worker_active,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B02C,arm9_main,start_worker_thread,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B08C,arm9_main,run_worker_tasks,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B15C,arm9_main,mb_mb_fills_the_wm_connect_parameter,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200B1B0,arm9_main,mb_mb_child_copies_the_192_byte,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200B200,arm9_main,queue_state_message,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B344,arm9_main,receive_port_message,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B43C,arm9_main,mp_link_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B610,arm9_main,start_connect_to_entry,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200B698,arm9_main,WM_StartConnect,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x0200B6E8,arm9_main,mb_mb_child_re_issues_the_wm_0200b6e8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B72C,arm9_main,mb_mb_child_rotates_to_the_next_0200b72c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B794,arm9_main,mb_mb_child_scan_callback_maps_event_0200b794,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B7CC,arm9_main,mb_mb_child_clears_the_connected_flag_0200b7cc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B7E0,arm9_main,mb_mb_child_sets_the_connected_flag_0200b7e0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B820,arm9_main,mb_mb_child_raises_a_user_event_0200b820,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B850,arm9_main,mb_mb_child_raises_a_user_event_2_0200b850,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B894,arm9_main,mb_mb_child_handles_wm_scan_results_0200b894,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B934,arm9_main,mb_mb_child_starts_a_wm_scan_0200b934,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200B9E0,arm9_main,mb_mb_child_initialises_scan_parameters_and_0200b9e0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BA44,arm9_main,mb_mb_child_sets_the_state_0x5f0e_0200ba44,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BA84,arm9_main,mb_mb_child_sets_the_state_callback_0200ba84,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BAA8,arm9_main,mb_mb_child_returns_the_size_of_0200baa8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BAB0,arm9_main,mb_mb_child_stops_scanning_clears_flags_0200bab0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BAE0,arm9_main,mb_mb_child_scan_stop_dispatcher_by_0200bae0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BB98,arm9_main,mb_mb_child_init_clears_the_0x5f20_0200bb98,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BC0C,arm9_main,mb_mb_child_wrapper_calling_wm_end_0200bc0c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BC1C,arm9_main,wm_setmpdata_2_0200bc1c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BC78,arm9_main,mb_mb_child_sends_an_mp_data_0200bc78,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BCD8,arm9_main,mb_mb_child_wm_callback_reports_event_0200bcd8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BD0C,arm9_main,mb_mb_child_true_if_the_child_0200bd0c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BD34,arm9_main,mb_mb_child_wm_callback_forwards_a_0200bd34,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BD7C,arm9_main,mb_mb_child_starts_wm_connect_sub_0200bd7c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BE00,arm9_main,mb_mb_child_sets_the_connecting_flag_0200be00,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BE44,arm9_main,mb_mb_child_wm_connect_result_callback_0200be44,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BEF8,arm9_main,mb_mb_child_starts_wm_startconnect_to_0200bef8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200BF90,arm9_main,mb_mb_child_wm_callback_for_connect_0200bf90,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C008,arm9_main,mb_mb_child_sets_up_the_child_0200c008,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C090,arm9_main,mb_mb_child_stores_the_user_callback_0200c090,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C0AC,arm9_main,mb_mb_child_stores_the_work_area_0200c0ac,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C0D8,arm9_main,mb_mb_decodes_a_parent_to_child_0200c0d8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C12C,arm9_main,mb_mb_stores_a_packet_into_the_0200c12c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C16C,arm9_main,mb_mb_encodes_a_child_to_parent_0200c16c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C20C,arm9_main,mb_mb_parent_true_when_all_expected_0200c20c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C25C,arm9_main,mb_mb_parent_stores_a_received_fragment_0200c25c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C2E0,arm9_main,mb_mb_parent_decodes_a_child_to_0200c2e0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C3A4,arm9_main,mb_mb_encodes_a_parent_to_child_0200c3a4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C3FC,arm9_main,mb_mb_parent_clears_child_a1_s_0200c3fc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C430,arm9_main,mb_mb_parent_sets_the_reassembly_buffer_0200c430,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C448,arm9_main,mb_mb_computes_fragment_payload_size_a1_0200c448,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C46C,arm9_main,mb_retries_a_pxi_send_command_13_0200c46c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C4A4,arm9_main,mb_unlocks_the_card_bus_after_sub_0200c4a4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C4C0,arm9_main,mb_locks_the_card_cartridge_bus_disables_0200c4c0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C508,arm9_main,mb_writes_the_saved_bus_ownership_bits_0200c508,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C534,arm9_main,mb_saves_the_exmemcnt_bus_ownership_bits_0200c534,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C568,arm9_main,mb_ctrdg_checks_whether_the_gba_slot_0200c568,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C620,arm9_main,mb_ctrdg_init_step_bios_cpuset_type_0200c620,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C648,arm9_main,mb_ctrdg_waits_for_the_arm7_pxi_0200c648,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C65C,arm9_main,mb_ctrdg_pxi_callback_checks_the_message_0200c65c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C690,arm9_main,mb_ctrdg_pxi_callback_checks_tag_is_0200c690,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200B6E8,arm9_main,scan_connect_end_scan,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B72C,arm9_main,pick_scan_channel,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B794,arm9_main,entry_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B7CC,arm9_main,clear_use_scan_bssid,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B7E0,arm9_main,set_scan_bssid,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B820,arm9_main,report_scan_error,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B850,arm9_main,call_scan_callback_with_entry,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B894,arm9_main,scan_connect_start_scan_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B934,arm9_main,scan_connect_start_scan,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200B9E0,arm9_main,start_repeated_scan,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BA44,arm9_main,set_scan_connect_state_and_notify,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BA84,arm9_main,set_scan_connect_state_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BAA8,arm9_main,get_scan_connect_work_size,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BAB0,arm9_main,finish_scan_connect,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BAE0,arm9_main,close_scan_connect,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BB98,arm9_main,init_scan_connect_work,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BC0C,arm9_main,clear_port_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BC1C,arm9_main,queue_mp_data_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BC78,arm9_main,queue_mp_data_if_ready,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BCD8,arm9_main,port_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BD0C,arm9_main,is_mp_ready_to_queue_data,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BD34,arm9_main,start_reset_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BD7C,arm9_main,start_reset,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BE00,arm9_main,start_reset_with_flag,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BE44,arm9_main,scan_connect_start_mp_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BEF8,arm9_main,set_port_callback_and_start_mp,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200BF90,arm9_main,scan_connect_start_connect_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C008,arm9_main,scan_connect_start_connect,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C090,arm9_main,set_mp_link_callback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C0AC,arm9_main,setup_mp_link,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C0D8,arm9_main,read_parent_message,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C12C,arm9_main,copy_next_piece,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C16C,arm9_main,write_child_message,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C20C,arm9_main,are_all_pieces_received,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C25C,arm9_main,store_piece,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C2E0,arm9_main,read_child_message,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C3A4,arm9_main,write_parent_message,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C3FC,arm9_main,clear_child_pieces,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C430,arm9_main,setup_piece_buffer,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C448,arm9_main,setup_piece_sizes,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C46C,arm9_main,CTRDGi_SendtoPxi,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C4A4,arm9_main,CTRDGi_UnlockByProcessor,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C4C0,arm9_main,CTRDGi_LockByProcessor,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C508,arm9_main,CTRDGi_RestoreAccessCycle,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C534,arm9_main,CTRDGi_ChangeLatestAccessCycle,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C568,arm9_main,CTRDG_IsExisting,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C620,arm9_main,CTRDGi_InitCommon,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C648,arm9_main,CTRDG_TerminateForPulledOut,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C65C,arm9_main,CTRDGi_PulledOutCallback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C690,arm9_main,CTRDGi_CallbackForInitModuleInfo,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200C6B8,arm9_main,CTRDG_Init,sdk,,void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200C7F4,arm9_main,ctrdg_init_2_0200c7f4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C858,arm9_main,mb_bounded_string_copy_strncpy_like_copies_0200c858,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200C858,arm9_main,STD_CopyLStringZeroFill,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200C894,arm9_main,OS_WaitIrq,sdk,"clear:BOOL, mask:OSIrqMask",void,typed,likely,API-shaped signature; entry identity remains provisional.
-0x0200C944,arm9_main,os_os_timer_style_interrupt_dispatch_wrapper_0200c944,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C984,arm9_main,os_same_wrapper_with_index_0_0200c984,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200C994,arm9_main,os_os_interrupt_thread_wake_handler_calls_0200c994,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200CA34,arm9_main,os_writes_two_fixed_32_bit_magic_0200ca34,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200C944,arm9_main,OSi_IrqTimer0,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C984,arm9_main,OSi_IrqDma0,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200C994,arm9_main,OSi_IrqCallback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200CA34,arm9_main,OS_SetIrqStackChecker,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200CA68,arm9_main,OS_SetIrqMask,sdk,mask:OSIrqMask,OSIrqMask,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200CA9C,arm9_main,OS_DisableIrqMask,sdk,mask:OSIrqMask,OSIrqMask,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200CAE4,arm9_main,OS_EnableIrqMask,sdk,mask:OSIrqMask,OSIrqMask,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200CB1C,arm9_main,os_setirqmask_2_0200cb1c,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x0200CB50,arm9_main,OS_SetIrqFunction,sdk,"mask:OSIrqMask, handler:*fn(void)",void,typed,likely,API-shaped signature; entry identity remains provisional.
-0x0200CB9C,arm9_main,os_sets_callback_and_argument_for_source_0200cb9c,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200CB9C,arm9_main,OSi_EnterDmaCallback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200CC74,arm9_main,os_setirqfunction_2_0200cc74,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200CD04,arm9_main,os_clears_the_first_two_words_of_0200cd04,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200CD1C,arm9_main,os_thunk_to__0200cd1c,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200CD04,arm9_main,OS_InitIrqTable,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200CD1C,arm9_main,OS_UnLockCartridge,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200CD28,arm9_main,OS_AllocLock,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x0200CD80,arm9_main,OS_FreeLockID,sdk,id:u16,void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200CDB0,arm9_main,OS_Wait,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x0200CDC0,arm9_main,os_getter_16_bit_lock_owner_field_0200cdc0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200CDC8,arm9_main,os_sets_bit_0x800_in_exmemcnt_0x4000204_0200cdc8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200CDE0,arm9_main,os_clears_bit_0x800_in_exmemcnt_0200cde0,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200CDC0,arm9_main,OS_ReadOwnerOfLockWord,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200CDC8,arm9_main,OSi_FreeCardBus,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200CDE0,arm9_main,OSi_AllocateCardBus,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200CDF8,arm9_main,OS_LockCartridge,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x0200CE14,arm9_main,os_os_unlock_helper_for_the_same_0200ce14,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200CE30,arm9_main,os_sets_bit_0x80_in_exmemcnt_card_0200ce30,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200CE48,arm9_main,os_clears_bit_0x80_in_exmemcnt_0200ce48,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200CE30,arm9_main,OSi_FreeCartridgeBus,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200CE48,arm9_main,OSi_AllocateCartridgeBus,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200CE60,arm9_main,OS_LockCard,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x0200CE80,arm9_main,os_os_lock_helper_using_0x027fffe8_with_0200ce80,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200CE80,arm9_main,OS_UnlockCartridge,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200CEA0,arm9_main,OS_LockByWord,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x0200CF20,arm9_main,os_lockbyword_2_0200cf20,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x0200CFC0,arm9_main,OS_UnlockByWord,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x0200D028,arm9_main,os_os_shared_memory_init_sets_up_0200d028,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200D118,arm9_main,os_vsnprintf_core_formats_a_string_from_0200d118,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200D028,arm9_main,OS_InitLock,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200D118,arm9_main,OS_VSNPrintf,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200D9E0,arm9_main,OS_SPrintf,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x0200DA10,arm9_main,os_vsnprintf_like_wrapper_formats_with_unlimited_0200da10,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200DA10,arm9_main,OS_VSPrintf,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200DA28,arm9_main,os_sprintf_2_0200da28,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200DA58,arm9_main,os_sprintf_output_helper_appends_a_bytes_0200da58,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200DAB8,arm9_main,os_sprintf_output_helper_appends_a_repeated_0200dab8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200DB20,arm9_main,os_sprintf_output_helper_appends_one_character_0200db20,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200DA58,arm9_main,string_put_string,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200DAB8,arm9_main,string_fill_char,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200DB20,arm9_main,string_put_char,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200DB4C,arm9_main,OS_GetThreadInfo,sdk,,*OSThreadInfo,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200DB5C,arm9_main,OS_SetThreadDestructor,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x0200DB64,arm9_main,os_os_thread_scheduler_lock_decrements_the_0200db64,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200DB9C,arm9_main,os_os_thread_scheduler_lock_increments_the_0200db9c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200DBD4,arm9_main,os_os_idle_thread_body_loops_forever_0200dbd4,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200DB64,arm9_main,OS_EnableScheduler,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200DB9C,arm9_main,OS_DisableScheduler,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200DBD4,arm9_main,OSi_IdleThreadProc,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200DBE8,arm9_main,OS_SetSwitchThreadCallback,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x0200DC1C,arm9_main,os_os_thread_exit_helper_clears_the_0200dc1c,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200DC1C,arm9_main,OSi_SleepAlarmCallback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200DC3C,arm9_main,OS_Sleep,sdk,,,named,confirmed,Name from tylzars/mkds (matching build): OS_Sleep (was OS_ExitThread).
 0x0200DCD8,arm9_main,OS_GetThreadPriority,sdk,thread:*const OSThread,u32,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200DCE0,arm9_main,OS_SetThreadPriority,sdk,"thread:*OSThread, priority:u32",BOOL,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200DD94,arm9_main,OS_YieldThread,sdk,,void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200DE50,arm9_main,OS_Rescheduler,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x0200DF3C,arm9_main,os_finds_the_first_thread_in_the_0200df3c,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200DF3C,arm9_main,OS_SelectThread,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200DF68,arm9_main,OS_WakeupThreadDirect,sdk,thread:*OSThread,void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200DF9C,arm9_main,OS_WakeupThread,sdk,queue:*OSThreadQueue,void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200E01C,arm9_main,OS_SleepThread,sdk,queue:*OSThreadQueue,void,typed,likely,API-shaped signature; entry identity remains provisional.
-0x0200E070,arm9_main,os_thread_state_check_true_if_thread_0200e070,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200E070,arm9_main,OS_IsThreadTerminated,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200E084,arm9_main,OS_JoinThread,sdk,thread:*OSThread,void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200E0C0,arm9_main,OS_ReleaseThreadResources,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x0200E0EC,arm9_main,os_exitthread_2_0200e0ec,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200E160,arm9_main,os_exitthread_3_0200e160,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200E1AC,arm9_main,os_thread_entry_return_handler_runs_the_0200e1ac,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200E1E0,arm9_main,os_unclear_tail_jump_through_a_stacked_0200e1e0,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200E0EC,arm9_main,OS_DestroyThread,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200E160,arm9_main,OSi_ExitThread_Destroy,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200E1AC,arm9_main,OSi_ExitThread,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200E1E0,arm9_main,os_unclear_tail_jump_through_a_stacked,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x0200E1F0,arm9_main,OS_InitThread,sdk,,void,typed,likely,API-shaped signature; entry identity remains provisional.
-0x0200E24C,arm9_main,os_unclear_tail_jump_through_a_stacked_2_0200e24c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200E260,arm9_main,os_idle_exit_trampoline_makes_the_head_0200e260,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200E24C,arm9_main,os_unclear_tail_jump_through_a_stacked_2,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200E260,arm9_main,OS_ExitThread,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200E28C,arm9_main,OS_CreateThread,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x0200E388,arm9_main,os_initthread_2_0200e388,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200E4E4,arm9_main,os_unlinks_a_thread_from_the_global_0200e4e4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200E52C,arm9_main,os_inserts_a_thread_into_the_global_0200e52c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200E594,arm9_main,os_pops_the_first_element_of_a_0200e594,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200E5C4,arm9_main,os_pops_the_first_thread_from_a_0200e5c4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200E5F8,arm9_main,os_inserts_a_thread_into_a_priority_0200e5f8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200E670,arm9_main,os_returns_the_next_thread_id_increments_0200e670,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200E4E4,arm9_main,OSi_RemoveThreadFromList,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200E52C,arm9_main,OSi_InsertThreadToList,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200E594,arm9_main,OSi_RemoveMutexLinkFromQueue,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200E5C4,arm9_main,OSi_RemoveLinkFromQueue,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200E5F8,arm9_main,OSi_InsertLinkToQueue,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200E670,arm9_main,OSi_GetUnusedThreadId,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200E688,arm9_main,OS_InitContext,sdk,"context:*OSContext, entry:u32, stack:u32",void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200E6EC,arm9_main,OS_SaveContext,sdk,context:*OSContext,i32,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200E738,arm9_main,OS_LoadContext,sdk,context:*const OSContext,void,typed,likely,API-shaped signature; entry identity remains provisional.
-0x0200E77C,arm9_main,os_checks_whether_a_flag_word_at_0200e77c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200E7B0,arm9_main,os_detects_whether_the_gba_slot_holds_0200e7b0,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200E77C,arm9_main,os_checks_whether_a_flag_word_at,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200E7B0,arm9_main,os_read_cartridge_marker_bits,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200E884,arm9_main,OS_GetConsoleType,sdk,,u32,typed,likely,API-shaped signature; entry identity remains provisional.
-0x0200E8FC,arm9_main,os_stub_returning_0_platform_check_0200e8fc,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200E8FC,arm9_main,OS_IsRunOnEmulator,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200E904,arm9_main,os_os_message_queue_peek_receive_without_0200e904,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x0200E988,arm9_main,OS_SendMessage,sdk,"queue:*OSMessageQueue, message:OSMessage, flags:i32",BOOL,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200EA3C,arm9_main,OS_ReceiveMessage,sdk,"queue:*OSMessageQueue, message:*OSMessage, flags:i32",BOOL,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200EAE8,arm9_main,os_sendmessage_2_0200eae8,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x0200EB90,arm9_main,OS_InitMessageQueue,sdk,"queue:*OSMessageQueue, messages:*OSMessage, count:i32",void,typed,likely,API-shaped signature; entry identity remains provisional.
-0x0200EBC0,arm9_main,os_unlinks_a_mutex_from_a_thread_0200ebc0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200EBE4,arm9_main,os_appends_a_mutex_to_the_end_0200ebe4,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200EBC0,arm9_main,OSi_DequeueItem,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200EBE4,arm9_main,OSi_EnqueueTail,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200EC08,arm9_main,OS_TryLockMutex,sdk,mutex:*OSMutex,BOOL,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200EC7C,arm9_main,OS_UnlockAllMutex,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x0200ECC4,arm9_main,OS_UnlockMutex,sdk,mutex:*OSMutex,void,typed,likely,API-shaped signature; entry identity remains provisional.
@@ -452,7 +452,7 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x0200EE98,arm9_main,DC_WaitWriteBufferEmpty,sdk,,void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200EEA4,arm9_main,IC_InvalidateRange,sdk,"start:*const void, bytes:u32",void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200EEC0,arm9_main,OS_Init,sdk,,void,typed,likely,API-shaped signature; entry identity remains provisional.
-0x0200EF10,arm9_main,os_clears_the_tcm_arena_configured_flag_0200ef10,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200EF10,arm9_main,OS_DisableMainExArena,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200EF24,arm9_main,OS_SetArenaHi,sdk,"id:OSArenaId, address:*void",void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200EF38,arm9_main,OS_SetArenaLo,sdk,"id:OSArenaId, address:*void",void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200EF4C,arm9_main,OS_GetInitArenaHi,sdk,id:OSArenaId,*void,typed,likely,API-shaped signature; entry identity remains provisional.
@@ -461,33 +461,33 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x0200F17C,arm9_main,OS_GetArenaLo,sdk,id:OSArenaId,*void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200F190,arm9_main,OS_InitArena,sdk,,void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200F210,arm9_main,os_initarena_2_0200f210,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200F328,arm9_main,os_reads_the_dtcm_base_cp15_c9_0200f328,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200F33C,arm9_main,os_enables_the_mpu_protection_unit_cp15_0200f33c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200F34C,arm9_main,os_disables_the_mpu_protection_unit_0200f34c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200F35C,arm9_main,os_writes_cp15_protection_region_1_setting_0200f35c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200F364,arm9_main,os_writes_cp15_protection_region_2_setting_0200f364,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200F36C,arm9_main,os_panic_fatal_exception_handler_0200f36c,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200F328,arm9_main,OS_GetDTCMAddress,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200F33C,arm9_main,OS_EnableProtectionUnit,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200F34C,arm9_main,OS_DisableProtectionUnit,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200F35C,arm9_main,OS_SetProtectionRegion1,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200F364,arm9_main,OS_SetProtectionRegion2,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200F36C,arm9_main,OSi_ExceptionHandler,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200F3CC,arm9_main,os_thunk_that_calls_through_an_uninitialized_0200f3cc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200F3E0,arm9_main,os_probably_exception_context_helper_calls_sub_0200f3e0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200F3F4,arm9_main,os_probably_saves_full_cpu_state_r0_0200f3f4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200F484,arm9_main,os_if_callback_at_off_200f4e0_is_0200f484,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200F4F0,arm9_main,os_probably_boot_debug_init_range_checks_0200f4f0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200F580,arm9_main,osi_settimerinitflag_0200f580,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200F59C,arm9_main,os_getter_returning_the_16_bit_word_0200f59c,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200F3E0,arm9_main,OSi_GetAndDisplayContext,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200F3F4,arm9_main,OSi_SetExContext,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200F484,arm9_main,OSi_DisplayExContext,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200F4F0,arm9_main,OS_InitException,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200F580,arm9_main,OSi_SetTimerReserved,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200F59C,arm9_main,OS_GetTickLo,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200F5AC,arm9_main,OS_GetTick,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x0200F65C,arm9_main,os_probably_timer_reset_increments_64_bit_0200f65c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200F6E4,arm9_main,os_getter_returning_the_16_bit_flag_0200f6e4,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200F65C,arm9_main,OSi_CountUpTick,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200F6E4,arm9_main,OS_IsTickAvailable,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200F6F4,arm9_main,OS_InitTick,sdk,,void,typed,likely,API-shaped signature; entry identity remains provisional.
-0x0200F790,arm9_main,os_thin_wrapper_that_calls__0200f790,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200F790,arm9_main,OSi_AlarmHandler,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200F7A0,arm9_main,OSi_TickAlarmIrqHandler,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x0200F8B8,arm9_main,OS_CancelAlarm,sdk,alarm:*OSAlarm,void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200F950,arm9_main,OS_SetAlarm,sdk,"alarm:*OSAlarm, ticks:OSTick, handler:*fn(*void), arg:*void",void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200F9C8,arm9_main,OSi_InsertAlarm,sdk,,,named,likely,Library entry; identity and signature still need review.
 0x0200FB08,arm9_main,OS_CreateAlarm,sdk,alarm:*OSAlarm,void,typed,likely,API-shaped signature; entry identity remains provisional.
-0x0200FB18,arm9_main,os_getter_returning_the_16_bit_flag_2_0200fb18,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200FB18,arm9_main,OS_IsAlarmAvailable,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200FB28,arm9_main,OS_InitAlarm,sdk,,void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200FB80,arm9_main,OSi_ArmAlarmTimer,sdk,,,named,likely,Library entry; identity and signature still need review.
-0x0200FC1C,arm9_main,os_initvalarm_0200fc1c,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200FC1C,arm9_main,OS_InitVAlarm,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200FC8C,arm9_main,OS_EnableInterrupts,sdk,,OSIntrMode,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200FCA0,arm9_main,OS_DisableInterrupts,sdk,,OSIntrMode,typed,verified,API-shaped signature; entry identity remains provisional.
 0x0200FCB4,arm9_main,OS_RestoreInterrupts,sdk,mode:OSIntrMode,OSIntrMode,typed,verified,API-shaped signature; entry identity remains provisional.
@@ -495,248 +495,248 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x0200FCE0,arm9_main,OS_RestoreInterrupts_IrqAndFiq,sdk,mode:OSIntrMode,OSIntrMode,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200FCF8,arm9_main,OS_GetProcMode,sdk,,u32,typed,likely,API-shaped signature; entry identity remains provisional.
 0x0200FD04,arm9_main,OS_WaitForInterrupt,sdk,,void,typed,likely,API-shaped signature; entry identity remains provisional.
-0x0200FD10,arm9_main,mod4_helper_0200fd10,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200FD1C,arm9_main,os_halt_os_terminate_loop_0200fd1c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200FD30,arm9_main,os_probably_init_with_type_check_calls_0200fd30,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200FD10,arm9_main,OS_SpinWait,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200FD1C,arm9_main,OS_Terminate,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200FD30,arm9_main,OSi_CommonCallback,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200FD64,arm9_main,os_thunk_calling_through_an_uninitialized_function_0200fd64,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200FD74,arm9_main,os_probably_one_time_subsystem_init_sets_0200fd74,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200FDDC,arm9_main,os_probably_copies_fields_from_a_config_0200fddc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200FE58,arm9_main,os_thin_wrapper_calls_function_pointer_at_0200fe58,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200FD74,arm9_main,OS_InitReset,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200FDDC,arm9_main,OS_GetOwnerInfo,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200FE58,arm9_main,OS_GetMacAddress,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0200FE74,arm9_main,MATH_CountLeadingZeros,sdk,value:u32,u32,native-verified,verified,Leaf semantics checked against the supplied ROM; race shadow validation is pending.
-0x0200FE7C,arm9_main,os_probably_with_irqs_off_removes_slots_0200fe7c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200FF04,arm9_main,os_probably_claims_slots_with_irqs_off_0200ff04,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0200FFD8,arm9_main,os_probably_init_clears_the_flag_at_0200ffd8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0201000C,arm9_main,nns_g3d_probably_builds_an_8_word_state_0201000c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020100FC,arm9_main,nns_g3d_probably_runs_a_per_entry_update_020100fc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010168,arm9_main,nns_g3d_probably_checks_all_entries_of_the_02010168,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020101E8,arm9_main,nns_g3d_probably_resolves_a_handle_via_sub_020101e8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0201023C,arm9_main,nns_g3d_probably_clears_the_bit_0_pending_0201023c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010294,arm9_main,nns_g3d_probably_resolves_two_handles_via_sub_02010294,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010310,arm9_main,nns_g3d_probably_iterates_ntries_returns_0_02010310,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020103C0,arm9_main,nns_g3d_probably_writes_a_16_bit_value_020103c0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010458,arm9_main,nns_g3d_probably_resolves_a_handle_via__02010458,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020104A4,arm9_main,nns_g3d_probably_iterates_ntries_for_each_020104a4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0201050C,arm9_main,nns_g3d_probably_resolves_handle_a2_60_and_0201050c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010584,arm9_main,nns_g3d_probably_iterates_ntries_returns_0_2_02010584,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0201063C,arm9_main,nns_g3d_probably_resets_the_indexed_sub_objects_0201063c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020106C8,arm9_main,nns_g3d_probably_updates_the_indexed_sub_objects_020106c8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020107E4,arm9_main,nns_g3d_probably_detaches_a_pointer_clears_the_020107e4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010804,arm9_main,nns_g3d_probably_submits_a_buffered_transfer_of_02010804,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010870,arm9_main,nns_g3d_setter_storing_a2_into_44_of_02010870,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010878,arm9_main,nns_g3d_returns_8_the_16_bit_count_02010878,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010884,arm9_main,nns_g3d_clears_ready_bits_at_16_and_02010884,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020108BC,arm9_main,nns_g3d_probably_commits_pending_buffers_copies_8_020108bc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010998,arm9_main,nns_g3d_setter_stores_a2_at_8_and_02010998,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020109AC,arm9_main,nns_g3d_returns_8_the_16_bit_count_2_020109ac,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020109B8,arm9_main,nns_g3d_returns_8_the_16_bit_count_3_020109b8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020109C4,arm9_main,nns_g3d_setter_stores_a2_at_32_and_020109c4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020109D8,arm9_main,nns_g3d_probably_unlinks_an_item_from_up_020109d8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010A40,arm9_main,nns_g3d_singly_linked_list_removal_unlinks_node_02010a40,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010AB4,arm9_main,nns_g3d_attaches_sdk_animation_to_render_object_02010ab4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010B50,arm9_main,nns_g3d_builds_a_32_bit_bitmask_into_02010b50,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010BC8,arm9_main,nns_g3d_probably_inserts_node_a2_into_a_02010bc8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010CEC,arm9_main,nns_g3d_initializes_a_node_zeroes_scale_4096_02010cec,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010D98,arm9_main,nns_g3d_returns_a_section_size_from_the_02010d98,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010DE8,arm9_main,nns_g3d_lazily_computes_once_flag_0x80_at_02010de8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010E2C,arm9_main,nns_g3d_same_lazy_cache_pattern_as_sub_02010e2c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010E70,arm9_main,nns_g3d_builds_a_cached_transform_matrix_via_02010e70,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010ED4,arm9_main,nns_g3d_lazily_flag_8_at_off_2010f18_02010ed4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010F24,arm9_main,nns_g3d_packs_six_parameters_into_a_bitfield_02010f24,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010F50,arm9_main,nns_g3d_packs_a1_a2_16_and_enable_02010f50,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010F74,arm9_main,nns_g3d_same_packing_as_stored_02010f74,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010F98,arm9_main,nns_g3d_stores_a2_with_a_2_bit_02010f98,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010FAC,arm9_main,nns_g3d_packs_three_colour_channels_3_5_02010fac,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02010FE4,arm9_main,nns_g3d_copies_a_12_byte_record_from_02010fe4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0201100C,arm9_main,nns_g3d_same_as_but_with_0201100c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02011034,arm9_main,nns_g3d_submits_a_62_word_gx_command_02011034,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02011074,arm9_main,nns_g3d_initializes_a_3d_object_record_at_02011074,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020111E0,arm9_main,nns_g3d_iterates_a_node_list_for_nodes_020111e0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02011254,arm9_main,nns_g3d_probably_blends_child_entries_sums_weights_02011254,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02011558,arm9_main,nns_g3d_accumulates_a_3_word_vector_into_02011558,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020115C8,arm9_main,nns_g3d_like_without_accumulation_for_020115c8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02011624,arm9_main,nns_g3d_probably_per_object_3d_draw_submit_02011624,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02011928,arm9_main,nns_g3d_probably_a_second_draw_submit_variant_02011928,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02011BBC,arm9_main,nns_g3d_nns_g3d_scene_bytecode_op_when_02011bbc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02011C58,arm9_main,nns_g3d_probably_multi_matrix_blend_skinning_from_02011c58,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020122CC,arm9_main,nns_g3d_probably_scene_bytecode_matrix_upload_op_020122cc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0201261C,arm9_main,nns_g3d_twin_of_for_a_0201261c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0201290C,arm9_main,nns_g3d_draws_one_display_list_entry_optional_0201290c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02012B20,arm9_main,nns_g3d_setter_storing_a1_into_the_global_02012b20,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02012B30,arm9_main,nns_g3d_probably_a_state_change_handler_compares_02012b30,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02012CBC,arm9_main,nns_g3d_probably_state_based_resource_activation_looks_02012cbc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02012F24,arm9_main,nns_g3d_init_wrapper_calls_and_02012f24,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02012F58,arm9_main,nns_g3d_begins_a_gx_command_batch_sub_02012f58,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02012FFC,arm9_main,nns_g3d_loops_over_entries_count_at_24_02012ffc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013044,arm9_main,nns_g3d_same_loop_pattern_as__02013044,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0201308C,arm9_main,nns_g3d_same_loop_pattern_as_2_0201308c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020130D4,arm9_main,nns_g3d_same_loop_pattern_as_3_020130d4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0201311C,arm9_main,nns_g3d_same_loop_pattern_as_4_0201311c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013164,arm9_main,nns_g3d_same_loop_pattern_as_5_02013164,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020131AC,arm9_main,nns_g3d_same_loop_pattern_as_6_020131ac,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020131F4,arm9_main,nns_g3d_same_loop_pattern_as_7_020131f4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0201323C,arm9_main,nns_g3d_same_loop_pattern_as_8_0201323c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013284,arm9_main,nns_g3d_same_loop_pattern_as_9_02013284,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020132CC,arm9_main,nns_g3d_same_loop_pattern_as_10_020132cc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013314,arm9_main,nns_g3d_returns_bit_0x8000_of_the_word_02013314,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013344,arm9_main,nns_g3d_probably_getter_returns_bits_16_20_02013344,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013378,arm9_main,nns_g3d_probably_getter_returns_bits_24_29_02013378,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020133AC,arm9_main,nns_g3d_probably_getter_returns_bits_6_7_020133ac,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020133E0,arm9_main,nns_g3d_probably_bit_setter_sets_or_clears_020133e0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013424,arm9_main,nns_g3d_probably_bit_setter_sets_or_clears_2_02013424,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013468,arm9_main,nns_g3d_probably_field_setter_writes_a3_16_02013468,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020134B0,arm9_main,nns_g3d_probably_field_setter_writes_a3_24_020134b0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020134F8,arm9_main,nns_g3d_probably_field_setter_writes_a3_6_020134f8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013540,arm9_main,nns_g3d_probably_field_setter_writes_a3_4_02013540,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013588,arm9_main,nns_g3d_probably_field_setter_writes_low_4_02013588,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020135D0,arm9_main,nns_g3d_probably_field_setter_writes_a3_16_2_020135d0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013618,arm9_main,nns_g3d_probably_field_setter_writes_low_15_02013618,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013660,arm9_main,nns_g3d_probably_field_setter_writes_a3_16_3_02013660,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020136A8,arm9_main,nns_g3d_probably_field_setter_writes_low_15_2_020136a8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020136F0,arm9_main,nns_g3d_probably_resolves_an_offset_table_entry_020136f0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013730,arm9_main,nns_g3d_thin_accessor_returns_a1_the_word_02013730,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013740,arm9_main,nns_g3d_thin_accessor_like_but_02013740,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013754,arm9_main,nns_g3d_probably_searches_a_compact_table_header_02013754,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020138B4,arm9_main,nns_g3d_same_key_search_as__020138b4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013A30,arm9_main,nns_g3d_thin_wrapper_calls_function_pointer_off_02013a30,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013C78,arm9_main,nns_g3d__02013c78,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02013E18,arm9_main,nns_g3d_2_02013e18,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02014164,arm9_main,nns_g3d_3_02014164,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0201456C,arm9_main,nns_g3d_4_0201456c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02014724,arm9_main,nns_g3d_5_02014724,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02014954,arm9_main,nns_g3d_and_sub_02014954,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02014AD0,arm9_main,nns_g3d_and__02014ad0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02014C5C,arm9_main,nns_g3d_nsbca_joint_evaluator_mario_drive_decoder_02014c5c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015044,arm9_main,nns_g3d_probably_animation_track_sampler_decodes_flagged_02015044,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020151A4,arm9_main,nns_g3d_probably_computes_the_data_pointer_for_020151a4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0201520C,arm9_main,nns_g3d_probably_animation_attribute_fetch_if_entry_0201520c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015274,arm9_main,nns_g3d_nsbca_node_evaluation_wrapper_clamps_fx12_02015274,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020152BC,arm9_main,nns_g3d_probably_init_of_an_index_mapping_020152bc,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015358,arm9_main,nns_g3d_probably_samples_packed_quantized_values_for_02015358,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015428,arm9_main,nns_g3d_probably_init_plus_track_to_object_02015428,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020154E4,arm9_main,nns_g3d_probably_8_bit_keyframe_sampler_returns_020154e4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020155D8,arm9_main,nns_g3d_probably_16_bit_rgb555_style_mask_020155d8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015788,arm9_main,nns_g3d_probably_sets_sample_state_calls_sub_02015788,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x020157D8,arm9_main,nns_g3d_probably_same_init_and_track_matching_020157d8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015894,arm9_main,nns_g3d_probably_evaluates_a_keyframe_entry_at_02015894,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015994,arm9_main,nns_g3d_probably_32_bit_word_sampler_with_02015994,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015AA0,arm9_main,nns_g3d_probably_generic_sampler_choosing_halfword_flag_02015aa0,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015B9C,arm9_main,nns_g3d_applies_nsbtp_texture_palette_pattern_to_02015b9c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015C24,arm9_main,nns_g3d_looks_up_a_record_with_sub_02015c24,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015C7C,arm9_main,nns_g3d_looks_up_a_record_with__02015c7c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015D68,arm9_main,nns_g3d_probably_init_plus_track_matching_like_02015d68,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015E28,arm9_main,nns_g3d_probably_bit_test_reads_bit_a3_02015e28,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015E6C,arm9_main,nns_g3d_probably_init_of_an_identity_map_02015e6c,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015EB8,arm9_main,nns_g3d_probably_copies_a_3_word_vector_02015eb8,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015EF4,arm9_main,nns_g3d_probably_gx_style_command_submit_calls_02015ef4,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015F78,arm9_main,nns_g3d_trivial_stub_returns_1_02015f78,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015F80,arm9_main,nns_g3d_trivial_stub_returns_0_02015f80,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015F88,arm9_main,nns_g3d_trivial_stub_returns_1_2_02015f88,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015F90,arm9_main,nns_g3d_trivial_stub_returns_0_2_02015f90,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015F98,arm9_main,nns_g3d_trivial_stub_returns_0_3_02015f98,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02015FA0,arm9_main,nns_g3d_probably_memory_block_allocator_with_16_02015fa0,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0200FE7C,arm9_main,OSi_UnlockVram,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200FF04,arm9_main,OSi_TryLockVram,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0200FFD8,arm9_main,OSi_InitVramExclusive,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0201000C,arm9_main,OS_GetLowEntropyData,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020100FC,arm9_main,NNS_G3dReleaseMdlSet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010168,arm9_main,NNS_G3dBindMdlSet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020101E8,arm9_main,NNS_G3dReleaseMdlPlttEx,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0201023C,arm9_main,NNS_G3dReleaseMdlPltt,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010294,arm9_main,NNS_G3dBindMdlPlttEx,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010310,arm9_main,NNS_G3dBindMdlPltt,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020103C0,arm9_main,bind_mdl_pltt_internal,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010458,arm9_main,NNS_G3dReleaseMdlTexEx,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020104A4,arm9_main,NNS_G3dReleaseMdlTex,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0201050C,arm9_main,NNS_G3dBindMdlTexEx,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010584,arm9_main,NNS_G3dBindMdlTex,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0201063C,arm9_main,release_mdl_tex_internal,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020106C8,arm9_main,bind_mdl_tex_internal,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020107E4,arm9_main,NNS_G3dPlttReleasePlttKey,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010804,arm9_main,NNS_G3dPlttLoad,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010870,arm9_main,NNS_G3dPlttSetPlttKey,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010878,arm9_main,NNS_G3dPlttGetRequiredSize,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010884,arm9_main,NNS_G3dTexReleaseTexKey,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020108BC,arm9_main,NNS_G3dTexLoad,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010998,arm9_main,NNS_G3dTexSetTexKey,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020109AC,arm9_main,NNS_G3dTex4x4GetRequiredSize,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020109B8,arm9_main,NNS_G3dTexGetRequiredSize,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020109C4,arm9_main,NNS_G3dRenderObjSetCallBack,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020109D8,arm9_main,NNS_G3dRenderObjRemoveAnmObj,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010A40,arm9_main,remove_link,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010AB4,arm9_main,NNS_G3dRenderObjAddAnmObj,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010B50,arm9_main,update_hint_vec,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010BC8,arm9_main,add_link,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010CEC,arm9_main,NNS_G3dAnmObjInit,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010D98,arm9_main,NNS_G3dAnmObjCalcSizeRequired,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010DE8,arm9_main,NNS_G3dGlbGetInvWV,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010E2C,arm9_main,NNS_G3dGlbGetWV,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010E70,arm9_main,calc_srt_camera_mtx,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010ED4,arm9_main,NNS_G3dGlbGetInvV,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010F24,arm9_main,NNS_G3dGlbPolygonAttr,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010F50,arm9_main,NNS_G3dGlbMaterialColorSpecEmi,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010F74,arm9_main,NNS_G3dGlbMaterialColorDiffAmb,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010F98,arm9_main,NNS_G3dGlbLightColor,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010FAC,arm9_main,NNS_G3dGlbLightVector,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02010FE4,arm9_main,NNS_G3dGlbSetBaseScale,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0201100C,arm9_main,NNS_G3dGlbSetBaseTrans,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02011034,arm9_main,NNS_G3dGlbFlushP,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02011074,arm9_main,NNS_G3dGlbInit,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020111E0,arm9_main,NNSi_G3dAnmBlendVis,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02011254,arm9_main,NNSi_G3dAnmBlendJnt,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02011558,arm9_main,blend_scale_vec,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020115C8,arm9_main,NNSi_G3dAnmBlendMat,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02011624,arm9_main,NNSi_G3dFuncSbc_PRJMAP,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02011928,arm9_main,NNSi_G3dFuncSbc_ENVMAP,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02011BBC,arm9_main,NNSi_G3dFuncSbc_CALLDL,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02011C58,arm9_main,NNSi_G3dFuncSbc_NODEMIX,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020122CC,arm9_main,NNSi_G3dFuncSbc_BBY,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0201261C,arm9_main,NNSi_G3dFuncSbc_BB,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0201290C,arm9_main,NNS_G3dDraw1Mat1Shp,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02012B20,arm9_main,NNS_G3dGeUseFastDma,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02012B30,arm9_main,NNS_G3dResDefaultRelease,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02012CBC,arm9_main,NNS_G3dResDefaultSetup,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02012F24,arm9_main,NNS_G3dInit,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02012F58,arm9_main,NNS_G3dGetCurrentMtx,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02012FFC,arm9_main,NNS_G3dMdlSetMdlXLDepthUpdateAll,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013044,arm9_main,NNS_G3dMdlSetMdlFogEnableFlagAll,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0201308C,arm9_main,NNS_G3dMdlSetMdlAlphaAll,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020130D4,arm9_main,NNS_G3dMdlSetMdlPolygonIDAll,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0201311C,arm9_main,NNS_G3dMdlSetMdlCullModeAll,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013164,arm9_main,NNS_G3dMdlSetMdlPolygonModeAll,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020131AC,arm9_main,NNS_G3dMdlSetMdlLightEnableFlagAll,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020131F4,arm9_main,NNS_G3dMdlSetMdlEmiAll,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0201323C,arm9_main,NNS_G3dMdlSetMdlSpecAll,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013284,arm9_main,NNS_G3dMdlSetMdlAmbAll,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020132CC,arm9_main,NNS_G3dMdlSetMdlDiffAll,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013314,arm9_main,NNS_G3dMdlGetMdlFogEnableFlag,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013344,arm9_main,NNS_G3dMdlGetMdlAlpha,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013378,arm9_main,NNS_G3dMdlGetMdlPolygonID,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020133AC,arm9_main,NNS_G3dMdlGetMdlCullMode,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020133E0,arm9_main,NNS_G3dMdlSetMdlXLDepthUpdate,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013424,arm9_main,NNS_G3dMdlSetMdlFogEnableFlag,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013468,arm9_main,NNS_G3dMdlSetMdlAlpha,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020134B0,arm9_main,NNS_G3dMdlSetMdlPolygonID,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020134F8,arm9_main,NNS_G3dMdlSetMdlCullMode,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013540,arm9_main,NNS_G3dMdlSetMdlPolygonMode,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013588,arm9_main,NNS_G3dMdlSetMdlLightEnableFlag,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020135D0,arm9_main,NNS_G3dMdlSetMdlEmi,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013618,arm9_main,NNS_G3dMdlSetMdlSpec,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013660,arm9_main,NNS_G3dMdlSetMdlAmb,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020136A8,arm9_main,NNS_G3dMdlSetMdlDiff,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020136F0,arm9_main,NNS_G3dGetTex,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013730,arm9_main,NNS_G3dGetMdlSet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013740,arm9_main,NNS_G3dGetDataBlockHeaderByIdx,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013754,arm9_main,NNS_G3dGetResDictIdxByName,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020138B4,arm9_main,NNS_G3dGetResDataByName,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013A30,arm9_main,NNS_G3dGetJntAnmSet,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013C78,arm9_main,get_rot_data_by_idx,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02013E18,arm9_main,get_rot_data_ex,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02014164,arm9_main,get_rot_data,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0201456C,arm9_main,get_scale_data_ex,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02014724,arm9_main,get_scale_data,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02014954,arm9_main,get_trans_data_ex,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02014AD0,arm9_main,get_trans_data,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02014C5C,arm9_main,get_jnt_srt_anm_result,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015044,arm9_main,get_mdl_rot,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020151A4,arm9_main,get_mdl_scale,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0201520C,arm9_main,get_mdl_trans,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015274,arm9_main,NNSi_G3dAnmCalcNsBca,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020152BC,arm9_main,NNSi_G3dAnmObjInitNsBca,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015358,arm9_main,NNSi_G3dAnmCalcNsBma,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015428,arm9_main,NNSi_G3dAnmObjInitNsBma,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020154E4,arm9_main,get_mat_col_anmu_alpha_value,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020155D8,arm9_main,get_mat_col_anm_value,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015788,arm9_main,NNSi_G3dAnmCalcNsBta,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x020157D8,arm9_main,NNSi_G3dAnmObjInitNsBta,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015894,arm9_main,get_tex_srt_anm,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015994,arm9_main,get_tex_srt_anm_sin_cos_val,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015AA0,arm9_main,get_tex_srt_anm_vector_val,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015B9C,arm9_main,NNSi_G3dAnmCalcNsBtp,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015C24,arm9_main,set_pltt_paramaters,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015C7C,arm9_main,set_tex_paramaters,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015D68,arm9_main,NNSi_G3dAnmObjInitNsBtp,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015E28,arm9_main,NNSi_G3dAnmCalcNsBva,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015E6C,arm9_main,NNSi_G3dAnmObjInitNsBva,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015EB8,arm9_main,NNSi_G3dGetJointScaleBasic,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015EF4,arm9_main,NNSi_G3dSendJointSRTBasic,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015F78,arm9_main,free_tex_vram,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015F80,arm9_main,alloc_tex_vram,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015F88,arm9_main,free_pltt_vram,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015F90,arm9_main,alloc_pltt_vram,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015F98,arm9_main,NNS_GfdFreeFrmTexVram,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02015FA0,arm9_main,NNS_GfdAllocFrmTexVram,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02130CCC,arm9_main,libc_64_bit_soft_float_arithmetic_routine_02130ccc,libc,,,named,guess,Library entry; identity and signature still need review.
 0x02131234,arm9_main,addsf3_float_add_02131234,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02131718,arm9_main,libc_soft_float_single_precision_not_equal_02131718,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02131750,arm9_main,libc_soft_float_single_precision_equal_compare_02131750,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021317B0,arm9_main,libc_soft_float_single_precision_less_than_021317b0,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02131860,arm9_main,libc_soft_float_single_precision_greater_than_02131860,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021319D8,arm9_main,libc_sets_the_invalid_operation_flag_bit_021319d8,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02131B74,arm9_main,libc_soft_float_f64_not_equal_compare_02131b74,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02131BFC,arm9_main,libc_soft_float_f64_equal_compare_a1_02131bfc,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02131CE8,arm9_main,libc_soft_float_f64_less_than_compare_02131ce8,libc,,,named,guess,Library entry; identity and signature still need review.
+0x02131718,arm9_main,libc_soft_float_single_precision_not_equal,libc,,,named,guess,Library entry; identity and signature still need review.
+0x02131750,arm9_main,libc_soft_float_single_precision_equal_compare,libc,,,named,guess,Library entry; identity and signature still need review.
+0x021317B0,arm9_main,libc_soft_float_single_precision_less_than,libc,,,named,guess,Library entry; identity and signature still need review.
+0x02131860,arm9_main,libc_soft_float_single_precision_greater_than,libc,,,named,guess,Library entry; identity and signature still need review.
+0x021319D8,arm9_main,libc_sets_the_invalid_operation_flag_bit,libc,,,named,guess,Library entry; identity and signature still need review.
+0x02131B74,arm9_main,libc_soft_float_f64_not_equal_compare,libc,,,named,guess,Library entry; identity and signature still need review.
+0x02131BFC,arm9_main,libc_soft_float_f64_equal_compare_a1,libc,,,named,guess,Library entry; identity and signature still need review.
+0x02131CE8,arm9_main,libc_soft_float_f64_less_than_compare,libc,,,named,guess,Library entry; identity and signature still need review.
 0x021322C8,arm9_main,fixsfsi_float_to_int_truncating_021322c8,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021323C4,arm9_main,libc_soft_float_int32_to_f32_normalisation_021323c4,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02132440,arm9_main,floatsisf_int_to_float_02132440,libc,,,named,guess,Library entry; identity and signature still need review.
+0x021323C4,arm9_main,libc_soft_float_int32_to_f32_normalisation,libc,,,named,guess,Library entry; identity and signature still need review.
+0x02132440,arm9_main,floatsisf_int_to_float,libc,,,named,guess,Library entry; identity and signature still need review.
 0x0213250C,arm9_main,libc_soft_float_f64_arithmetic_core_1248_0213250c,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021329EC,arm9_main,libc_wrapper_that_swaps_its_two_arguments_021329ec,libc,,,named,guess,Library entry; identity and signature still need review.
+0x021329EC,arm9_main,libc_wrapper_that_swaps_its_two_arguments,libc,,,named,guess,Library entry; identity and signature still need review.
 0x021329F8,arm9_main,subsf3_float_subtract_021329f8,libc,,,named,guess,Library entry; identity and signature still need review.
 0x02132E40,arm9_main,libc_unsigned_64_bit_divide_modulo_helper_02132e40,libc,,,named,guess,Library entry; identity and signature still need review.
 0x02133048,arm9_main,msl_multiply_u64,libc,"a:u64, b:u64",u64,native-verified,verified,Leaf semantics checked against the supplied ROM; race shadow validation is pending.
 0x02133068,arm9_main,divsi3_idiv32_02133068,libc,,,named,guess,Library entry; identity and signature still need review.
 0x02133274,arm9_main,divsf3_guard_wrapper_02133274,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213327C,arm9_main,libc_soft_float_divide_helper_normalises_the_0213327c,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02133458,arm9_main,libc_64_bit_funnel_right_shift_of_02133458,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02133488,arm9_main,libc_soft_float_f64_arithmetic_core_2312_02133488,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02133DA8,arm9_main,libc_init_helper_clears_the_fp_status_02133da8,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02133DDC,arm9_main,libc_read_modify_write_of_the_word_02133ddc,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02133E04,arm9_main,libc_packs_two_5_bit_fp_exception_02133e04,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02133E50,arm9_main,libc_os_deferred_callback_runner_takes_the_02133e50,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02133F84,arm9_main,libc_if_flag_off_2133fd0_is_clear_02133f84,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02133FD8,arm9_main,libc_calls_1_sets_flag_02133fd8,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134008,arm9_main,libc_soft_float_trap_exception_wrapper_calls_02134008,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213406C,arm9_main,libc_same_as_but_returns_0213406c,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021340D4,arm9_main,libc_thin_wrapper_around_returning_021340d4,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213412C,arm9_main,libc_thin_wrapper_around_returning_2_0213412c,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134188,arm9_main,libc_thin_wrapper_around_returning_3_02134188,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021341E0,arm9_main,libc_thin_wrapper_around_returning_4_021341e0,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134238,arm9_main,libc_thin_wrapper_around_returning_5_02134238,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134398,arm9_main,libc_indirect_call_calls_function_pointer_off_02134398,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021343B0,arm9_main,libc_loops_a_3_entry_table_at_021343b0,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134420,arm9_main,libc_int32_absolute_value_helper_02134420,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213442C,arm9_main,libc_calls_with_global_off_0213442c,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213446C,arm9_main,libc_stream_commit_delta_field_at_a1_0213446c,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134508,arm9_main,libc_resets_a_cursor_struct_field_9_02134508,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134890,arm9_main,libc_per_channel_os_lock_count_helper_02134890,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134AE8,arm9_main,libc_thin_wrapper_calls_a1_02134ae8,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134C6C,arm9_main,libc_thin_indirect_call_through_callback_table_02134c6c,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134C94,arm9_main,libc_byte_store_into_word_aligned_memory_02134c94,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134CCC,arm9_main,libc_reads_one_8_bit_char_from_02134ccc,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134D08,arm9_main,libc_thin_indirect_call_through_callback_table_2_02134d08,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134D30,arm9_main,libc_strncmp_unsigned_byte_compare_up_to_02134d30,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134D80,arm9_main,libc_memrchr_searches_backwards_from_a1_a3_02134d80,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134DB0,arm9_main,libc_memchr_forward_byte_search_for_a2_02134db0,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134DE0,arm9_main,libc_tiny_wrapper_calls_and_02134de0,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134DF8,arm9_main,libc_memmove_copies_with_overlap_handling_backward_02134df8,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134EB8,arm9_main,libc_memcpy_style_byte_copy_into_word_02134eb8,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02134F18,arm9_main,libc_memset_fills_a3_bytes_at_result_02134f18,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02135014,arm9_main,libc_variadic_wrapper_forwards_to__02135014,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02135048,arm9_main,libc_variadic_wrapper_forwards_to_2_02135048,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02135078,arm9_main,libc_sprintf_back_end_builds_an_output_02135078,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02135144,arm9_main,libc_printf_style_output_on_a_mutex_02135144,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02135258,arm9_main,libc_stream_buffer_write_copies_a3_bytes_02135258,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021352A8,arm9_main,libc_wrapper_calls_a2_1_021352a8,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021352E0,arm9_main,libc_printf_format_core_vprintf_style_parses_021352e0,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02135C80,arm9_main,libc_printf_numeric_conversion_helper_for_floating_02135c80,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02136638,arm9_main,libc_decimal_digit_rounding_helper_on_a_02136638,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02136850,arm9_main,libc_float_formatting_helper_e_f_g_02136850,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02137358,arm9_main,libc_integer_to_text_formatter_radix_digits_02137358,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021382A8,arm9_main,libc_generic_array_sort_helper_qsort_like_021382a8,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021384C0,arm9_main,libc_indirect_tail_call_through_an_uninitialised_021384c0,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021384CC,arm9_main,libc_setter_stores_its_argument_into_the_021384cc,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021384DC,arm9_main,libc_lcg_pseudo_random_step_state_state_021384dc,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02138510,arm9_main,libc_variadic_sscanf_wrapper_forwards_to_sub_02138510,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02138540,arm9_main,libc_sscanf_entry_builds_a_string_input_02138540,libc,,,named,guess,Library entry; identity and signature still need review.
-0x021385A0,arm9_main,libc_string_input_stream_callback_mode_0_021385a0,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02138618,arm9_main,libc_scanf_core_vsscanf_style_parses_format_02138618,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02139400,arm9_main,libc_64_bit_fixed_point_arithmetic_over_02139400,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02139E20,arm9_main,libc_os_callback_slot_helper_returns_1_02139e20,libc,,,named,guess,Library entry; identity and signature still need review.
-0x02139FFC,arm9_main,libc_strchr_returns_pointer_to_first_occurrence_02139ffc,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213A038,arm9_main,libc_strncmp_compares_up_to_a3_bytes_0213a038,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213A074,arm9_main,libc_strcmp_string_compare_with_word_aligned_0213a074,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213A1C0,arm9_main,libc_strcat_strcpy_like_appends_the_string_0213a1c0,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213A228,arm9_main,libc_strncpy_copies_up_to_a3_bytes_0213a228,libc,,,named,guess,Library entry; identity and signature still need review.
+0x0213327C,arm9_main,libc_soft_float_divide_helper_normalises_the,libc,,,named,guess,Library entry; identity and signature still need review.
+0x02133458,arm9_main,libc_64_bit_funnel_right_shift_of,libc,,,named,guess,Library entry; identity and signature still need review.
+0x02133488,arm9_main,libc_soft_float_f64_arithmetic_core_2312,libc,,,named,guess,Library entry; identity and signature still need review.
+0x02133DA8,arm9_main,float_init,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02133DDC,arm9_main,float_status_clear_xor,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02133E04,arm9_main,libc_packs_two_5_bit_fp_exception,libc,,,named,guess,Library entry; identity and signature still need review.
+0x02133E50,arm9_main,exit_tail,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02133F84,arm9_main,exit,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02133FD8,arm9_main,abort,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134008,arm9_main,float_trap_pair_pair_to_word,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213406C,arm9_main,float_trap_pair_pair_to_pair,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x021340D4,arm9_main,float_trap_word_word_to_word,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213412C,arm9_main,float_trap_pair_to_pair,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134188,arm9_main,float_trap_word_to_pair,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x021341E0,arm9_main,float_trap_pair_to_word,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134238,arm9_main,float_trap_word_to_word,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134398,arm9_main,nan,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x021343B0,arm9_main,fflush_all,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134420,arm9_main,abs,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213442C,arm9_main,assertion_failed,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213446C,arm9_main,file_flush_buffer,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134508,arm9_main,file_reset_buffer,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134890,arm9_main,fwrite,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134AE8,arm9_main,ldexp_via_frexp,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134C6C,arm9_main,wctomb,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134C94,arm9_main,wctomb_single_byte,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134CCC,arm9_main,mbtowc_single_byte,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134D08,arm9_main,mbtowc,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134D30,arm9_main,memcmp,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134D80,arm9_main,mem_chr_backward,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134DB0,arm9_main,memchr,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134DE0,arm9_main,memset,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134DF8,arm9_main,memmove,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134EB8,arm9_main,memcpy,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02134F18,arm9_main,memset_body,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02135014,arm9_main,sprintf,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02135048,arm9_main,snprintf,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02135078,arm9_main,vsnprintf,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02135144,arm9_main,printf,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02135258,arm9_main,format_put_buffer,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x021352A8,arm9_main,format_put_fwrite,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x021352E0,arm9_main,format_with_put_func,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02135C80,arm9_main,format_double,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02136638,arm9_main,format_round_digit_chars,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02136850,arm9_main,format_double_hex,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02137358,arm9_main,format_int32,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x021382A8,arm9_main,qsort,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x021384C0,arm9_main,libc_indirect_tail_call_through_an_uninitialised,libc,,,named,guess,Library entry; identity and signature still need review.
+0x021384CC,arm9_main,srand,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x021384DC,arm9_main,rand,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02138510,arm9_main,sscanf,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02138540,arm9_main,vsscanf,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x021385A0,arm9_main,scan_string_source_op,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02138618,arm9_main,scan_with_source_func,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02139400,arm9_main,scan_parse_spec,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02139E20,arm9_main,raise,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x02139FFC,arm9_main,strchr,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213A038,arm9_main,strncmp,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213A074,arm9_main,strcmp,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213A1C0,arm9_main,strcat,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213A228,arm9_main,strncpy,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0213A434,arm9_main,strlen,libc,s:*const char,u32,native-verified,verified,Leaf semantics checked against the supplied ROM; race shadow validation is pending.
-0x0213A550,arm9_main,libc_large_text_to_double_strtod_like_0213a550,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213BFA4,arm9_main,libc_strtol_style_32_bit_integer_parse_0213bfa4,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213C560,arm9_main,libc_32_bit_integer_parse_core_996_0213c560,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213C94C,arm9_main,libc_stream_status_query_returns_0_for_0213c94c,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213C9C0,arm9_main,libc_wmemchr_searches_16_bit_string_for_0213c9c0,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213C9E8,arm9_main,libc_thin_wrapper_calls_through_off_213c9f4_0213c9e8,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213C9F8,arm9_main,libc_wide_char_sprintf_back_end_runs_0213c9f8,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213CA64,arm9_main,libc_thin_wrapper_around__0213ca64,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213CA94,arm9_main,libc_wide_char_buffer_write_16_bit_0213ca94,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213CAE0,arm9_main,libc_wide_char_utf_16_printf_format_0213cae0,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213D398,arm9_main,libc_wide_char_float_formatting_helper_2328_0213d398,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213DCD4,arm9_main,libc_wide_char_digit_rounding_helper_536_0213dcd4,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213DEEC,arm9_main,libc_wide_char_64_bit_value_to_0213deec,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213E1F0,arm9_main,libc_wide_char_integer_to_text_formatter_0213e1f0,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213ECF8,arm9_main,libc_wcschr_finds_16_bit_char_a2_0213ecf8,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213ED2C,arm9_main,libc_wcsncmp_compares_up_to_a3_16_0213ed2c,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213ED60,arm9_main,libc_wcsncat_appends_up_to_a3_16_0213ed60,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213EDBC,arm9_main,libc_wcsncpy_copies_up_to_a3_16_0213edbc,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213EE30,arm9_main,libc_wcscpy_copies_16_bit_string_a2_0213ee30,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213EE50,arm9_main,libc_wcslen_length_of_nul_terminated_16_0213ee50,libc,,,named,guess,Library entry; identity and signature still need review.
-0x0213EE6C,arm9_main,libc_64_bit_soft_float_helper_4660_0213ee6c,libc,,,named,guess,Library entry; identity and signature still need review.
+0x0213A550,arm9_main,scan_double,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213BFA4,arm9_main,strtol,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213C560,arm9_main,scan_int32,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213C94C,arm9_main,fwide,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213C9C0,arm9_main,wmemchr,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213C9E8,arm9_main,wmemcpy,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213C9F8,arm9_main,vswprintf,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213CA64,arm9_main,swprintf,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213CA94,arm9_main,format_put_wide_buffer,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213CAE0,arm9_main,format_wide_with_put_func,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213D398,arm9_main,format_wide_double,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213DCD4,arm9_main,format_wide_round_digit_chars,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213DEEC,arm9_main,format_wide_int64,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213E1F0,arm9_main,format_wide_int32,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213ECF8,arm9_main,wcschr,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213ED2C,arm9_main,wcsncmp,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213ED60,arm9_main,wcsncat,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213EDBC,arm9_main,wcsncpy,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213EE30,arm9_main,wcscpy,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213EE50,arm9_main,wcslen,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
+0x0213EE6C,arm9_main,pow_body,libc,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x021400A0,arm9_main,libc_copysign,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x021400C8,arm9_main,libc_fabs,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x021400EC,arm9_main,libc_frexp,sdk,,,named,guess,Library entry; identity and signature still need review.
@@ -889,9 +889,9 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x02146D28,arm9_main,MTX_RotX33,sdk,"dst:*MtxFx33, sin:fx32, cos:fx32",void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x02146D44,arm9_main,MTX_RotY33,sdk,"dst:*MtxFx33, sin:fx32, cos:fx32",void,typed,likely,Candidate identified by register behavior; validate against the supplied ROM.
 0x02146D60,arm9_main,MTX_RotZ33,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02146D78,arm9_main,nitrosdk_and_sdk_02146d78,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02146D78,arm9_main,MTX_MultVec33,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02146DFC,arm9_main,MTX_Concat33,sdk,"a:*const MtxFx33, b:*const MtxFx33, dst:*MtxFx33",void,typed,likely,API-shaped signature; entry identity remains provisional.
-0x02146F98,arm9_main,nitrosdk_rotation_by_sin_cos_about_a_02146f98,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02146F98,arm9_main,MTX_RotAxis33,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x021470F8,arm9_main,MTX_ScaleApply33,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x021471BC,arm9_main,MTX_Identity43,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x021471E4,arm9_main,MTX_Copy43To44,sdk,,,named,guess,Library entry; identity and signature still need review.
@@ -922,9 +922,9 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x02147FD8,arm9_main,VEC_MultAdd,sdk,"scale:fx32, a:*const VecFx32, b:*const VecFx32, dst:*VecFx32",void,typed,verified,API-shaped signature; entry identity remains provisional.
 0x02148038,arm9_main,VEC_Fx16Normalize,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x0214818C,arm9_main,VEC_Normalize,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x021482CC,arm9_main,nitrosdk_length_rounded_vec_mag__021482cc,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x021482CC,arm9_main,VEC_Mag,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02148334,arm9_main,VEC_Fx16CrossProduct,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x021483A0,arm9_main,nitrosdk_cross_product_rounded__021483a0,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x021483A0,arm9_main,VEC_CrossProduct,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x0214843C,arm9_main,VEC_Fx16DotProduct,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x0214848C,arm9_main,VEC_DotProduct,sdk,"a:*const VecFx32, b:*const VecFx32",fx32,typed,verified,API-shaped signature; entry identity remains provisional.
 0x021484D0,arm9_main,VEC_Subtract,sdk,"a:*const VecFx32, b:*const VecFx32, dst:*VecFx32",void,typed,verified,API-shaped signature; entry identity remains provisional.
@@ -940,7 +940,7 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x02148A58,arm9_main,GX_VBlankIntr,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02148A88,arm9_main,GX_Init,sdk,,void,typed,likely,API-shaped signature; entry identity remains provisional.
 0x02148C20,arm9_main,gx_init_vram_banks,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02148CA0,arm9_main,gx_get_size_of_sub_obj,sdk,,,named,confirmed,Library entry; identity and signature still need review. Name from tylzars/mkds (GX_GetSizeOfSubOBJ).
+0x02148CA0,arm9_main,GX_GetSizeOfSubOBJ,sdk,,,named,confirmed,Library entry; identity and signature still need review. Name from tylzars/mkds (GX_GetSizeOfSubOBJ).
 0x02148D24,arm9_main,GX_GetBankForTex,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02148D34,arm9_main,GX_ResetBankForSubOBJExtPltt,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02148D5C,arm9_main,GX_ResetBankForSubBGExtPltt,sdk,,,named,guess,Library entry; identity and signature still need review.
@@ -1176,7 +1176,7 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x02150D78,arm9_main,dgt_sha1_reset,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02150DC8,arm9_main,dgt_sha1_set_masked_input_mode,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02150E1C,arm9_main,dgt_sha1_compress_blocks,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x0215109C,arm9_main,wifi_get_user_data_addr_maybe,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x0215109C,arm9_main,wifi_get_user_data_addr,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x021510A4,arm9_main,wifi_pack_user_id,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02151128,arm9_main,nvram_fifo_receive_callback,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02151154,arm9_main,nvram_wait_ready,sdk,,,named,guess,Library entry; identity and signature still need review.
@@ -1200,7 +1200,7 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x021519D4,arm9_main,wifi_clear_connection_slot,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02151A00,arm9_main,wifi_init_settings_buffer,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02151A64,arm9_main,wifi_validate_connection_slot,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02151B38,arm9_main,wifi_load_repair_settings_maybe,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02151B38,arm9_main,DWC_BM_Init,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02151DA8,arm9_main,wifi_user_id_is_set,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02151DDC,arm9_main,wifi_is_user_id_part_zero,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02151E20,arm9_main,wifi_generate_user_id,sdk,,,named,guess,Library entry; identity and signature still need review.
@@ -1226,9 +1226,9 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x021525E0,arm9_main,os_id_is_flag0_set,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x021525F0,arm9_main,os_id_store_with_checksum,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02152638,arm9_main,dwc_check_valid_console,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02152690,arm9_main,os_id_call_thunk_a,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02152690,arm9_main,DWC_CreateUserData,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02152698,arm9_main,os_id_call_thunk_b,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x021526BC,arm9_main,os_id_get_state_ptr_thunk,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x021526BC,arm9_main,DWCi_Acc_IsAuthentic,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x021526E4,arm9_main,os_id_check_stored_equal,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02152744,arm9_main,os_id_generate_from_tick,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x021527AC,arm9_main,os_id_init_block_with_tick,sdk,,,named,guess,Library entry; identity and signature still need review.
@@ -1242,7 +1242,7 @@ address,segment,name,kind,args,returns,status,confidence,notes
 0x021529BC,arm9_main,os_id_set_flag_if_state3,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x021529E0,arm9_main,os_id_set_state,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02152A04,arm9_main,os_id_set_field_bits,sdk,,,named,guess,Library entry; identity and signature still need review.
-0x02152A1C,arm9_main,os_id_get_state_thunk,sdk,,,named,guess,Library entry; identity and signature still need review.
+0x02152A1C,arm9_main,os_get_friend_data_type,sdk,,,named,guess,Library entry; identity and signature still need review. Name from tylzars/mkds.
 0x02152A24,arm9_main,os_id_is_state_three,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02152A58,arm9_main,os_id_get_state,sdk,,,named,guess,Library entry; identity and signature still need review.
 0x02152A6C,arm9_main,os_id_get_field,sdk,,,named,guess,Library entry; identity and signature still need review.

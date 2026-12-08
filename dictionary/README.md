@@ -19,5 +19,5 @@ Research methods, maintenance scripts and technical notes live in the
 
 ## Credits
 Many function names, and later struct and signature facts, come from the
-[tylzars/mkds](https://github.com/tylzars/mkds) matching decompilation (MIT, Tyler Zars and RonyxDumb). Only names, types, layouts and source-file boundaries are used; no code from it is included. Rows taken from it say
+[tylzars/mkds](https://github.com/tylzars/mkds) matching decompilation (MIT, Tyler Zars and RonyxDumb). Only names, types, layouts and source-file boundaries are used; no code from it is included. Over 1,400 names that were still placeholders (an address, `getter`, `thunk`, `maybe`) were replaced by its names in December 2026. Rows taken from it say
 so in their notes.

@@ -598,6 +598,126 @@ fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(Str
     Ok(())
 }
 
+/// A function's research note as a short doc sentence, the way a developer would write it: the first
+/// clear clause, `sub_XXXXXXX` replaced by that function's name, without guesses (`probably`, `guess:`)
+/// or table residue. `None` when nothing readable is left.
+fn doc_sentence(note: &str, by_addr: &HashMap<u32, String>) -> Option<String> {
+    let mut t = note.trim().to_string();
+    // `| a | b | text |` table rows: the last cell with words
+    if t.contains('|') {
+        t = t.split('|').map(str::trim).filter(|c| c.split_whitespace().count() >= 2 && !c.starts_with('`') && !c.starts_with("0x")).last()?.to_string();
+    }
+    for w in ["probably ", "Probably ", "guess: ", "Guess: ", "maybe ", "Maybe ", "likely ", "Likely ", "apparently "] {
+        t = t.replace(w, "");
+    }
+    // name the functions it mentions; a mention of an unknown one is research residue
+    let mut out = String::new();
+    let mut rest = t.as_str();
+    while let Some(p) = rest.find("sub_") {
+        out.push_str(&rest[..p]);
+        let hex: String = rest[p + 4..].chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+        match u32::from_str_radix(&hex, 16).ok().and_then(|a| by_addr.get(&(a & !1))) {
+            Some(n) if !hex.is_empty() => out.push_str(&format!("`{n}`")),
+            _ => out.push_str("a helper"),
+        }
+        rest = &rest[p + 4 + hex.len()..];
+    }
+    out.push_str(rest);
+    let t = out.replace("``", "`").replace("``", "`");
+    // the first clause that does not need the reader to know addresses
+    let clause_end = |s: &str| -> usize {
+        let mut depth = 0i32;
+        for (i, ch) in s.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                ';' if depth <= 0 => return i,
+                '.' if depth <= 0 && s[i + 1..].starts_with(' ') => return i,
+                _ => {}
+            }
+        }
+        s.len()
+    };
+    let mut s = t[..clause_end(&t)].trim().trim_end_matches(':').trim().to_string();
+    // `x: y` where x is a short label (`Pokey tick: walk`) keeps both; a long tail after `: ` is cut
+    if s.len() > 110 {
+        if let Some(p) = s.find(": ").filter(|&p| p >= 12) {
+            s.truncate(p);
+        }
+    }
+    let shorthand = |w: &str| {
+        let w = w.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '+');
+        w.starts_with("off_") || w.starts_with("dword_") || w.starts_with("unk_") || w.starts_with("byte_") || w.starts_with("word_")
+            || w.starts_with("loc_") || w.starts_with("a0") && w.len() == 2 || w.starts_with('+') && w.len() > 1 && w[1..].chars().all(|c| c.is_ascii_hexdigit() || c == 'x')
+    };
+    if s.split_whitespace().any(shorthand) || s.split_whitespace().count() < 2 || s.len() > 140 {
+        return None;
+    }
+    let mut c = s.chars();
+    let first = c.next()?;
+    let s = format!("{}{}", first.to_uppercase(), c.as_str());
+    Some(if s.ends_with(['.', '!', '?']) { s } else { format!("{s}.") })
+}
+
+/// The comments of one generated function, polished for reading (`MKDS_ASM_COMMENTS=1` keeps them all):
+/// the doc line becomes [`doc_sentence`], the `Arguments:` line goes (the signature has the types), and
+/// instruction echoes (`// push {r4, lr}`, `// full dispatcher boundary`, a call commented with its own
+/// name) go.
+fn polish_comments(code: &str, by_addr: &HashMap<u32, String>) -> String {
+    if std::env::var("MKDS_ASM_COMMENTS").as_deref() == Ok("1") {
+        return code.to_string();
+    }
+    let mut out = String::with_capacity(code.len());
+    for line in code.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        let trimmed = body.trim_start();
+        if let Some(doc) = trimmed.strip_prefix("/// ") {
+            if doc.starts_with("Arguments: ") {
+                continue;
+            }
+            // `name(args) -> ret: text` or `name: text`
+            let head_end = doc.find("): ").map(|p| p + 3).or_else(|| doc.find(": ").filter(|&p| !doc[..p].contains(' ')).map(|p| p + 2));
+            let is_bare_head = !doc.contains(": ") && doc.split_whitespace().count() <= 4 && (doc.ends_with(')') || !doc.contains(' '));
+            if is_bare_head {
+                continue;
+            }
+            let text = head_end.map_or(doc, |p| &doc[p..]);
+            let text = text.trim_start_matches(|c: char| c == '-' || c == '>' || c == ' ' || c.is_ascii_alphanumeric() && false);
+            if let Some(s) = doc_sentence(text, by_addr) {
+                out.push_str(&body[..body.len() - trimmed.len()]);
+                out.push_str("/// ");
+                out.push_str(&s);
+                out.push('\n');
+            }
+            continue;
+        }
+        if !trimmed.starts_with("//") {
+            if let Some(p) = body.rfind(" // ") {
+                let comment = &body[p + 4..];
+                let code_part = &body[..p];
+                let word = comment.split_whitespace().next().unwrap_or("");
+                let echo = matches!(word, "push" | "pop" | "stm" | "ldm" | "stmdb" | "stmia" | "ldmia" | "ldmdb" | "stmib" | "ldmib" | "stmda" | "ldmda" | "vpush" | "vpop")
+                    || comment.starts_with("full dispatcher boundary")
+                    || !comment.contains(' ') && code_part.contains(&format!("{comment}(c,")) || !comment.contains(' ') && code_part.contains(&format!("{comment}(m,"));
+                if echo {
+                    out.push_str(code_part.trim_end());
+                    out.push_str(&line[body.len()..]);
+                    continue;
+                }
+                if comment.contains("_maybe") {
+                    out.push_str(code_part);
+                    out.push_str(" // ");
+                    out.push_str(&comment.replace("_maybe", ""));
+                    out.push_str(&line[body.len()..]);
+                    continue;
+                }
+            }
+        }
+        out.push_str(line);
+    }
+    out
+}
+
 fn name_t1(funcs: &mut [Lifted]) {
     let ident = |f: &Lifted| -> Option<String> {
         let n = CALL_NAMES.get()?.get(&(f.segment.clone(), f.entry & !1))?;
@@ -2369,11 +2489,42 @@ fn run() -> Result<ExitCode, String> {
         };
         if let Some(tree) = tree {
             let mut files: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+            // names by address, for docs that mention `sub_XXXXXXX` (an address with names in several
+            // overlays is left unnamed)
+            let mut by_addr: HashMap<u32, String> = HashMap::new();
+            let mut dup: HashSet<u32> = HashSet::new();
+            for ((_, a), n) in CALL_NAMES.get().into_iter().flatten() {
+                if by_addr.insert(*a, n.clone()).is_some_and(|o| o != *n) {
+                    dup.insert(*a);
+                }
+            }
+            for a in dup {
+                by_addr.remove(&a);
+            }
             for (i, f) in funcs.iter().enumerate() {
                 if let Some(d) = &f.direct {
+                    let d = &polish_comments(d, &by_addr);
                     let module = tree.get(&i).cloned().unwrap_or_else(|| "other".to_string());
                     let origin = match tree.get(&i) {
-                        Some(_) => format!("Functions of one original source file ({}, from {:#010X}).", f.segment, f.entry & !1),
+                        Some(m) => {
+                            let mut parts = m.rsplit('/');
+                            let stem = parts.next().unwrap_or("").trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('_').replace('_', " ");
+                            let place = match parts.next().unwrap_or("") {
+                                "object" => "course objects".to_string(),
+                                "kart" => "karts".to_string(),
+                                "item" => "items".to_string(),
+                                "menu" => "menus and screens".to_string(),
+                                "net" => "online and wireless play".to_string(),
+                                "cpu_racer" => "computer-controlled racers".to_string(),
+                                "misc" => "the game".to_string(),
+                                p if m.starts_with("sdk/") => format!("Nintendo's {} library", p.replace('_', " ")),
+                                p => format!("the game's {}", p.replace('_', " ")),
+                            };
+                            let mut c = stem.chars();
+                            let title = c.next().map_or(String::new(), |x| x.to_uppercase().collect::<String>() + c.as_str());
+                            format!("{title}: part of {place}.
+//! One file of the original source ({}, from {:#010X}).", f.segment, f.entry & !1)
+                        }
                         None => "Functions outside the known original source files.".to_string(),
                     };
                     files.entry(module).or_default().push((origin, d.clone()));
@@ -2505,7 +2656,10 @@ edition = \"2024\"
         std::fs::write(args.out.join("Cargo.lock"), text).map_err(|e| e.to_string())?;
     }
     let list: Vec<String> = members.iter().map(|m| format!("\"{m}\"")).collect();
-    put(args.out.join("Cargo.toml"), &format!("[workspace]\nmembers = [{}]\nresolver = \"3\"\n\n[profile.release]\ncodegen-units = 16\ndebug = false\n", list.join(", ")))?;
+    // the direct crate is one codegen unit, as when it was one file: rustc never splits a module across
+    // units, so the source tree would otherwise spread it over 16 and inline less (about 9% slower races)
+    let direct_profile = if members.iter().any(|m| m == "direct") { "\n[profile.release.package.direct]\ncodegen-units = 1\n" } else { "" };
+    put(args.out.join("Cargo.toml"), &format!("[workspace]\nmembers = [{}]\nresolver = \"3\"\n\n[profile.release]\ncodegen-units = 16\ndebug = false\n{direct_profile}", list.join(", ")))?;
     if args.lockfile.is_some() {
         // Add the generated member crates to the copied lock without changing any pinned version,
         // so later `cargo build --locked [--offline]` runs reproduce the same dependency set.
