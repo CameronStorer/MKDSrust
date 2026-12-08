@@ -1257,6 +1257,16 @@ fn direct_excluded() -> HashSet<u32> {
     )
 }
 
+/// The native functions active in this generation (Rust code in place of the guest function).
+fn direct_natives() -> HashSet<u32> {
+    let math_on = matches!(std::env::var("MKDS_NATIVES").as_deref(), Ok("math" | "all"));
+    let mut x: HashSet<u32> = recomp::native::NATIVE.iter()
+        .filter(|n| math_on || !recomp::native::math::is_new_entry(n.entry))
+        .chain(recomp::native::fs::NATIVES).map(|n| n.entry & !1).collect();
+    if recomp::native::gameplay::enabled() { x.extend(recomp::native::gameplay::NATIVES.iter().map(|n| n.entry & !1)); }
+    x
+}
+
 /// [`direct_excluded`] with explicit trial selection for comparison against the default call graph.
 fn direct_excluded_with(math_on: bool, gameplay_on: bool) -> HashSet<u32> {
     let mut x: HashSet<u32> = recomp::native::NATIVE.iter()
@@ -2022,9 +2032,20 @@ fn run() -> Result<ExitCode, String> {
         let excluded = direct_excluded();
         if boundary_pass == 1 {
             let mut conventions: HashMap<u32, Vec<(String, raise_emit::BoundarySig)>> = HashMap::new();
+            // Excluded entries that still keep r4-r11 and sp, so callers need not pass those through
+            // (`MKDS_TRUST_NATIVES=0` opts out): the natives (Rust code that writes only r0-r3 and r12,
+            // and restores what it saves) are trusted; the interrupt safe points and OS_GetTick are guest
+            // code with a hook and take the ordinary proof. Context transfers, the overlay-load hooks and
+            // mod event hooks stay unproven.
+            let trust = raise_emit::full_boundary_enabled() && std::env::var("MKDS_TRUST_NATIVES").as_deref() != Ok("0");
+            let natives: HashSet<u32> = if trust { direct_natives() } else { HashSet::new() };
+            let proven: HashSet<u32> = if trust {
+                recomp::os_hle::SAFE_ENTRIES.iter().map(|e| e.0 & !1).chain([recomp::os_hle::OS_GET_TICK & !1]).collect()
+            } else { HashSet::new() };
             for (seg, f, _, _) in &jobs {
+                let e = f.entry & !1;
                 conventions.entry(f.entry).or_default().push((seg.clone(), raise_emit::BoundarySig {
-                    params: 0, preserved: if excluded.contains(&(f.entry & !1))
+                    params: 0, preserved: if excluded.contains(&e) && !natives.contains(&e) && !proven.contains(&e)
                         || poll_pass == 1 && context_paths.contains(&(seg.clone(), f.entry)) { 0 } else { 0x2FF0 },
                 }));
             }
@@ -2037,7 +2058,10 @@ fn run() -> Result<ExitCode, String> {
                 let found = par_map(jobs.len(), |i| { let (seg, f, id, src) = &jobs[i]; emit_facts(seg, f, id, src) });
                 for ((seg, f, _, _), x) in jobs.iter().zip(found) {
                     let d = &mut next.get_mut(&f.entry).unwrap().iter_mut().find(|r| r.0 == *seg).unwrap().1;
-                    d.preserved &= x.as_ref().map_or(0, |x| x.preserved);
+                    // a native replaces its guest code: what that code would do does not count
+                    if !natives.contains(&(f.entry & !1)) {
+                        d.preserved &= x.as_ref().map_or(0, |x| x.preserved);
+                    }
                     d.params |= x.as_ref().map_or(0x100F, |x| x.boundary_params);
                 }
                 if next == conventions { converged = true; break; }
