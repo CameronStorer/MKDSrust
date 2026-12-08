@@ -577,6 +577,39 @@ fn inline_block(e: &E) -> String {
             k => format!("ea.wrapping_sub({:#X})", -k),
         }
     };
+    // the readable form, when the base register is not one of the words: `[r4, lr] = R::load_words(m, sp);
+    // sp = sp.wrapping_add(0x8);` and `sp = sp.wrapping_sub(0x8); R::store_words(m, sp, [r4, lr]);`
+    // (same reads and writes, in the same order, as the form below)
+    if list >> rn & 1 == 0 && (load || list & 0x8000 == 0) {
+        let base = ir::reg_name(rn);
+        let words: Vec<String> = (0..16u8).filter(|i| list >> i & 1 != 0)
+            .map(|i| if i == 15 { "v".to_string() } else { ir::reg_name(i) }).collect();
+        let step = |k: i64| -> String {
+            match k {
+                0 => base.clone(),
+                k if k > 0 => format!("{base}.wrapping_add({k:#X})"),
+                k => format!("{base}.wrapping_sub({:#X})", -k),
+            }
+        };
+        let end = if up { 4 * n as i64 } else { -4 * n as i64 };
+        let transfer = |at: &str| if load {
+            format!("[{}] = R::load_words(m, {at});", words.join(", "))
+        } else {
+            format!("R::store_words(m, {at}, [{}]);", words.join(", "))
+        };
+        let mut s = if wb && start == end {
+            // a push: the base moves first and the words go where it now points
+            format!("{base} = {}; {}", step(end), transfer(&base))
+        } else if wb {
+            format!("{} {base} = {};", transfer(&step(start)), step(end))
+        } else {
+            transfer(&step(start))
+        };
+        if load && list & 0x8000 != 0 {
+            s = format!("let v: u32; {s}");
+        }
+        return s;
+    }
     let mut s = format!("{{ let ea = {}; ", ir::reg_name(rn));
     let mut k = start;
     for i in 0..16u8 {

@@ -705,3 +705,20 @@ pub fn nz_flags(result: u32, n: &mut bool, z: &mut bool) {
     *n = result >> 31 != 0;
     *z = result == 0;
 }
+
+/// Consecutive words for block transfers in direct code (`ldm`/`pop`, `stm`/`push`): word `i` at
+/// `addr + 4 * i`, read or written in order, each address word-aligned as the hardware does.
+#[inline(always)]
+pub fn load_words<M: Mem + ?Sized, const N: usize>(m: &mut M, addr: u32) -> [u32; N] {
+    let mut out = [0u32; N];
+    for (i, w) in out.iter_mut().enumerate() {
+        *w = m.r32(addr.wrapping_add(4 * i as u32) & !3);
+    }
+    out
+}
+#[inline(always)]
+pub fn store_words<M: Mem + ?Sized, const N: usize>(m: &mut M, addr: u32, words: [u32; N]) {
+    for (i, w) in words.into_iter().enumerate() {
+        m.w32(addr.wrapping_add(4 * i as u32) & !3, w);
+    }
+}
