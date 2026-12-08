@@ -556,7 +556,8 @@ fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(Str
         Ok(())
     };
     let mut children: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut lib = header.to_string();
+    // `budget!` marks where the dispatcher would count instructions; direct code does not
+    let mut lib = format!("{header}macro_rules! budget {{ ($($x:tt)*) => {{}} }}\n");
     for (module, fns) in files {
         let parts: Vec<&str> = module.split('/').collect();
         for k in 0..parts.len() {
@@ -565,7 +566,7 @@ fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(Str
         let _ = writeln!(lib, "pub use {}::*;", parts.join("::"));
         let (origin, _) = &fns[0];
         let mut body = format!(
-            "//! {origin}\n#![allow(non_snake_case, non_upper_case_globals, unused, clippy::all)]\n#[allow(unused_imports)]\nuse crate::*;\n#[allow(unused_imports)]\nuse layout::*;\n"
+            "//! {origin}\n#![allow(non_snake_case, non_upper_case_globals, unused, unreachable_code, unused_parens, unused_braces, unused_labels, clippy::all)]\n#[allow(unused_imports)]\nuse crate::*;\n#[allow(unused_imports)]\nuse layout::*;\n#[allow(unused_imports)]\nuse recomp::arm::interwork as iw;\n#[allow(unused_imports)]\nuse recomp::rt::{{self as R, Mem as _}};\n"
         );
         for (_, code) in fns {
             body.push('\n');
@@ -667,10 +668,34 @@ fn polish_comments(code: &str, by_addr: &HashMap<u32, String>) -> String {
     if std::env::var("MKDS_ASM_COMMENTS").as_deref() == Ok("1") {
         return code.to_string();
     }
+    // boilerplate every direct function repeats, declared once per file instead (see `write_direct_tree`):
+    // the lint allowances, the runtime imports, and the macros that only guard against misuse
+    const ONCE: &[&str] = &[
+        "#[allow(non_snake_case, unused_variables, unused_assignments, unused_mut, unreachable_code, unused_parens, unused_braces, unused_macros, unused_labels, clippy::all)]",
+        "#[allow(unused_imports)] use recomp::rt as R;",
+        "#[allow(unused_imports)] use recomp::arm::interwork as iw;",
+        "#[allow(unused_imports)] use recomp::rt::Mem as _;",
+        "macro_rules! poll { ($($x:tt)*) => { compile_error!(\"poll in a direct function\") } }",
+        "macro_rules! spill { ($($x:tt)*) => { compile_error!(\"spill in a direct function\") } }",
+        "macro_rules! reload { ($($x:tt)*) => { compile_error!(\"reload in a direct function\") } }",
+        "macro_rules! leave { ($($x:tt)*) => { compile_error!(\"leave in a direct function\") } }",
+        "macro_rules! budget { ($($x:tt)*) => {} }",
+    ];
     let mut out = String::with_capacity(code.len());
     for line in code.split_inclusive('\n') {
         let body = line.trim_end_matches(['\n', '\r']);
         let trimmed = body.trim_start();
+        if ONCE.contains(&trimmed) {
+            continue;
+        }
+        // `poll!(0x20A30E0, 5); // 0x20A30E0`: the address is already there
+        if let Some(p) = body.rfind(" // 0x") {
+            if body[..p].contains(&body[p + 4..]) {
+                out.push_str(&body[..p]);
+                out.push_str(&line[body.len()..]);
+                continue;
+            }
+        }
         if let Some(doc) = trimmed.strip_prefix("/// ") {
             if doc.starts_with("Arguments: ") {
                 continue;
