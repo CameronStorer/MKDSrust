@@ -10,11 +10,17 @@ use mkds_builder::{
     settings::{self, Layout, Settings},
 };
 use std::{path::PathBuf, sync::atomic::Ordering, time::Instant};
+use winit::keyboard::{Key, KeyCode, PhysicalKey};
+#[cfg(not(feature = "sdl"))]
 use winit::{
     event::{KeyEvent, WindowEvent},
-    keyboard::{KeyCode, PhysicalKey},
     window::Window,
 };
+use crate::window::HostWindow;
+// Only the winit window reads its input through egui-winit; the dependency stays unconditional so the `sdl`
+// feature does not change what the PC build links.
+#[cfg(feature = "sdl")]
+use egui_winit as _;
 
 pub struct Menu {
     pub open: bool,
@@ -28,6 +34,7 @@ pub struct Menu {
     controls: Controls,
     controls_path: Option<PathBuf>,
     ctx: egui::Context,
+    #[cfg(not(feature = "sdl"))]
     state: Option<egui_winit::State>,
     renderer: egui_wgpu::Renderer,
     output: Option<egui::FullOutput>,
@@ -461,9 +468,12 @@ impl Menu {
         if crate::couch_native::selecting() {crate::couch_native::request_exit();}
         self.pause=false;
     }
-    pub fn new(window: &Window, gpu: &Gpu, format: wgpu::TextureFormat, display: &Display) -> Self {
+    pub fn new(window: &HostWindow, gpu: &Gpu, format: wgpu::TextureFormat, display: &Display) -> Self {
         let ctx = egui::Context::default();
         ctx.set_visuals(egui::Visuals::dark());
+        #[cfg(feature = "sdl")]
+        let _ = window;
+        #[cfg(not(feature = "sdl"))]
         let state = egui_winit::State::new(
             ctx.clone(),
             egui::ViewportId::ROOT,
@@ -506,6 +516,7 @@ impl Menu {
             controls,
             controls_path: display.controls_path.clone(),
             ctx,
+            #[cfg(not(feature = "sdl"))]
             state: Some(state),
             renderer: egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default()),
             output: None,
@@ -520,6 +531,7 @@ impl Menu {
             fps: 0.0,
         }
     }
+    #[cfg(not(feature = "sdl"))]
     pub fn event(&mut self, window: &Window, event: &WindowEvent) {
         // A captured Enter/Space must not also activate the currently focused UI button.
         if self.capture.is_some() && matches!(event, WindowEvent::KeyboardInput { .. }) {
@@ -534,6 +546,7 @@ impl Menu {
         self.capture = None;
         self.wizard = false;
     }
+    #[cfg(not(feature = "sdl"))]
     pub fn key(&mut self, event: &KeyEvent) {
         // Android gamepads arrive as key events: bind them while waiting for a controller button, and in the pause
         // menu South confirms and East or Start resumes (as `pause_pad` does for controllers read through gilrs).
@@ -550,7 +563,12 @@ impl Menu {
             }
             return;
         }
-        if crate::touch::is_escape(event.physical_key) {
+        self.key_press(event.physical_key, &event.logical_key);
+    }
+    /// A key pressed while a menu is open (not a controller's): Esc closes, the pause menu's arrows and Enter, and the
+    /// key a Controls binding waits for.
+    fn key_press(&mut self, physical_key: PhysicalKey, logical_key: &Key) {
+        if crate::touch::is_escape(physical_key) {
             if self.capture.is_some() {
                 self.cancel_capture();
             } else if self.open {
@@ -561,7 +579,7 @@ impl Menu {
             return;
         }
         if self.pause && !self.open {
-            match event.physical_key {
+            match physical_key {
                 PhysicalKey::Code(KeyCode::ArrowUp) => self.pause_choice = (self.pause_choice + self.choices().len() - 1) % self.choices().len(),
                 PhysicalKey::Code(KeyCode::ArrowDown | KeyCode::Tab) => self.pause_choice = (self.pause_choice + 1) % self.choices().len(),
                 PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space) => self.choose(self.pause_choice),
@@ -570,18 +588,41 @@ impl Menu {
             return;
         }
         if let Some((false, action)) = self.capture {
-            if let PhysicalKey::Code(code) = event.physical_key {
+            if let PhysicalKey::Code(code) = physical_key {
                 if code == KeyCode::F11 || (code == KeyCode::F9 && self.widescreen_mod) {
                     self.status = "F9, F10 and F11 are reserved (map overlay, menu, fullscreen).".into();
                     return;
                 }
-                if let Some(key) = crate::window::key_index(code, &event.logical_key) {
+                if let Some(key) = crate::window::key_index(code, logical_key) {
                     self.controls.keys[action] = vec![key];
                     self.next(false, action);
                 } else {
                     self.status = "That key is not supported; choose another key.".into();
                 }
             }
+        }
+    }
+    /// `sdl`: a keyboard key while a menu is open. Settings widgets get it as egui input (winit's window passes
+    /// them through egui-winit); the rest is handled as on the PC.
+    #[cfg(feature = "sdl")]
+    pub(crate) fn sdl_key(&mut self, code: KeyCode, pressed: bool, repeat: bool) {
+        let widget = self.open && self.capture.is_none() && code != KeyCode::Escape;
+        let key = match code {
+            KeyCode::ArrowUp => Some(egui::Key::ArrowUp),
+            KeyCode::ArrowDown => Some(egui::Key::ArrowDown),
+            KeyCode::ArrowLeft => Some(egui::Key::ArrowLeft),
+            KeyCode::ArrowRight => Some(egui::Key::ArrowRight),
+            KeyCode::Enter => Some(egui::Key::Enter),
+            KeyCode::Space => Some(egui::Key::Space),
+            KeyCode::Tab => Some(egui::Key::Tab),
+            _ => None,
+        };
+        if widget {
+            if let Some(key) = key {
+                self.pad_events.push(egui::Event::Key { key, physical_key: None, pressed, repeat, modifiers: Default::default() });
+            }
+        } else if pressed && !repeat {
+            self.key_press(PhysicalKey::Code(code), &Key::Unidentified(winit::keyboard::NativeKey::Unidentified));
         }
     }
     /// The pause menu over the dimmed game.
@@ -745,7 +786,7 @@ impl Menu {
         };
         self.armed = false;
     }
-    pub fn prepare(&mut self, window: &Window, link: &HostLink, frame: bool) {
+    pub fn prepare(&mut self, window: &HostWindow, link: &HostLink, frame: bool) {
         self.frames += u32::from(frame);
         if self.fps_start.elapsed().as_secs_f32() >= 1.0 {
             self.fps = self.frames as f32 / self.fps_start.elapsed().as_secs_f32();
@@ -780,7 +821,10 @@ impl Menu {
         }
         self.watch_achievements();
         let ctx = self.ctx.clone();
+        #[cfg(not(feature = "sdl"))]
         let mut input = self.state.as_mut().unwrap().take_egui_input(window);
+        #[cfg(feature = "sdl")]
+        let mut input = window.egui_input();
         input.events.append(&mut self.pad_events);
         let output = ctx.run_pass(input, |ctx| {
             if self.settings.fps {
@@ -1122,7 +1166,7 @@ impl Menu {
     pub fn paint(
         &mut self,
         gpu: &Gpu,
-        window: &Window,
+        window: &HostWindow,
         view: &wgpu::TextureView,
         encoder: &mut wgpu::CommandEncoder,
         target_size: [u32;2],
@@ -1130,10 +1174,13 @@ impl Menu {
         let Some(output) = self.output.take() else {
             return;
         };
+        #[cfg(not(feature = "sdl"))]
         self.state
             .as_mut()
             .unwrap()
             .handle_platform_output(window, output.platform_output);
+        #[cfg(feature = "sdl")]
+        let _ = window;
         for (id, deltas) in &output.textures_delta.set {
             for delta in deltas {
                 self.renderer.update_texture(&gpu.device, &gpu.queue, *id, delta);
@@ -1204,6 +1251,7 @@ mod tests {
             saved_controls: controls,
             controls_path: None,
             ctx: ctx.clone(),
+            #[cfg(not(feature = "sdl"))]
             state: None,
             renderer: egui_wgpu::Renderer::new(
                 &gpu.device,

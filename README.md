@@ -55,6 +55,10 @@ Where this is going: **[the roadmap](docs/ROADMAP.md)**, MKDSrust as the complet
 
 **Android (experimental):** download `MKDSrust-android-builder-windows-x64.zip` (Windows) or `MKDSrust-android-builder-linux-x64.tar.gz` (Linux) from the [latest release](https://github.com/CameronStorer/MKDSrust/releases/latest), extract it, and run `build-android.bat` / `./build-android.sh` (they are also in the normal download). They make the game as an app for your own phone from your own dump, on your PC, then install it over USB or Wi-Fi: on-screen DS buttons, the touch screen as the stylus, controllers, portrait or landscape. See [docs/ANDROID.md](docs/ANDROID.md).
 
+**Linux handhelds (experimental):** for PortMaster devices such as the TrimUI Smart Pro, `portmaster/build.sh` turns a
+game folder built from your own dump into a port (aarch64, OpenGL ES through SDL2), in Docker on your PC; copy its
+`ports/` to the device. See [portmaster/README.md](portmaster/README.md).
+
 Windows and Linux both have a release; a Linux build plays the same race frame for frame as the Windows build. macOS is untested.
 
 ## Quick start

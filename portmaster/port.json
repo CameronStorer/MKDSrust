@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "name": "mkdsrust.zip",
+  "items": [
+    "Mario Kart DS.sh",
+    "mkdsrust"
+  ],
+  "items_opt": [],
+  "attr": {
+    "title": "Mario Kart DS (MKDSrust)",
+    "porter": ["MKDSrust contributors"],
+    "desc": "Mario Kart DS as a native game, recompiled from your own cartridge dump by MKDSrust. Races play exactly like the DS.",
+    "inst": "Build the port on a PC from your own Mario Kart DS (USA, revision 0) ROM with MKDSrust's portmaster/build.sh, then copy its ports/ folder to the device.",
+    "genres": ["racing"],
+    "image": null,
+    "rtr": false,
+    "exp": true,
+    "runtime": null,
+    "reqs": [],
+    "arch": ["aarch64"]
+  }
+}
