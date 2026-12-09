@@ -1928,6 +1928,9 @@ pub struct Notes<'a> {
     pub module_of: &'a dyn Fn(&str) -> Option<String>,
     /// The struct an argument register (r0..r3) points to, as the callers pass it (votes).
     pub arg_hint: &'a dyn Fn(u8) -> Option<String>,
+    /// The struct an argument register points to as the function is declared (the decompilation's prototype),
+    /// where the code agrees: it decides the register's type.
+    pub declared: &'a dyn Fn(u8) -> Option<String>,
     /// The struct a call target's argument register points to, as that function and its other
     /// callers use it (votes for the value this function passes).
     pub param_of: &'a dyn Fn(u32, u8) -> Option<String>,
@@ -1948,7 +1951,7 @@ pub struct Notes<'a> {
 
 impl Notes<'static> {
     /// No comments, no field names.
-    pub const NONE: Notes<'static> = Notes { call: &|_| None, field: &|_| None, fields_of: &|_| Vec::new(), field_in: &|_, _| None, module_of: &|_| None, arg_hint: &|_| None, param_of: &|_, _| None, ret_of: &|_| None, global_points: &|_| None, field_points: &|_, _| None, structs_with: &|_| Vec::new(), density: &|_| 1.0, global: &|_| None, global_is: &|_| None };
+    pub const NONE: Notes<'static> = Notes { call: &|_| None, field: &|_| None, fields_of: &|_| Vec::new(), field_in: &|_, _| None, module_of: &|_| None, arg_hint: &|_| None, declared: &|_| None, param_of: &|_, _| None, ret_of: &|_| None, global_points: &|_| None, field_points: &|_, _| None, structs_with: &|_| Vec::new(), density: &|_| 1.0, global: &|_| None, global_is: &|_| None };
 }
 
 /// [`emit_t1`]; `names(target)` gives a call target's name for a comment.
@@ -2410,11 +2413,15 @@ fn infer_fields(blocks: &BTreeMap<u32, Block>, order: &[u32], preds: &BTreeMap<u
             }
         }
     }
-    // what the callers pass counts double
+    // what the callers pass counts double; what the function is declared to take decides
     for r in 0..4u8 {
         if let Some(st) = (notes.arg_hint)(r) {
             let g = find(&mut parent, r as usize);
             *votes.entry(g).or_default().entry(st).or_default() += 2;
+        }
+        if let Some(st) = (notes.declared)(r) {
+            let g = find(&mut parent, r as usize);
+            *votes.entry(g).or_default().entry(st).or_default() += 1000;
         }
     }
     // what the called function takes (its own accesses and its other callers) counts double
@@ -3045,7 +3052,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
     // what the function's own code shows, without hints from callers or callees (its dump lines are
     // dropped: inference records its facts once)
     let dumped = DUMP.with(|d| d.borrow().len());
-    let own_typed = Some(infer_fields(&blocks, &order, &preds, f.entry, &Notes { arg_hint: &|_| None, param_of: &|_, _| None, ret_of: &|_| None, ..*notes }));
+    let own_typed = Some(infer_fields(&blocks, &order, &preds, f.entry, &Notes { arg_hint: &|_| None, declared: &|_| None, param_of: &|_, _| None, ret_of: &|_| None, ..*notes }));
     DUMP.with(|d| d.borrow_mut().truncate(dumped));
     let reg_names = typed_names(&typed.regs, notes.module_of);
     let args_doc: Vec<String> = typed.args.iter().map(|(r, st)| match reg_names.get(r) {

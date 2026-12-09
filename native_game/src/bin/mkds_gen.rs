@@ -810,6 +810,11 @@ struct Layout {
     by_offset: HashMap<u32, Vec<String>>,
     /// Struct -> share of its word slots (up to its last field) holding a known field.
     density: HashMap<String, f64>,
+    /// Declared types (`declared_types.csv`, from the decompilation's prototypes): (function entry without the Thumb
+    /// bit, argument register) -> the struct it points to.
+    declared: HashMap<(u32, u8), String>,
+    /// Function entry -> the struct its r0 result points to, as declared.
+    declared_ret: HashMap<u32, String>,
 }
 static LAYOUT: std::sync::OnceLock<Layout> = std::sync::OnceLock::new();
 
@@ -915,6 +920,25 @@ fn load_layout(dir: &Path) -> Layout {
         if let (Some(f), Some(st), Some(off)) = (r.first().and_then(|f| hex(f)), r.get(1), r.get(2).and_then(|o| hex(o))) {
             l.uses.entry(f & !1).or_default().push((canon(st), off));
         }
+    }
+    // declared types; an address two segments declare differently (overlays) is left out
+    let mut conflict: HashSet<(u32, u8)> = HashSet::new();
+    for r in rows("declared_types.csv") {
+        let (Some(a), Some(reg), Some(st)) = (r.get(1).and_then(|a| hex(a)), r.get(2), r.get(3)) else { continue };
+        let st = canon(st);
+        if !known.contains(&st) { continue; }
+        let key = match reg.trim() {
+            "ret" => (a & !1, 15u8),
+            x => match x.strip_prefix('r').and_then(|n| n.parse::<u8>().ok()) { Some(n) if n < 4 => (a & !1, n), _ => continue },
+        };
+        let slot = if key.1 == 15 { l.declared_ret.get(&key.0).cloned() } else { l.declared.get(&key).cloned() };
+        match slot {
+            Some(old) if old != st => { conflict.insert(key); }
+            _ => if key.1 == 15 { l.declared_ret.insert(key.0, st); } else { l.declared.insert(key, st); },
+        }
+    }
+    for k in conflict {
+        if k.1 == 15 { l.declared_ret.remove(&k.0); } else { l.declared.remove(&k); }
     }
     for r in rows("globals.csv") {
         if let (Some(a), Some(n)) = (r.first().and_then(|a| hex(a)), r.get(1)) {
@@ -1230,6 +1254,10 @@ fn with_notes9<T>(segment: &str, entry: u32, k: impl FnOnce(&raise_emit::Notes) 
         field_in: &field_in,
         module_of: &|st| LAYOUT.get()?.modules.get(st).cloned(),
         arg_hint: &|r| arg_hint(entry, r),
+        declared: &|r| {
+            let st = LAYOUT.get()?.declared.get(&(entry & !1, r))?;
+            (param_hint(entry, r).as_deref() == Some(st.as_str())).then(|| st.clone())
+        },
         param_of: &param_hint,
         ret_of: &ret_hint,
         global_points: &|a| LAYOUT.get()?.points_global.get(&a).cloned(),
@@ -1968,7 +1996,36 @@ fn run() -> Result<ExitCode, String> {
                     hints.insert(k, st);
                 }
             }
-            let ret_hints: HashMap<u32, String> = rets.into_iter().filter(|(_, v)| v.len() == 1).map(|(k, v)| (k, v.into_iter().next().unwrap())).collect();
+            let mut ret_hints: HashMap<u32, String> = rets.into_iter().filter(|(_, v)| v.len() == 1).map(|(k, v)| (k, v.into_iter().next().unwrap())).collect();
+            // declared types (the decompilation's prototypes) where the code says nothing else: none found, the same
+            // struct, or a struct the declared one extends (a `MapObj` that is a `Balloon`)
+            if let Some(l) = LAYOUT.get() {
+                let extends = |child: &str, base: &str| {
+                    let mut st = child.to_string();
+                    for _ in 0..8 {
+                        if st == base { return true; }
+                        match l.parent.get(&st) { Some(p) => st = p.clone(), None => return false }
+                    }
+                    false
+                };
+                let entries: HashSet<u32> = jobs.iter().map(|j| j.1.entry & !1).collect();
+                let (mut used, mut kept) = (0usize, 0usize);
+                for (k, st) in &l.declared {
+                    if !entries.contains(&k.0) { continue; }
+                    match hints.get(k) {
+                        Some(cur) if !extends(st, cur) => kept += 1,
+                        _ => { hints.insert(*k, st.clone()); used += 1; }
+                    }
+                }
+                for (e, st) in &l.declared_ret {
+                    if !entries.contains(e) { continue; }
+                    match ret_hints.get(e) {
+                        Some(cur) if !extends(st, cur) => kept += 1,
+                        _ => { ret_hints.insert(*e, st.clone()); used += 1; }
+                    }
+                }
+                if round == 0 { eprintln!("mkds_gen: declared types: {used} used, {kept} where the code shows another struct"); }
+            }
             eprintln!("mkds_gen: type round {round}: {} typed arguments, {} typed results", hints.len(), ret_hints.len());
             // the same agreed types go to the callers (what they pass) and to the function itself
             *PARAM_HINTS.write().unwrap() = Some(hints.clone());

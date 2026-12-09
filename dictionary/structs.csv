@@ -64,19 +64,19 @@ MissionTarget,mission_enemy;boss_object,,heap objects with u16 id 0x1F5..0x1FE,0
 MissionTargetDef,prm;kind_definition,,*(MissionTarget+160) = data/MissionRun/<name>.prm,77..180 words,the whole .prm file read as little-endian words (boss_donketu.prm = 145 words),"per-kind tuning: hits to defeat, friction, gravity, animation ids and speeds of each state, knock and push values"
 MissionGate,,,"object id 0x6E (def 0x021A79C4, size 0xCC)",0xCC,"map object id 0x6E; +172 state 0/1/2, settings[0] = gate number","numbered gate of a gate mission: closed until count >= number - 1, opening animation on touch"
 SDAT,SoundArchive;SDATFat;SDATInfo;SeqInfo;BankInfo;SeqArcInfo;WaveArcInfo,,sound_data.sdat file,,"magic SDAT; +0x18 INFO offset, +0x20 FAT offset","Nitro sound archive: sequences, sequence archives (SE sets), banks, wave archives"
-CharacterSelection,SelectionStruct,,heap (sub_203BEDC),72,"72-byte struct: lock masks +0/+1, character[8] +4, kart[8] +0x24, unlock table +68",kart/character selection for 8 slots
+CharacterSelection,SelectionStruct;CharacterKartPicks,,heap (sub_203BEDC),72,"72-byte struct: lock masks +0/+1, character[8] +4, kart[8] +0x24, unlock table +68",kart/character selection for 8 slots
 RaceResults,RaceTimer,,*0x021755FC,,object holding 140-byte racer records at +20 and the race RNG at +1148,race results/timers and RNG
 FriendRecord,FriendList,FriendCodeState,60 records,,20-byte name + packed date; 60 slots,friend list entries
 ObjectKindList,object_manager;kind_list,,*off_20D3B6C (global),,"a1 of sub_20D4C28: count u16 at +4, per-instance callback +16, instance pointer array +36","per-kind list of live course-object instances; the manager runs a callback over active instances (flags & 0x12 == 0 and +102 != 0), optionally sorted by +120"
 ObjClassRecord,obj_class;class_record,,,,pointer at MapObj +152; shape at +8,per-object-kind class record: kart/item callbacks and collision shape
 StateMachine,sm;state_table,,,20,"inline in a map object; initialised by sub_2046BE8(sm,table,count,owner)","per-object (enter,update) state table with a pending request applied next tick"
-NkmObji,OBJI,,,0x3C,"NKM section OBJI, 0x3C-byte records","course object instance placement: position, rotation, scale, id, route, 4 settings"
+NkmObji,OBJI;RotaryKindInfo,,,0x3C,"NKM section OBJI, 0x3C-byte records","course object instance placement: position, rotation, scale, id, route, 4 settings"
 NkmPoit,POIT,,,0x14,"NKM section POIT, 0x14-byte records",path point: position + 4 s16 settings (setting 1 = speed multiplier)
 NkmPath,PATH,,,4,"NKM section PATH, 4-byte records","path header: loop flag (+1), point count (+2)"
 NkmEpoi,EPOI,,,0x18,NKM section EPOI,"CPU route point (position, radius, drift hint)"
 NkmIpoi,IPOI,,,0x14,NKM section IPOI,item (red shell) route point
 NkmKtps,KTPS,,,0x1C,NKM section KTPS,kart start position + rotation
-NkmCpoi,CPOI,,,0x24,NKM section CPOI,checkpoint line with next/prev/key/respawn/flags
+NkmCpoi,CPOI;CourseMapCheckpoint,,,0x24,NKM section CPOI,checkpoint line with next/prev/key/respawn/flags
 KclHeader,KCL,,,0x38,start of a <rom string> file,"collision file header: array offsets, thickness, bounds, octree shifts"
 KclPrism,prism,,,0x10,KCL prism array entries,"one collision triangle prism: height, vertex/normal indices, attribute"
 KclSphereQuery,sphere_query,,,,sub_1FFDEE4 argument list and outputs,swept-sphere course collision query inputs/outputs
@@ -122,7 +122,7 @@ ItemKindTable,ItemTable,,*0x0217BC28,28,"28-byte entries, 18 of them, built by s
 BlooperActor,Gesso,Item,,,"item object type 10 (record 0x0215A308): reset 0x021031AC, enter sub_2102E8C, update sub_210298C, draw sub_21027AC","the Blooper screen actor: victim selection at age 63, ink at 143, life 193"
 BooActor,Teresa,Item,,,"item object type 11 (record 0x0215A244): init sub_21025D8, enter sub_2101D18, update sub_2101C84","the Boo item actor: picks a victim, flies out and back, steals and delivers an item"
 WaterTide,water_tide;WaterObject,WaterObj,*0x0217B658,>= 0x174,"height +4, phase +0x2C, state +0x24, active +0x170","the course water/tide object as the constructors sub_20D99F8..sub_20D9C54 build it through sub_20D9CF4 (global 0x0217B658; sub_20D3D48 reads it through 0x0217B4C4: same object, two globals - guess), ticked by sub_20D9F8C"
-RouteNode,RouteCursorNode;ItemNode;CpuNode,,CourseData+0xAC / +0xA0,40,"ptr<RouteNode> fields (route_node, target_node, reached_node, recovery_target); `cpu_nodes + 40 * i`","runtime route graph node: up to 3 next, 3 prev links, source point, radius, link counts"
+RouteNode,RouteCursorNode;ItemNode;CpuNode;ItemPointLink,,CourseData+0xAC / +0xA0,40,"ptr<RouteNode> fields (route_node, target_node, reached_node, recovery_target); `cpu_nodes + 40 * i`","runtime route graph node: up to 3 next, 3 prev links, source point, radius, link counts"
 KTPJ,RespawnPoint,,CourseData+0x24,32,32-byte respawn records selected by CourseData +0xF8,"respawn point: position, direction, nearest CPU/item route node indices"
 ObjectKind,object_kind;kind_record,ObjectKindList,,,"record with count u16 at +4, pre +12, callback +16, post +20","one map-object kind record in the object manager (array at manager +308, count u16 +372): instance arrays, per-kind update/draw callbacks"
 MapObjInstance,mapobj_instance,,,,"flags u16 at +2, fade counter +102","one live map-object instance walked by the manager: flags (+2 bit 4 skip update, 0x12 skip draw), position/displacement +4..+16, fade counter +102, priority +120, children +148"
@@ -131,23 +131,23 @@ ControllerSlot,controller_slot;PadSlot,,"0x02175608 (8 racer slots + UI slot, 92
 NetMatchmaking,,,*0x021B562C,,global pointer *0x021B562C,"matchmaking/connection state of the online session (net_start_match_connections, net_find_unused_player_slot)"
 MenuSharedState,,,*0x02174DFC,,global pointer *0x02174DFC,"menu-wide state words read and set by small getters/setters (ready flag, mode byte, slot palette)"
 MenuDialog,,,*0x0217D3D0,,global pointer *0x0217D3D0,menu message dialog: open/animate/input/tilemaps (menu_dialog_*)
-NetPeerSearch,,,*0x021B5624,,global pointer *0x021B5624,"online peer search: timers, results, duplicate removal (net_*search*, net_*peer*)"
+NetPeerSearch,WiFiBuddySync,,*0x021B5624,,global pointer *0x021B5624,"online peer search: timers, results, duplicate removal (net_*search*, net_*peer*)"
 KartPreviewMenu,,,*0x0217ACE8,,global pointer *0x0217ACE8,"menu kart/driver preview: model, offsets, page loader (menu_*kart_preview*, menu_select_driver)"
 RaceGoalState,,,*0x0217B3C0,,global pointer *0x0217B3C0,"end-of-race goal presentation: resources, player reveal order, finish flags (race_goal_*)"
 MenuChoiceBox,,,*0x0217D3D4,,global pointer *0x0217D3D4,"two-way choice box: input, resources, highlight (menu_choice_*)"
 MenuReturnButton,,,*0x0217D3D8,,global pointer *0x0217D3D8,"the menu return button: press/appear/release animation, palette (menu_return_*)"
-ArchiveLoader,,,*0x0217A9F0,,global pointer *0x0217A9F0,"file-system archive loader: load buffer range, budgets, overlay archive requests (fs_*loader*, fs_*load_buffer)"
-AnimEntryArrays,,,,,,from the struct review of untyped arguments (2026-11-03): output record of allocated entry arrays sized by four count bytes
+ArchiveLoader,MapObjectKindDescriptor,,*0x0217A9F0,,global pointer *0x0217A9F0,"file-system archive loader: load buffer range, budgets, overlay archive requests (fs_*loader*, fs_*load_buffer)"
+AnimEntryArrays,StemSet,,,,,from the struct review of untyped arguments (2026-11-03): output record of allocated entry arrays sized by four count bytes
 AnimatedQuad,,,,,,from the struct review of untyped arguments (2026-11-03): Rotates four base vertices by a table angle into 4 current vertices with counter at +0x2C
 AxisRotationSpec,,,,,,from the struct review of untyped arguments (2026-11-03): Reads an angle and an axis selector 0/1/2 then builds an X/Y/Z rotation matrix.
 BalloonManager,,,,,,from the struct review of untyped arguments (2026-11-03): Balloon manager constructor: creates spawners then fills per-racer records starting at +0xa4 from a config pointer at +0x9c.
 BalloonObject,,,,,,from the struct review of untyped arguments (2026-11-03): Balloon grows by step each tick and sets a grown flag at scale 0x1000; same object as the balloon tick.
-BezierSegment,,,,,,from the struct review of untyped arguments (2026-11-03): output 84-byte path segment record filled from points and normalized directions
+BezierSegment,Segment,,,,,from the struct review of untyped arguments (2026-11-03): output 84-byte path segment record filled from points and normalized directions
 BgAffineParams,,,,,,from the struct review of untyped arguments (2026-11-03): Output of the affine setup: packed 2x2 matrix halves and start position
 BlockHeap,,,,,,from the struct review of untyped arguments (2026-11-03): heap object with block list at +0x24 and flag bit at +0x36
 BlockList,,,,,,from the struct review of untyped arguments (2026-11-03): heap block list with head and tail pointers
 BlueChargeFlare,,,,,,from the struct review of untyped arguments (2026-11-03): Per-frame charge flare: active gate at +0x44 and s16 counter at +0x4a compared to 8
-ByteBuffer,,,,,,from the struct review of untyped arguments (2026-11-03): Allocates data of given size and stores pointer at +0 and capacity at +4
+ByteBuffer,GTI2Buffer,,,,,from the struct review of untyped arguments (2026-11-03): Allocates data of given size and stores pointer at +0 and capacity at +4
 CPContext,,,,,,from the struct review of untyped arguments (2026-11-03): Writes saved divider and square root hardware registers back from the block
 CallbackDispatcher,,,,,,from the struct review of untyped arguments (2026-11-03): Walks the list at +4 and invokes the callback at +0xC of each node.
 CameraIntroKey,,,,,,from the struct review of untyped arguments (2026-11-03): Initialises intro camera key state: record pointer at +0 and four-point path at +4 and three-point path at +0x40 then counters.
@@ -167,10 +167,10 @@ CpuSpeedState,,,,,,from the struct review of untyped arguments (2026-11-03): Spe
 CurveFollower,,,,,,from the struct review of untyped arguments (2026-11-03): Indexes 0x54-byte curve records through +0 and +0xC and blends with t at +0x14
 DListNode,,,,,,from the struct review of untyped arguments (2026-11-03): Circular doubly linked node: new node spliced after it under an interrupt mask
 DelayTask,,,,,,from the struct review of untyped arguments (2026-11-03): counts ticks up to a duration then clears active and destroys the task
-DisplayHalfwordRecord,,,,,,from the struct review of untyped arguments (2026-11-03): 40-byte record of 20 halfwords reset to defaults by this function
+DisplayHalfwordRecord,DisplaySettingsDesc,,,,,from the struct review of untyped arguments (2026-11-03): 40-byte record of 20 halfwords reset to defaults by this function
 DisplayModeRecord,,,,,,from the struct review of untyped arguments (2026-11-03): 68-byte mode record reset and filled from a mode id through switches
-DisplayState,,,,,,from the struct review of untyped arguments (2026-11-03): display setup block saved as the global display state; holds a settings record then two mode records
-DynTable,,,,,,from the struct review of untyped arguments (2026-11-03): Append inserts at the position given by the first word which is the element count.
+DisplayState,DisplaySettings,,,,,from the struct review of untyped arguments (2026-11-03): display setup block saved as the global display state; holds a settings record then two mode records
+DynTable,DArrayImplementation,,,,,from the struct review of untyped arguments (2026-11-03): Append inserts at the position given by the first word which is the element count.
 EffectAnimObject,,,,,,from the struct review of untyped arguments (2026-11-03): Resets three animation handles and three scale fields to 0x1000 and spawns emitters at +0x74.
 EffectEmitter,,,,,,from the struct review of untyped arguments (2026-11-03): Position from source plus kart offset; frame byte at +0x9a counts up to +0x99 then sets done bit
 EffectEmitterGroup,,,,,,from the struct review of untyped arguments (2026-11-03): group holding arrays of emitters at +0x10/+0x18 whose +0x24 visibility flag is cleared
@@ -179,7 +179,7 @@ EffectStatusRecord,,,,,,from the struct review of untyped arguments (2026-11-03)
 ExmemcntSaved,,,,,,from the struct review of untyped arguments (2026-11-03): Saves two bus ownership fields read from EXMEMCNT into a two-word record
 ExpHeap,,,,,,from the struct review of untyped arguments (2026-11-03): walks the free block list starting at +0x24
 FSFileId,,,,,,from the struct review of untyped arguments (2026-11-03): Output pair of an archive pointer and a file id.
-FadeRamp,,,,,,from the struct review of untyped arguments (2026-11-03): state machine with tick counting up to a duration producing a 0..16 level ramp
+FadeRamp,BrightnessFade,,,,,from the struct review of untyped arguments (2026-11-03): state machine with tick counting up to a duration producing a 0..16 level ramp
 FadeTask,,,,,,from the struct review of untyped arguments (2026-11-03): advances a frame counter against a duration and indexes a pattern table by a byte to compute a fade level
 FontCharMapBlock,,,,,,from the struct review of untyped arguments (2026-11-03): character map block with code range type and per-type lookup
 FontTextContext,,,,,,from the struct review of untyped arguments (2026-11-03): font text state with a font pointer and a character reader callback used to measure a line
@@ -219,23 +219,23 @@ GhostSlotPacked,,,,,,"from the struct review of untyped arguments (2026-11-03): 
 GxBgControlParams,,,,,,from the struct review of untyped arguments (2026-11-03): mode word at +0 switches the BG control register layout from six halfword parameters
 GxDisplayConfig,,,,,,from the struct review of untyped arguments (2026-11-03): layer geometry initialiser filling halfword parameters in a display config block
 GxResourceDescriptor,,,,,,from the struct review of untyped arguments (2026-11-03): Output descriptor of eight words filled from a source resource and derived shifts.
-HashTable,,,,,,from the struct review of untyped arguments (2026-11-03): Loops over bucket pointer array at +0 for the count at +4 and sums per-bucket sizes.
+HashTable,HashImplementation,,,,,from the struct review of untyped arguments (2026-11-03): Loops over bucket pointer array at +0 for the count at +4 and sums per-bucket sizes.
 HeapBlock,,,,,,from the struct review of untyped arguments (2026-11-03): heap block header with size and prev and next links
 HttpContext,,,,,,"from the struct review of untyped arguments (2026-11-03): HTTP request object: byte at +0 gates cancel, then locks mutex at +0xA28, sets cancel word at +0xA40 and joins thread at +0x968."
-InputPackedStream,,,,,,from the struct review of untyped arguments (2026-11-03): Resets count and cursor and sets mode 2 (decode)
+InputPackedStream,KeyRecording,,,,,from the struct review of untyped arguments (2026-11-03): Resets count and cursor and sets mode 2 (decode)
 InputRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Getter of the u16 at +4; same record is then checked at +0x10 and +0xc by sibling predicates.
 ItemHeldRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Acquire fills kind and count and hold flag from the item kind table row and clears the timer.
 ItemHeldSlot,,,,,,from the struct review of untyped arguments (2026-11-03): slot resets kinds to 0x13 and decrements the class count via the kind table
 ItemOwnerGroup,,,,,,from the struct review of untyped arguments (2026-11-03): walks a pointer array of member records and dispatches by an owner type value
 ItemPenaltyState,,,,,,from the struct review of untyped arguments (2026-11-03): state ==1 increments a tick counter at +4 and checks +0x20 before net slot result lookups
 KartEffectEmitterPair,,,,,,from the struct review of untyped arguments (2026-11-03): Frees and respawns two emitter handles stored at +0 and +4 and sets a ready flag at +0x3c
-KartEffectTimers,,,,,,from the struct review of untyped arguments (2026-11-03): Block of mostly u16 timers all cleared at once
+KartEffectTimers,KartItemEffectState,,,,,from the struct review of untyped arguments (2026-11-03): Block of mostly u16 timers all cleared at once
 KartEffectTransform,,,,,,from the struct review of untyped arguments (2026-11-03): output object receiving a position from a parent pointer plus offset and three s16 rotation values
 KartEmitterEffect,,,,,,from the struct review of untyped arguments (2026-11-03): Kart-bound emitter tick with a u32 counter at +0x98 (up to 5) unlike the byte layout of EffectEmitter
 KartEmitterPairs,,,,,,from the struct review of untyped arguments (2026-11-03): Spawns two emitters from the source at +0x50 into handles at +0x10
 KartEmitterRequest,,,,,,from the struct review of untyped arguments (2026-11-03): Request record: +0x20 is a kart slot passed to kart_get_by_slot and +0x24..+0x2c multiply kart axes
 KartEmitterSpawnRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Output record filled with values scaled from kart axes while spawning an effect emitter
-KartPreviewPage,,,,,,from the struct review of untyped arguments (2026-11-03): allocates the sub-buffers of a kart preview page and stores them at these offsets
+KartPreviewPage,KartModelMenuSlot,,,,,from the struct review of untyped arguments (2026-11-03): allocates the sub-buffers of a kart preview page and stores them at these offsets
 KartRenderRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Initialiser allocates a 0x90 byte buffer into +0x1c and fills it from tables
 KartSelectRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Init clears a record of ids (set to -1) and many u16 animation values used by the kart select screen
 KartSpeedScaleRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Five-word record initialised from a course-scale value and the constant 0x5000
@@ -243,14 +243,14 @@ KartSpeedState,,,,,,from the struct review of untyped arguments (2026-11-03): Se
 KeyedEntryList,,,,,,from the struct review of untyped arguments (2026-11-03): searches 8-byte entries for one whose u16 at +6 equals key+1
 Lcg64State,,,,,,from the struct review of untyped arguments (2026-11-03): 64-bit multiply-add random generator (state*mul+inc) used to shuffle respawn indices.
 LibcDecimal,,,,,,from the struct review of untyped arguments (2026-11-03): decimal record copied and combined with digits and exponent at +2 and +4
-ListHeader,,,,,,from the struct review of untyped arguments (2026-11-03): List header whose u16 at +0xa is the node link offset used after unlinking a node
+ListHeader,SBServerFIFO,,,,,from the struct review of untyped arguments (2026-11-03): List header whose u16 at +0xa is the node link offset used after unlinking a node
 MBGameRegistry,,,,,,from the struct review of untyped arguments (2026-11-03): Five pointer fields then a u8 with the icon data read through +0xc and +0x10 while building the game info
 MICAutoParam,,,,,,from the struct review of untyped arguments (2026-11-03): Standard SDK microphone auto sampling parameter block with checks on buffer alignment size and rate
 MapObjClassHeader,,,,,,from the struct review of untyped arguments (2026-11-03): record whose four fields are copied into the object size broadphase id anim and draw distance
 MbBusLock,,,,,,from the struct review of untyped arguments (2026-11-03): Second word is passed to OS_RestoreInterrupts and first is tested for the unlock call
 MbChildMessage,,,,,,from the struct review of untyped arguments (2026-11-03): Child-to-parent message encoded by type with a byte or halfword value at +2
 MbChildToParentMsg,,,,,,from the struct review of untyped arguments (2026-11-03): Decoded message record with a type byte copied from the packet and a value at +2 for the variants
-MbFragmentReceiver,,,,,,from the struct review of untyped arguments (2026-11-03): Copies one received fragment into the data buffer at +0x18 using fragment index and the fragment payload size
+MbFragmentReceiver,WBTPacketBitmap,,,,,from the struct review of untyped arguments (2026-11-03): Copies one received fragment into the data buffer at +0x18 using fragment index and the fragment payload size
 MbGameEntry,,,,,,from the struct review of untyped arguments (2026-11-03): Node appended to a linked game list through the +0x28 next pointer with data stored at +0x2c and flags at +0x30/+0x32
 MbParentMessage,,,,,,from the struct review of untyped arguments (2026-11-03): Decoded parent-to-child message: type byte then two 16-bit fields for type 4
 MbParentRequestState,,,,,,from the struct review of untyped arguments (2026-11-03): Switches on request kind at +0 (11 kinds) and builds the matching MB packet using the node mask at +8
@@ -258,7 +258,7 @@ MbParentToChildMsg,,,,,,from the struct review of untyped arguments (2026-11-03)
 MbSegmentBlockTable,,,,,,from the struct review of untyped arguments (2026-11-03): Walks three u16 segment starts at +0xc..+0x10 against the total at +0x12 and u32 entries at +0 to map a block index
 MbSegmentRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Clamps offset and length against +0 and +0xC then copies from +4 to +8 or zero-fills +8
 MbTaskRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Task record whose busy bit at +4 is checked then it is filled before queueing
-Md5Context,,,,,,from the struct review of untyped arguments (2026-11-03): Finalize pads using the bit count at +0x10 and encodes the digest then clears 0x58 bytes.
+Md5Context,CPSMd5Ctx,,,,,from the struct review of untyped arguments (2026-11-03): Finalize pads using the bit count at +0x10 and encodes the digest then clears 0x58 bytes.
 MemBlockHeader,,,,,,from the struct review of untyped arguments (2026-11-03): block header with padding bits in +2 and size at +4
 MemHeapHeader,,,,,,from the struct review of untyped arguments (2026-11-03): stores signature range and flags and links the heap into the arena list
 MemRange,,,,,,from the struct review of untyped arguments (2026-11-03): address range start and end of the freed region
@@ -266,15 +266,15 @@ MemStream,,,,,,from the struct review of untyped arguments (2026-11-03): output 
 MenuActorSet,,,,,,from the struct review of untyped arguments (2026-11-03): Allocates a 56-byte sub-object into +0x20 and selects an animation using +0x10 and +0x18.
 MenuAnimJob,,,,,,from the struct review of untyped arguments (2026-11-03): per-job tick counter incremented each call with phases at 5 and 10 and a done return
 MenuButtonState,,,,,,from the struct review of untyped arguments (2026-11-03): Getter for the state halfword at +4 called from the availability check on the same record.
-MenuCursorAnim,,,,,,from the struct review of untyped arguments (2026-11-03): Stores limit and the from/to s16 pair then tail-calls the cursor state transition
+MenuCursorAnim,Interpolation,,,,,from the struct review of untyped arguments (2026-11-03): Stores limit and the from/to s16 pair then tail-calls the cursor state transition
 MenuCursorBox,,,,,,from the struct review of untyped arguments (2026-11-03): Tests a point against two byte rectangles; same object the cursor hit resolver passes in.
-MenuDialogConfig,,,,,,from the struct review of untyped arguments (2026-11-03): Ten setup words read in order; +0 and +0x14 gate creating the dialog manager and the choice manager respectively.
-MenuPageResources,,,,,,from the struct review of untyped arguments (2026-11-03): init allocates a heap and a subheap then zeroes three triples of list pointers
-MenuRangeCursor,,,,,,from the struct review of untyped arguments (2026-11-03): Initialises a record with value 0 and bounds 40..45 and flag 0; advance function increments field 0 and wraps at field 2.
-MenuRect,,,,,,from the struct review of untyped arguments (2026-11-03): Stores x and y and computed width and height bytes then clears +4 and sets +6 to 0xFF00.
+MenuDialogConfig,SceneTextInitParams,,,,,from the struct review of untyped arguments (2026-11-03): Ten setup words read in order; +0 and +0x14 gate creating the dialog manager and the choice manager respectively.
+MenuPageResources,KartModelMenuFiles,,,,,from the struct review of untyped arguments (2026-11-03): init allocates a heap and a subheap then zeroes three triples of list pointers
+MenuRangeCursor,RepeatCounter,,,,,from the struct review of untyped arguments (2026-11-03): Initialises a record with value 0 and bounds 40..45 and flag 0; advance function increments field 0 and wraps at field 2.
+MenuRect,KeyboardRect,,,,,from the struct review of untyped arguments (2026-11-03): Stores x and y and computed width and height bytes then clears +4 and sets +6 to 0xFF00.
 MenuTask,,,,,,from the struct review of untyped arguments (2026-11-03): Wrapper that runs the screen update then stores the screen result halfword at +4; same pattern in several sibling wrappers.
 MenuTileLayer,,,,,,from the struct review of untyped arguments (2026-11-03): reads a resource pointer at +0x2c to fill a tile attribute table
-MessageResource,,,,,,from the struct review of untyped arguments (2026-11-03): Frees the loaded file pointer at +8 and returns the resource to a ring buffer.
+MessageResource,MessageFile,,,,,from the struct review of untyped arguments (2026-11-03): Frees the loaded file pointer at +8 and returns the resource to a ring buffer.
 MicCaptureState,,,,,,from the struct review of untyped arguments (2026-11-03): A 0x400-byte sample buffer followed by an auto-sampling parameter block (type buffer size rate loop callback arg) for mic init
 MinimapMarker,,,,,,from the struct review of untyped arguments (2026-11-03): Output of a kart to map-coordinate conversion in minimap code written at +0x10..+0x1c
 MissionAnimSet,,,,,,from the struct review of untyped arguments (2026-11-03): Allocates an anim object into +0x1c using fields +0x10 and +0x18
@@ -286,27 +286,27 @@ MtxFx43,,,,,,from the struct review of untyped arguments (2026-11-03): Quaternio
 NarcHeader,,,,,,from the struct review of untyped arguments (2026-11-03): Header scanned for its blocks starting at +0xC.
 NarcMount,,,,,,from the struct review of untyped arguments (2026-11-03): Mount fills three block pointers found by scanning an archive image for the three block types.
 NatPacket,,,,,,from the struct review of untyped arguments (2026-11-03): received NAT negotiation packet; flag bytes at +0x12/+0x13 are tested
-NatSession,,,,,,from the struct review of untyped arguments (2026-11-03): NAT negotiation session: state at +0x10 peer ip/port at +0x2c/+0x30 and timeout at +0x28
+NatSession,NatTraversalEntry,,,,,from the struct review of untyped arguments (2026-11-03): NAT negotiation session: state at +0x10 peer ip/port at +0x2c/+0x30 and timeout at +0x28
 NdsRomHeader,,,,,,from the struct review of untyped arguments (2026-11-03): Copies +0x24 and +0x34 (entry addresses in a ROM header) and builds three segment records from it (header block is 0x160 bytes)
-NetArpPacket,,,,,,from the struct review of untyped arguments (2026-11-03): Checks hardware type protocol type lengths and opcode then compares the target address
+NetArpPacket,ArpPacket,,,,,from the struct review of untyped arguments (2026-11-03): Checks hardware type protocol type lengths and opcode then compares the target address
 NetAuthInitParams,,,,,,from the struct review of untyped arguments (2026-11-03): Init copies 20 bytes from the start into the auth state and calls the allocator at +0x24.
-NetBuffer,,,,,,from the struct review of untyped arguments (2026-11-03): Output buffer descriptor filled after allocation: base and cursor and end and size.
+NetBuffer,HttpBuffer,,,,,from the struct review of untyped arguments (2026-11-03): Output buffer descriptor filled after allocation: base and cursor and end and size.
 NetBufferRegion,,,,,,from the struct review of untyped arguments (2026-11-03): stores a base pointer and zero fill count then returns the aligned size
 NetCallbackNode,,,,,,from the struct review of untyped arguments (2026-11-03): Queued callback node invoked through +0 with data and arg and switched by kind at +0xC
-NetCallbackRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Record whose +4 function pointer is called with +0 and +8
+NetCallbackRecord,GPIProfileMapData,,,,,from the struct review of untyped arguments (2026-11-03): Record whose +4 function pointer is called with +0 and +8
 NetClientHandle,,,,,,from the struct review of untyped arguments (2026-11-03): Handle whose first word is the client context; request list head read at context+0x424
 NetCommandBuffers,,,,,,from the struct review of untyped arguments (2026-11-03): two buffer segments filled by copy and advanced
-NetConnection,,,,,,from the struct review of untyped arguments (2026-11-03): Sets state 0x65 on failure and passes peer id at +0xC to the profile search builder
-NetConnectionState,,,,,,from the struct review of untyped arguments (2026-11-03): 12-byte block cleared then filled and stored as a global
+NetConnection,GTI2Connection,,,,,from the struct review of untyped arguments (2026-11-03): Sets state 0x65 on failure and passes peer id at +0xC to the profile search builder
+NetConnectionState,DWCInetControl,,,,,from the struct review of untyped arguments (2026-11-03): 12-byte block cleared then filled and stored as a global
 NetConnectionStatus,,,,,,from the struct review of untyped arguments (2026-11-03): Output record filled with a global value an elapsed time and another global
 NetDhcpPacket,,,,,,from the struct review of untyped arguments (2026-11-03): bootp layout of 0xEC bytes then options built in order
-NetEventRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Matches a record by kind below 10 and compares +4 +8 +9 against arguments.
-NetFieldList,,,,,,from the struct review of untyped arguments (2026-11-03): Appends an 8-byte entry at index count and bumps the count if below capacity.
-NetGrowBuffer,,,,,,from the struct review of untyped arguments (2026-11-03): Growable character buffer: data pointer capacity and length updated on append
+NetEventRecord,WiFiSessionMessageHeader,,,,,from the struct review of untyped arguments (2026-11-03): Matches a record by kind below 10 and compares +4 +8 +9 against arguments.
+NetFieldList,DWCHttpParseResult,,,,,from the struct review of untyped arguments (2026-11-03): Appends an 8-byte entry at index count and bumps the count if below capacity.
+NetGrowBuffer,GPIBuffer,,,,,from the struct review of untyped arguments (2026-11-03): Growable character buffer: data pointer capacity and length updated on append
 NetHandle,,,,,,from the struct review of untyped arguments (2026-11-03): Handle whose first word points to the main network context used for appending to its request buffer
 NetHandshakePacket,,,,,,from the struct review of untyped arguments (2026-11-03): Handshake packet whose message type at +0x24 is compared with 7 and whose big-endian fields at +0x26/+0x28 are validated
 NetHttpRequest,,,,,,from the struct review of untyped arguments (2026-11-03): Builds a request string from two string pointers and allocates the buffer at +0x928.
-NetIcmpHeader,,,,,,from the struct review of untyped arguments (2026-11-03): ICMP echo reply fields at +4/+6 matched against a pending socket
+NetIcmpHeader,IcmpHeader,,,,,from the struct review of untyped arguments (2026-11-03): ICMP echo reply fields at +4/+6 matched against a pending socket
 NetInterfaceConfig,,,,,,from the struct review of untyped arguments (2026-11-03): words byte-swapped into the global ip stack settings
 NetIpConfig,,,,,,from the struct review of untyped arguments (2026-11-03): 88-byte output block filled with ip netmask gateway and dns values and a dhcp flag
 NetIpHeader,,,,,,from the struct review of untyped arguments (2026-11-03): Source and destination addresses at +0xC and +0x10 byte-swapped and validated as unicast
@@ -335,23 +335,23 @@ NetScanStorageConfig,,,,,,from the struct review of untyped arguments (2026-11-0
 NetSendBuffer,,,,,,from the struct review of untyped arguments (2026-11-03): Send path checks the flag at +0x28 and the used range from +0x30 and +0x34 then the list at +0x38.
 NetServerBrowser,,,,,,from the struct review of untyped arguments (2026-11-03): appends one byte to a small field id array and bumps a count in the browser object
 NetServerList,,,,,,from the struct review of untyped arguments (2026-11-03): Server browser object: state at +0 compared with 1 and the server is pushed onto the list at +8.
-NetServerRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Server record whose update time at +0x1c is stamped from the millisecond clock before a query is built.
+NetServerRecord,SBServer,,,,,from the struct review of untyped arguments (2026-11-03): Server record whose update time at +0x1c is stamped from the millisecond clock before a query is built.
 NetSessionConfig,,,,,,from the struct review of untyped arguments (2026-11-03): two packed bit-field words are unpacked into the session record and 0x14 bytes at +0xc are copied
 NetSlotBuffers,,,,,,from the struct review of untyped arguments (2026-11-03): clears eight 8-byte slots and seven counters and resets state at +0x34
 NetSlotRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Writes a peer's six address bytes and flags into a network slot record; same layout the receive matcher scans.
-NetSocket,,,,,,from the struct review of untyped arguments (2026-11-03): socket teardown closes the handle and destroys the connection hash and table
+NetSocket,GTI2Socket,,,,,from the struct review of untyped arguments (2026-11-03): socket teardown closes the handle and destroys the connection hash and table
 NetSocketCommand,,,,,,from the struct review of untyped arguments (2026-11-03): command whose +4 is the socket pointer
 NetSslConnection,,,,,,from the struct review of untyped arguments (2026-11-03): Hello parser stores the found session pointer at +0 and the chosen cipher suite at +6 and copies a 32-byte random to +8
-NetSslSession,,,,,,from the struct review of untyped arguments (2026-11-03): TLS record decrypt: cipher suite id at +6 selects MD5 or SHA1 MAC
+NetSslSession,HttpsState,,,,,from the struct review of untyped arguments (2026-11-03): TLS record decrypt: cipher suite id at +6 selects MD5 or SHA1 MAC
 NetStringKey,,,,,,from the struct review of untyped arguments (2026-11-03): table element holding one string pointer released by the free callback
 NetTcpHeader,,,,,,from the struct review of untyped arguments (2026-11-03): TCP header halfwords byte-swapped into the new connection record (ports then sequence number plus one)
 NetTimestampSet,,,,,,from the struct review of untyped arguments (2026-11-03): Four 64-bit tick values subtracted and divided by a clock constant to get a latency.
 NetTlvBlock,,,,,,from the struct review of untyped arguments (2026-11-03): Big-endian length at +0 then TLV records starting at +8 read with net_read_next_tlv
 NetTlvHeader,,,,,,from the struct review of untyped arguments (2026-11-03): writes a byte-swapped length and type then pads the payload to alignment
 NetTlvMessageHeader,,,,,,from the struct review of untyped arguments (2026-11-03): Eight header bytes cleared then payload length minus 8 stored at +0 before the TLV payload at +8
-NetTransferParams,,,,,,from the struct review of untyped arguments (2026-11-03): six words and a byte copied into the transfer session block at init
+NetTransferParams,ChildWaitParams,,,,,from the struct review of untyped arguments (2026-11-03): six words and a byte copied into the transfer session block at init
 NetUdpHeader,,,,,,from the struct review of untyped arguments (2026-11-03): Ports and checksum word of the UDP header matched against sockets
-NetWorkerConfig,,,,,,from the struct review of untyped arguments (2026-11-03): fields feed OS thread creation and message queue init
+NetWorkerConfig,SOCLSocketCommandPipeParam,,,,,from the struct review of untyped arguments (2026-11-03): fields feed OS thread creation and message queue init
 NitroBinaryHeader,,,,,,from the struct review of untyped arguments (2026-11-03): walks the data blocks of a font resource and relocates pointers by base address
 NkmArea,,,,,,from the struct review of untyped arguments (2026-11-03): Course area test: axis vectors dotted against offset and compared to half extents; +0x42 selects box or other shape.
 NnsAnimData,,,,,,from the struct review of untyped arguments (2026-11-03): animation data block with frame count and relative data offsets
@@ -385,15 +385,15 @@ PathSpline,,,,,,from the struct review of untyped arguments (2026-11-03): Four 1
 PointerList,,,,,,from the struct review of untyped arguments (2026-11-03): loops over an array of enemy pointers with a u16 count at +4
 PokeyObject,,,,,,from the struct review of untyped arguments (2026-11-03): Pokey draw: switches on +0x1FC (0..3) and loops over segments from +0x1D0 with the map-object flag word at +2
 PreviewViewState,,,,,,from the struct review of untyped arguments (2026-11-03): resets a preview view to default scale and angle values
-Quaternion,,,,,,from the struct review of untyped arguments (2026-11-03): Output of quaternion-from-two-vectors: four fx32 stored with w being half the sqrt term
+Quaternion,Vec4,,,,,from the struct review of untyped arguments (2026-11-03): Output of quaternion-from-two-vectors: four fx32 stored with w being half the sqrt term
 RTCDate,,,,,,from the struct review of untyped arguments (2026-11-03): range checked year month day and weekday then converted to a day count
 RTCTime,,,,,,from the struct review of untyped arguments (2026-11-03): computes (hour*60+minute)*60+second
 RaceRecord,,,,,,from the struct review of untyped arguments (2026-11-03): time at +0..+3 and a flag byte at +0x18 choosing placeholder digits
-RaceTime,,,,,,from the struct review of untyped arguments (2026-11-03): Packed time compared as ms + 1000*byte3 + 60000*byte2.
+RaceTime,MinuteSecondMillisecondTime,,,,,from the struct review of untyped arguments (2026-11-03): Packed time compared as ms + 1000*byte3 + 60000*byte2.
 RacerProfileRecord,,,,,,from the struct review of untyped arguments (2026-11-03): record whose bit flags at +8 are updated and with a 0x200 byte emblem copied to +0x30
 Rand32Context,,,,,,from the struct review of untyped arguments (2026-11-03): 64-bit linear congruential generator state with multiplier and increment
 RangeCursor,,,,,,from the struct review of untyped arguments (2026-11-03): advances a cursor between start and end and sets a flag
-Rc4State,,,,,,from the struct review of untyped arguments (2026-11-03): Initialises the permutation bytes at the pointer in +8 from a key and zeroes the indices.
+Rc4State,KeyStreamState,,,,,from the struct review of untyped arguments (2026-11-03): Initialises the permutation bytes at the pointer in +8 from a key and zeroes the indices.
 RecordInfoBlock,,,,,,from the struct review of untyped arguments (2026-11-03): Zero-fills a 0x24-byte block then sets bitfield defaults and clears flag bits at +0x22
 RecordRowTable,,,,,,from the struct review of untyped arguments (2026-11-03): +4 is a table of 36-byte rows of 18 u16 copied by this function and built by the compact loader
 RecordTime,,,,,,from the struct review of untyped arguments (2026-11-03): Output of unpacked 10-bit and two 7-bit fields written to +0/+2/+3
@@ -404,22 +404,22 @@ RingBuffer,,,,,,from the struct review of untyped arguments (2026-11-03): Push w
 RingQueue,,,,,,from the struct review of untyped arguments (2026-11-03): fixed capacity ring queue of 16-byte slots; index wraps at capacity
 RingQueueEntry,,,,,,from the struct review of untyped arguments (2026-11-03): 16-byte queue slot dispatched through a handler table by its first word
 RouteCursor,,,,,,from the struct review of untyped arguments (2026-11-03): Holds two route node pointers whose link counts at +0x24/+0x26 are read for chase path stepping.
-RsaPrivateKey,,,,,,from the struct review of untyped arguments (2026-11-03): 12-word key block whose length and pointer pairs are decoded into big integers
+RsaPrivateKey,CPSPrivateKey,,,,,from the struct review of untyped arguments (2026-11-03): 12-word key block whose length and pointer pairs are decoded into big integers
 SaveRecord,,,,,,from the struct review of untyped arguments (2026-11-03): checks valid bit of +8 then copies 0x14 bytes from +0xc
-ScaledTimer,,,,,,from the struct review of untyped arguments (2026-11-03): small init that stores constants at +0 +2 +4 and +8
+ScaledTimer,TimedQuad,,,,,from the struct review of untyped arguments (2026-11-03): small init that stores constants at +0 +2 +4 and +8
 SceneHistory,,,,,,from the struct review of untyped arguments (2026-11-03): s16 scene ids at +0 +2 +4 match the scene history record rotated by the scene loop
 ScopedHeapCallback,,,,,,from the struct review of untyped arguments (2026-11-03): Creates a sub-heap swaps the global heap handle runs the callbacks at +4 and +8 then destroys the heap and restores the saved handle.
-ScreenBounds,,,,,,from the struct review of untyped arguments (2026-11-03): Touch position compared against +0/+4 horizontally and +2/+6 vertically so it is a bounds box.
+ScreenBounds,Rect,,,,,from the struct review of untyped arguments (2026-11-03): Touch position compared against +0/+4 horizontally and +2/+6 vertically so it is a bounds box.
 ScreenPoint,,,,,,from the struct review of untyped arguments (2026-11-03): Output buffer receiving the touch x and y halfwords from the touch state.
-ScreenRect,,,,,,from the struct review of untyped arguments (2026-11-03): Copies the box and adds x+width and y+height to build a bounds box for the triggered test.
+ScreenRect,OriginSizeRect,,,,,from the struct review of untyped arguments (2026-11-03): Copies the box and adds x+width and y+height to build a bounds box for the triggered test.
 ScreenSize,,,,,,from the struct review of untyped arguments (2026-11-03): Width and height halfwords added to the origin.
-Sha1Context,,,,,,from the struct review of untyped arguments (2026-11-03): Reset stores the five standard initial state words and clears counters and buffer length.
-SockAddrIn,,,,,,from the struct review of untyped arguments (2026-11-03): output socket address with byte-swapped port at +2 and address at +4
+Sha1Context,Hash20Context,,,,,from the struct review of untyped arguments (2026-11-03): Reset stores the five standard initial state words and clears counters and buffer length.
+SockAddrIn,SOCSockAddrIn,,,,,from the struct review of untyped arguments (2026-11-03): output socket address with byte-swapped port at +2 and address at +4
 SoundArchiveSet,,,,,,from the struct review of untyped arguments (2026-11-03): Stores three archive ids then a handle at +0xc and the loaded player data pointer at +0x10
-SoundBgmController,,,,,,from the struct review of untyped arguments (2026-11-03): Reapplies the stored state at +8 by calling the BGM set-state function with this object
+SoundBgmController,SoundModeHolder,,,,,from the struct review of untyped arguments (2026-11-03): Reapplies the stored state at +8 by calling the BGM set-state function with this object
 SoundBgmPlayer,,,,,,from the struct review of untyped arguments (2026-11-03): Restarts course music: byte at +0xB is the sequence player id (0xFF means none)
 SoundCaptureRequest,,,,,,from the struct review of untyped arguments (2026-11-03): Capture buffer callback computes chunk addresses from size and index invalidates caches and calls the user callback
-SoundDopplerTracker,,,,,,from the struct review of untyped arguments (2026-11-03): reset writes -1 -1 0 and 6 into four words
+SoundDopplerTracker,SoundDistanceSquaredChange,,,,,from the struct review of untyped arguments (2026-11-03): reset writes -1 -1 0 and 6 into four words
 SoundEmitterOwner,,,,,,from the struct review of untyped arguments (2026-11-03): sets or clears bit 0 of the flag half word of an emitter
 SoundEventQueue,,,,,,from the struct review of untyped arguments (2026-11-03): table of 16-byte entries with a callback and two arguments walked and then reset
 SoundEventTable,,,,,,from the struct review of untyped arguments (2026-11-03): Stores count then allocates entries_ptr as count 16-byte entries each cleared with key -1
@@ -429,13 +429,13 @@ SoundHeapList,,,,,,from the struct review of untyped arguments (2026-11-03): All
 SoundIdPair,,,,,,from the struct review of untyped arguments (2026-11-03): Pair of ids read at +0 and +4 and passed to the sound start request
 SoundInterpolator,,,,,,from the struct review of untyped arguments (2026-11-03): four-word state zeroed to restart a value interpolation
 SoundObject,,,,,,from the struct review of untyped arguments (2026-11-03): Object bound to a free player slot: +8 receives the slot pointer and the slot stores the object
-SoundParameterRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Init routine writes three words and byte defaults 0x28 0x50 0x7f
+SoundParameterRecord,CourseSoundSlot,,,,,from the struct review of untyped arguments (2026-11-03): Init routine writes three words and byte defaults 0x28 0x50 0x7f
 SoundPitchEase,,,,,,from the struct review of untyped arguments (2026-11-03): three words at +8 +0xc +0x10 eased toward a target each call
 SoundRecordCursor,,,,,,from the struct review of untyped arguments (2026-11-03): Iteration cursor advanced through records and sub-entries
 SoundRecordPool,,,,,,from the struct review of untyped arguments (2026-11-03): Pool header storing count base and element size then walking elements to init each handle
-SoundSlotRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Record fully initialised here with a handle init at +8 and 0xFF/-1 sentinels
+SoundSlotRecord,SceneSoundState,,,,,from the struct review of untyped arguments (2026-11-03): Record fully initialised here with a handle init at +8 and 0xFF/-1 sentinels
 SoundStream,,,,,,from the struct review of untyped arguments (2026-11-03): Clears flag bits at +0x110 and a pointer word at +0x14C when a stream file is torn down
-SoundVoicePool,,,,,,from the struct review of untyped arguments (2026-11-03): Pool of records walked by stride with a per-record age incremented
+SoundVoicePool,SoundHandlePool,,,,,from the struct review of untyped arguments (2026-11-03): Pool of records walked by stride with a per-record age incremented
 SoundVoiceRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Array of 0x1C-byte voice records each reset with a handle at +8 and byte defaults ending in 0x7f
 SoundVolumeFade,,,,,,from the struct review of untyped arguments (2026-11-03): steps a 20.12 fixed point volume toward a target by the step
 SoundWaveGroups,,,,,,from the struct review of untyped arguments (2026-11-03): Stores a heap allocation id at +0xc of the same wave-group record whose first three words hold group ids.
@@ -450,7 +450,7 @@ SplList,,,,,,from the struct review of untyped arguments (2026-11-03): doubly li
 SplListNode,,,,,,from the struct review of untyped arguments (2026-11-03): node linked into the list at head
 SplTextureEntry,,,,,,from the struct review of untyped arguments (2026-11-03): 20-byte texture record unpacked into texture register writes
 SprintfBuffer,,,,,,from the struct review of untyped arguments (2026-11-03): Output state with remaining capacity and write pointer advanced as bytes are appended
-SpriteGroup,,,,,,from the struct review of untyped arguments (2026-11-03): Returns the 8 byte attribute entry at index from the array pointer at +8.
+SpriteGroup,OamRange,,,,,from the struct review of untyped arguments (2026-11-03): Returns the 8 byte attribute entry at index from the array pointer at +8.
 SpriteSlot,,,,,,from the struct review of untyped arguments (2026-11-03): Init fills an attribute record and stores its pointers at +0xc and +0x10.
 StreamBlock,,,,,,from the struct review of untyped arguments (2026-11-03): Stream block with a state and a mask updated on completion
 StreamMessage,,,,,,from the struct review of untyped arguments (2026-11-03): Request message with command and sub-command words and a slot mask
@@ -470,19 +470,19 @@ WMParentParam,,,,,,from the struct review of untyped arguments (2026-11-03): Wir
 WMPortCallbackArg,,,,,,from the struct review of untyped arguments (2026-11-03): Port callback argument: nonzero +2 flags an error and +0x1C carries the data-sharing object.
 WMStartParentCallback,,,,,,from the struct review of untyped arguments (2026-11-03): Event callback argument dispatched on the u16 at +0 with the error at +2 and an aid at +0x10
 WaveArchive,,,,,,from the struct review of untyped arguments (2026-11-03): Offset table from +0x3c with size taken from the next offset or the total at +8 used to load wave samples
-WheelEffectController,,,,,,from the struct review of untyped arguments (2026-11-03): Calls the stop callback at +0x74 when +0x38 is set then clears the state fields; same layout as the other wheel effect functions.
+WheelEffectController,KartTurnEffects,,,,,from the struct review of untyped arguments (2026-11-03): Calls the stop callback at +0x74 when +0x38 is set then clears the state fields; same layout as the other wheel effect functions.
 WheelEffectSet,,,,,,from the struct review of untyped arguments (2026-11-03): per-kart wheel smoke effect pointers gated by a flag at +0x3c
 WifiSettingsPage,,,,,,from the struct review of untyped arguments (2026-11-03): Buffer of 256-byte settings pages each ending in a CRC16 at +0xFE; this is the first page of the array.
 WifiUserId,,,,,,from the struct review of untyped arguments (2026-11-03): Output of unpack user id then filled with time-derived values at +8 +0xC +0x10 +0x12.
-WmCallbackArg,,,,,,from the struct review of untyped arguments (2026-11-03): WM completion callback: tests the error code halfword at +2 to choose between event 0xB and connect handling
+WmCallbackArg,WMStartConnectCallback,,,,,from the struct review of untyped arguments (2026-11-03): WM completion callback: tests the error code halfword at +2 to choose between event 0xB and connect handling
 WmConnectCallbackArg,,,,,,from the struct review of untyped arguments (2026-11-03): Connect callback: error code at +2 and state at +8 select which user callback to call
 WmScanCallbackArg,,,,,,from the struct review of untyped arguments (2026-11-03): Scan result callback: checks error code and state then validates the buffer pointer at +0x3C before processing the beacon
-AnimationClock,,,,,,from the struct review of untyped arguments (2026-11-03): Initializes looping mode and duration with unit playback rate and zero frame state.
+AnimationClock,ModelAnimationFrameLoop,,,,,from the struct review of untyped arguments (2026-11-03): Initializes looping mode and duration with unit playback rate and zero frame state.
 AnimationPlayer,,,,,,from the struct review of untyped arguments (2026-11-03): Allocates parallel clip arrays and initializes animation selection and crossfade state.
 BillboardQuadParams,,,,,,from the struct review of untyped arguments (2026-11-03): Words and enable halfword written to geometry command ports for a billboard quad.
 BitReader,,,,,,from the struct review of untyped arguments (2026-11-03): Reads n bits from a byte at +5 refilling from the pointer at +0.
 BooStateContext,,,,,,from the struct review of untyped arguments (2026-11-03): The kart at +0x10 is passed to item_boo_activate and the object at +0xc receives a state change.
-CallbackRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Initializer zeroes four words and stores one parameter at +4.
+CallbackRecord,HeapCall,,,,,from the struct review of untyped arguments (2026-11-03): Initializer zeroes four words and stores one parameter at +4.
 CompactRecordBlock,,,,,,from the struct review of untyped arguments (2026-11-03): Returns base plus two header bytes plus count times record size.
 CpuHeldItemTimer,,,,,,from the struct review of untyped arguments (2026-11-03): Looks up a racer and counts qualifying held ticks to 120 with a five tick grace period.
 EffectParticleListOwner,,,,,,from the struct review of untyped arguments (2026-11-03): Owns the list at 0x8 whose particles age and return to a pool on expiry.
@@ -506,7 +506,7 @@ KartEffectResourceSet,,,,,,from the struct review of untyped arguments (2026-11-
 KartFaceTextureState,,,,,,from the struct review of untyped arguments (2026-11-03): The object gates face texture uploads and selects a model resource using kind values 0x22 and 0x23.
 KartLinkedEffectObject,,,,,,from the struct review of untyped arguments (2026-11-03): Draws a billboard only when its gate and scale are positive and sends the scale to geometry commands.
 KartPreviewTransform,,,,,,from the struct review of untyped arguments (2026-11-03): The scale feeds FX_Mul and the two angles build Y and X rotation matrices.
-KeyInputState,,,,,,from the struct review of untyped arguments (2026-11-03): Initializes the key edge and repeat record with delay 20 and interval 8.
+KeyInputState,InputSlot,,,,,from the struct review of untyped arguments (2026-11-03): Initializes the key edge and repeat record with delay 20 and interval 8.
 MainDisplayParams,,,,,,from the struct review of untyped arguments (2026-11-03): Seven halfwords stored from arguments as display parameters.
 MbBlockTransfer,,,,,,from the struct review of untyped arguments (2026-11-03): Maps a block index into source and destination addresses with length capped to the block size.
 MbReadTask,,,,,,from the struct review of untyped arguments (2026-11-03): Uses the cache entry and file context to seek and read a cached file range.
@@ -518,17 +518,17 @@ NetReliableEndpoint,,,,,,from the struct review of untyped arguments (2026-11-03
 NetScanKey,,,,,,from the struct review of untyped arguments (2026-11-03): The scan key builder writes a type byte and copies selected key material into the output at +2.
 NetScanStatus,,,,,,from the struct review of untyped arguments (2026-11-03): The function walks four-byte scan status records and compares their channel bytes to BSS descriptor channels.
 NetSlotNotification,,,,,,from the struct review of untyped arguments (2026-11-03): Uses notification event codes to advance the network slot initialization sequence.
-NetSlotRequest,,,,,,from the struct review of untyped arguments (2026-11-03): Completes the request by copying its requested value to the result and setting state 4.
+NetSlotRequest,SlotResultSyncState,,,,,from the struct review of untyped arguments (2026-11-03): Completes the request by copying its requested value to the result and setting state 4.
 NetSocketConfig,,,,,,from the struct review of untyped arguments (2026-11-03): Halfword sizes at +2/+6/+8/+0xa/+0xc are aligned and summed to the socket memory size.
 NetSocketHolder,,,,,,from the struct review of untyped arguments (2026-11-03): Socket handle at +0 is closed and reset to -1 then state 4 stored at +0x10.
-PaletteFadeBlock,,,,,,from the struct review of untyped arguments (2026-11-03): Palette fade state stored from a channel mask with halfword fields.
+PaletteFadeBlock,CourseColorBlend,,,,,from the struct review of untyped arguments (2026-11-03): Palette fade state stored from a channel mask with halfword fields.
 PlaneEquation,,,,,,"from the struct review of untyped arguments (2026-11-03): Output of dot products against basis vectors, seven words written."
 QuatFx32,,,,,,"from the struct review of untyped arguments (2026-11-03): Writes zero then sine, zero, cosine of half a yaw as a four-word rotation."
 RaceCellSpriteGroup,,,,,,from the struct review of untyped arguments (2026-11-03): Seven words read to draw a group of cell sprites with a first-word gate.
 RaceLightComponents,,,,,,from the struct review of untyped arguments (2026-11-03): Three words stored as halfword light components into the render state.
 RaceResultsListRef,,,,,,from the struct review of untyped arguments (2026-11-03): Holder whose first word points to the allocated list object.
 RaceSettingsBlock,,,,,,from the struct review of untyped arguments (2026-11-03): Packed settings copied into the race config including u16 pairs and byte options.
-RecordChangeSnapshot,,,,,,from the struct review of untyped arguments (2026-11-03): Compares eleven halfwords and additional record members against another snapshot.
+RecordChangeSnapshot,GhostRecordInfo,,,,,from the struct review of untyped arguments (2026-11-03): Compares eleven halfwords and additional record members against another snapshot.
 RemoteKartSnapshot,,,,,,from the struct review of untyped arguments (2026-11-03): Expands packed position and speed into the kart and copies yaw and remote state words.
 RequestTimer,,,,,,from the struct review of untyped arguments (2026-11-03): Halfword at +0x10 holds the start value and +0x12 the countdown derived from it.
 SoundHandleOwner,,,,,,from the struct review of untyped arguments (2026-11-03): Stores a freshly created sound object at +0x94 and a table pointer at +0x70.
@@ -548,7 +548,7 @@ WmDataSet,,,,,,from the struct review of untyped arguments (2026-11-03): Both ha
 WmScanParamsEx,,,,,,from the struct review of untyped arguments (2026-11-03): WM_StartScanEx validates a nonnull scan buffer and a buffer size no larger than 0x400.
 EffectPoseObject,,,,,,from the struct review of untyped arguments (2026-11-03): Shifts a vector from the pointer at +0xd0 into +0xb8..0xc0 and copies a 3x3 matrix at +0x94 then concatenates.
 EffectSpriteObject,,,,,,from the struct review of untyped arguments (2026-11-03): effect_init_pose_vectors passes the sprite object of its pose controller.
-FourWordRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Callers pass an embedded record at object+0x24 or a stack buffer and the function fills four words from its arguments.
+FourWordRecord,TextCanvas,,,,,from the struct review of untyped arguments (2026-11-03): Callers pass an embedded record at object+0x24 or a stack buffer and the function fills four words from its arguments.
 ItemGroupEntry,,,,,,from the struct review of untyped arguments (2026-11-03): Caller indexes a 0x44-byte record array from a shared-memory global pointer and the function removes one member when the count at +0x14 is positive.
 MenuByteGrid,,,,,,from the struct review of untyped arguments (2026-11-03): Callers pass screen grid fields and +0x6 is the stride.
 MenuHitEntry,,,,,,from the struct review of untyped arguments (2026-11-03): Hit-test and input callers pass entries loaded from a list table.
@@ -557,7 +557,7 @@ NetCallbackEvent,,,,,,from the struct review of untyped arguments (2026-11-03): 
 ObjRenderTransform,,,,,,from the struct review of untyped arguments (2026-11-03): Callers pass map_obj+0x114 and map_obj+0xdc so it is an embedded render component.
 ObjTimerState,,,,,,from the struct review of untyped arguments (2026-11-03): Callers pass item_record+0x58 and the same offset from another object so it is an embedded component.
 PiranhaTargetSlot,,,,,,from the struct review of untyped arguments (2026-11-03): Caller passes piranha+0xb8+target*0x24 so it is a 0x24-byte slot in the plant's array.
-RsaPublicKeyRecord,,,,,,from the struct review of untyped arguments (2026-11-03): Callers pass a key block at session+0x454 or the trusted certificate found by the certificate lookup; function verifies an RSA signature.
+RsaPublicKeyRecord,CPSCaInfo,,,,,from the struct review of untyped arguments (2026-11-03): Callers pass a key block at session+0x454 or the trusted certificate found by the certificate lookup; function verifies an RSA signature.
 SceneLaunchConfig,,,,,,from the struct review of untyped arguments (2026-11-03): Many scene launchers pass a stack or computed config block into the main loop.
 CallQueue,,,,,,from the struct review of untyped arguments (2026-11-03): Matching symbol resets the VRAM transfer call queue clearing its indices and counter.
 CellFileSet,,,,,,from the struct review of untyped arguments (2026-11-03): Matching C takes a cell file set and passes its cells layouts and table to the label canvas init.
@@ -569,3 +569,840 @@ OSLockWord,,,,,,from the struct review of untyped arguments (2026-11-03): Matchi
 SndArc,,,,,,from the struct review of untyped arguments (2026-11-03): Matching symbol is the sound archive FAT dispose callback clearing the FAT pointer at +0x84.
 SndFader,,,,,,from the struct review of untyped arguments (2026-11-03): Matching symbol is the sound fader finished test comparing counter at +8 with frame count at +0xc.
 SndWaveArc,,,,,,from the struct review of untyped arguments (2026-11-03): Matching symbol destroys a sound wave archive and walks its bank link list at +0x18.
+Vec3,,,,,,tylzars/mkds layout
+SOCLSocketParam,,,,,,tylzars/mkds layout
+WiFiSelectHeapHolder,,,,,,tylzars/mkds layout
+SBServerList,,,,,,tylzars/mkds layout
+GsiAvailableCheck,,,,,,tylzars/mkds layout
+SOCInAddr,,,,,,tylzars/mkds layout
+WCMCpsifWork,,,,,,tylzars/mkds layout
+SOCLConfig,,,,,,tylzars/mkds layout
+CPSConfig,,,,,,tylzars/mkds layout
+DWCMatchOptSCBlock,,,,,,tylzars/mkds layout
+DWCMatchOptMinCompleteIn,,,,,,tylzars/mkds layout
+HttpsEntry,,,,,,tylzars/mkds layout
+ItemList,,,,,,tylzars/mkds layout
+CPSArpCache,,,,,,tylzars/mkds layout
+CPSFragTable,,,,,,tylzars/mkds layout
+IpHeader,,,,,,tylzars/mkds layout
+UdpHeader,,,,,,tylzars/mkds layout
+TcpHeader,,,,,,tylzars/mkds layout
+DhcpMessage,,,,,,tylzars/mkds layout
+EthernetHeader,,,,,,tylzars/mkds layout
+ArpRequestFrame,,,,,,tylzars/mkds layout
+DWCACConfig,,,,,,tylzars/mkds layout
+WifiReportArgument,,,,,,tylzars/mkds layout
+ACSL,,,,,,tylzars/mkds layout
+ACFL,,,,,,tylzars/mkds layout
+ACWORK,,,,,,tylzars/mkds layout
+ACHOLD,,,,,,tylzars/mkds layout
+WCMWepDesc,,,,,,tylzars/mkds layout
+DWCMemPage,,,,,,tylzars/mkds layout
+DWCHttpParam,,,,,,tylzars/mkds layout
+WiFiPeerMessage,,,,,,tylzars/mkds layout
+WiFiMessageLayer,,,,,,tylzars/mkds layout
+DWCTransportHeader,,,,,,tylzars/mkds layout
+WiFiConnection,,,,,,tylzars/mkds layout
+DWCConnectionInfo,,,,,,tylzars/mkds layout
+WiFiLogin,,,,,,tylzars/mkds layout
+PeerAddress,,,,,,tylzars/mkds layout
+UnmatchedDataAddress,,,,,,tylzars/mkds layout
+mValue,,,,,,tylzars/mkds layout
+MatchingSignatureText,,,,,,tylzars/mkds layout
+MatchingSendHeader,,,,,,tylzars/mkds layout
+DWCNNInfo,,,,,,tylzars/mkds layout
+MATHRandContext32,,,,,,tylzars/mkds layout
+WiFiMatching,,,,,,tylzars/mkds layout
+MatchingReceiveHeader,,,,,,tylzars/mkds layout
+DWCNetcheckParam,,,,,,tylzars/mkds layout
+DWCNetcheck,,,,,,tylzars/mkds layout
+DWCAuthResult,,,,,,tylzars/mkds layout
+DWCHttpLabelValue,,,,,,tylzars/mkds layout
+Http,,,,,,tylzars/mkds layout
+AuthCreateParams,,,,,,tylzars/mkds layout
+DWCAuth,,,,,,tylzars/mkds layout
+AuthFirstPostValues,,,,,,tylzars/mkds layout
+SOCConfig,,,,,,tylzars/mkds layout
+SsidOrderTable,,,,,,tylzars/mkds layout
+GPIProfileList,,,,,,tylzars/mkds layout
+GPIConnection,,,,,,tylzars/mkds layout
+GPConnection,,,,,,tylzars/mkds layout
+BuddyMessageData,,,,,,tylzars/mkds layout
+BuddyRequestData,,,,,,tylzars/mkds layout
+GameInviteData,,,,,,tylzars/mkds layout
+Gt2Filter,,,,,,tylzars/mkds layout
+GPIConnectData,,,,,,tylzars/mkds layout
+NNMagic,,,,,,tylzars/mkds layout
+ConnectPacket,,NNMagic,,,,tylzars/mkds layout
+InitPacket,,NNMagic,,,,tylzars/mkds layout
+InitPacketWithGamename,,NNMagic,,,,tylzars/mkds layout
+ConnectReply,,,,,,tylzars/mkds layout
+NewProfileReply,,,,,,tylzars/mkds layout
+ProfileSearchReply,,,,,,tylzars/mkds layout
+RegisterUniqueNickReply,,,,,,tylzars/mkds layout
+GPITransferID,,,,,,tylzars/mkds layout
+GPIMessage,,NetGrowBuffer,,,,tylzars/mkds layout
+ServerReq,,,,,,tylzars/mkds layout
+GpBuddyStatus,,,,,,tylzars/mkds layout
+GPICallback,,,,,,tylzars/mkds layout
+CallbackArgData,,,,,,tylzars/mkds layout
+QueuedCallback,,GPICallback,,,,tylzars/mkds layout
+ErrorData,,,,,,tylzars/mkds layout
+GPIBuddyStatus,,,,,,tylzars/mkds layout
+GPIProfile,,,,,,tylzars/mkds layout
+GPIInfoCache,,,,,,tylzars/mkds layout
+GetInfoReply,,,,,,tylzars/mkds layout
+GPISearchData,,,,,,tylzars/mkds layout
+GPIOperation,,,,,,tylzars/mkds layout
+GPIPeer,,,,,,tylzars/mkds layout
+ProfileMatch,,,,,,tylzars/mkds layout
+PlayerMatch,,,,,,tylzars/mkds layout
+GpCheckNewUserResponseArg,,,,,,tylzars/mkds layout
+OthersReply,,,,,,tylzars/mkds layout
+SuggestNickReply,,,,,,tylzars/mkds layout
+PlayerMatchReply,,,,,,tylzars/mkds layout
+EmailCheckReply,,,,,,tylzars/mkds layout
+UserNicksReply,,,,,,tylzars/mkds layout
+GpiProfileSearch,,,,,,tylzars/mkds layout
+GPIFindProfileByUserData,,,,,,tylzars/mkds layout
+GTI2OutgoingBufferMessage,,,,,,tylzars/mkds layout
+GTI2IncomingBufferMessage,,,,,,tylzars/mkds layout
+NatnegMagic,,,,,,tylzars/mkds layout
+QueryBuffer,,,,,,tylzars/mkds layout
+LocalIpAddressBytes,,,,,,tylzars/mkds layout
+MatchingKeyIds,,,,,,tylzars/mkds layout
+QueryRecord,,,,,,tylzars/mkds layout
+MatchingServerList,,SBQueryEngine,,,,tylzars/mkds layout
+KeyInfo,,,,,,tylzars/mkds layout
+SendMessageRequest,,,,,,tylzars/mkds layout
+UnalignedWord,,,,,,tylzars/mkds layout
+SBQueryEngine,,,,,,tylzars/mkds layout
+HashtableNameEntry,,,,,,tylzars/mkds layout
+InvalidKeyNames,,,,,,tylzars/mkds layout
+FullKeysScratch,,,,,,tylzars/mkds layout
+KeyLookup,,,,,,tylzars/mkds layout
+SOCSockAddr,,,,,,tylzars/mkds layout
+SOCHostEnt,,,,,,tylzars/mkds layout
+SOCPollFD,,,,,,tylzars/mkds layout
+Gt2ConnectionEntry,,,,,,tylzars/mkds layout
+GOACryptState,,,,,,tylzars/mkds layout
+WMDcfRecvBuf,,,,,,tylzars/mkds layout
+SocketPollEntry,,,,,,tylzars/mkds layout
+SOCLiCommandPacket,,,,,,tylzars/mkds layout
+SizedBuffer,,,,,,tylzars/mkds layout
+CPSSoc,,,,,,tylzars/mkds layout
+SOCLiSocketCommandPipe,,,,,,tylzars/mkds layout
+SOCLiSocketRecvCommandPipe,,SOCLiSocketCommandPipe,,,,tylzars/mkds layout
+SOCLiSocketSendCommandPipe,,SOCLiSocketCommandPipe,,,,tylzars/mkds layout
+SOCLSocket,,CPSSoc,,,,tylzars/mkds layout
+SOCLiCommandWrite,,,,,,tylzars/mkds layout
+SOCLiSocketUdpData,,,,,,tylzars/mkds layout
+SOCLiCommandRead,,,,,,tylzars/mkds layout
+WCMConfig,,,,,,tylzars/mkds layout
+WCMNotice,,,,,,tylzars/mkds layout
+WCMApList,,,,,,tylzars/mkds layout
+WCMApListHeader,,,,,,tylzars/mkds layout
+WCMWork,,,,,,tylzars/mkds layout
+WiFiAikotoba,,,,,,tylzars/mkds layout
+WiFiAikotobaCheck,,,,,,tylzars/mkds layout
+WiFiConnectionLost,,,,,,tylzars/mkds layout
+WiFiLoginMenu,,,,,,tylzars/mkds layout
+WiFiStates,,,,,,tylzars/mkds layout
+WiFiTopMenu,,,,,,tylzars/mkds layout
+WiFiVSCourseSelectHeapHolder,,,,,,tylzars/mkds layout
+WiFiVSSetting,,,,,,tylzars/mkds layout
+WiFiVSMatching,,,,,,tylzars/mkds layout
+EntryCharacterKartKind,,,,,,tylzars/mkds layout
+MenuShared,,,,,,tylzars/mkds layout
+WiFiSessionLogin,,,,,,tylzars/mkds layout
+WiFiSessionMessage,,,,,,tylzars/mkds layout
+WiFiPlayerRecord,,,,,,tylzars/mkds layout
+DWCMatchOptMinComplete,,,,,,tylzars/mkds layout
+KartKey,,,,,,tylzars/mkds layout
+WiFiSession,,,,,,tylzars/mkds layout
+Coin,,MapObj,,,,tylzars/mkds layout
+LldRecord,,,,,,tylzars/mkds layout
+LldData,,,,,,tylzars/mkds layout
+MissionGateObject,,MapObj,,,,tylzars/mkds layout
+MapObjectModel,,Vec3,,,,tylzars/mkds layout
+MissionRunPrmHead,,,,,,tylzars/mkds layout
+BombKingPrm,,MissionRunPrmHead,,,,tylzars/mkds layout
+DonketuPrm,,MissionRunPrmHead,,,,tylzars/mkds layout
+HanachanPrm,,MissionRunPrmHead,,,,tylzars/mkds layout
+IwantePrm,,MissionRunPrmHead,,,,tylzars/mkds layout
+KingTeresaPrm,,MissionRunPrmHead,,,,tylzars/mkds layout
+KurikingPrm,,MissionRunPrmHead,,,,tylzars/mkds layout
+MissionRunMapObjectEffect,,,,,,tylzars/mkds layout
+MissionRunMapObject,,MapObj,,,,tylzars/mkds layout
+EffectMapObject,,MapObj,,,,tylzars/mkds layout
+StopSignObject,,,,,,tylzars/mkds layout
+LldEntry,,,,,,tylzars/mkds layout
+EmblemGridPoint,,,,,,tylzars/mkds layout
+EmblemInput,,,,,,tylzars/mkds layout
+Lld,,,,,,tylzars/mkds layout
+Emblem,,OamBuffer,,,,tylzars/mkds layout
+OptionStateCallbacks,,,,,,tylzars/mkds layout
+OptionHensyuMenu,,,,,,tylzars/mkds layout
+OptionStates,,,,,,tylzars/mkds layout
+MissionRunData,,,,,,tylzars/mkds layout
+EmblemGrid,,,,,,tylzars/mkds layout
+SelectBattleStage,,,,,,tylzars/mkds layout
+TestScene,,,,,,tylzars/mkds layout
+OptionEmbremSelectOffset,,,,,,tylzars/mkds layout
+OptionEmbremSelect,,,,,,tylzars/mkds layout
+TimeAttackTopMenu,,,,,,tylzars/mkds layout
+EndingScene,,,,,,tylzars/mkds layout
+MissionRunLVsel,,,,,,tylzars/mkds layout
+MissionRunMSsel,,,,,,tylzars/mkds layout
+SelectEngine,,,,,,tylzars/mkds layout
+EmblemCursor,,,,,,tylzars/mkds layout
+MissionRunBossIcon,,,,,,tylzars/mkds layout
+NicknameScene,,,,,,tylzars/mkds layout
+OptionSelectMenuGroupOffset,,,,,,tylzars/mkds layout
+OptionSelectMenu,,,,,,tylzars/mkds layout
+OptionTopMenu,,,,,,tylzars/mkds layout
+RecordGpx,,,,,,tylzars/mkds layout
+RecordTAtt,,,,,,tylzars/mkds layout
+BackupAccess,,,,,,tylzars/mkds layout
+RecordTopMenu,,,,,,tylzars/mkds layout
+SelectBattleStageNscrRect,,,,,,tylzars/mkds layout
+SelectGhost,,,,,,tylzars/mkds layout
+Bg2ScrBuffer,,,,,,tylzars/mkds layout
+BgPaletteCopyRequest,,,,,,tylzars/mkds layout
+BlendBrightnessFadeSlot,,,,,,tylzars/mkds layout
+MessagesPool,,,,,,tylzars/mkds layout
+OamEntry,,,,,,tylzars/mkds layout
+ObjCharRange,,,,,,tylzars/mkds layout
+ObjCharRanges,,,,,,tylzars/mkds layout
+OamBuffers,,,,,,tylzars/mkds layout
+BgTextCanvas,,,,,,tylzars/mkds layout
+ObjTextCanvas,,,,,,tylzars/mkds layout
+TextCanvases,,,,,,tylzars/mkds layout
+ApList,,,,,,tylzars/mkds layout
+ApPaletteRows,,,,,,tylzars/mkds layout
+ApEntryIconPalettes,,,,,,tylzars/mkds layout
+Ap,,,,,,tylzars/mkds layout
+EditAddr,,,,,,tylzars/mkds layout
+EditAddrKeyboard,,,,,,tylzars/mkds layout
+EditAddrKeyboardTextArgs,,,,,,tylzars/mkds layout
+EditKeyboardRowCounts,,,,,,tylzars/mkds layout
+Edit,,,,,,tylzars/mkds layout
+ExchangeStatus,,,,,,tylzars/mkds layout
+Jb2MenuPaletteRows,,,,,,tylzars/mkds layout
+YbBgStep11NclName,,,,,,tylzars/mkds layout
+Jb3ListSelectionRectIndices,,,,,,tylzars/mkds layout
+MenuPairObjectPosition,,,,,,tylzars/mkds layout
+MenuPairObjects,,,,,,tylzars/mkds layout
+MessageBoxWindowFlags,,,,,,tylzars/mkds layout
+YbBgOptionNclName,,,,,,tylzars/mkds layout
+YbBgOption1NclName,,,,,,tylzars/mkds layout
+ScrollBar,,,,,,tylzars/mkds layout
+SlideButtons,,,,,,tylzars/mkds layout
+WayPaletteFileName,,,,,,tylzars/mkds layout
+Jb3List,,,,,,tylzars/mkds layout
+LinkLevel,,,,,,tylzars/mkds layout
+EditKeyboard,,,,,,tylzars/mkds layout
+MessageBox,,,,,,tylzars/mkds layout
+ChildWaitSharedEntry,,,,,,tylzars/mkds layout
+ChildWaitSessionView,,ChildWaitSharedEntry,,,,tylzars/mkds layout
+ChildWaitSession,,ChildWaitSessionView,,,,tylzars/mkds layout
+DwcArchive,,,,,,tylzars/mkds layout
+OamRanges,,,,,,tylzars/mkds layout
+NceImage,,,,,,tylzars/mkds layout
+WayPaletteRows,,,,,,tylzars/mkds layout
+ConnectMessageIds,,,,,,tylzars/mkds layout
+ApObjectPosition,,,,,,tylzars/mkds layout
+ApEntry,,,,,,tylzars/mkds layout
+ApWorkCopy,,ApEntry,,,,tylzars/mkds layout
+ApStore,,,,,,tylzars/mkds layout
+WMStartScanExCallback,,,,,,tylzars/mkds layout
+ApScanEntry,,,,,,tylzars/mkds layout
+ApScan,,,,,,tylzars/mkds layout
+PayloadRecord,,,,,,tylzars/mkds layout
+PacketHeader,,,,,,tylzars/mkds layout
+OutgoingPacketItem,,,,,,tylzars/mkds layout
+ItemContainer,,,,,,tylzars/mkds layout
+PacketFieldValues,,,,,,tylzars/mkds layout
+PacketItem,,,,,,tylzars/mkds layout
+SingleValueRecord,,,,,,tylzars/mkds layout
+FourValueRecord,,,,,,tylzars/mkds layout
+ParsedItems,,,,,,tylzars/mkds layout
+Packet,,,,,,tylzars/mkds layout
+PollEntry,,,,,,tylzars/mkds layout
+ValueRecordsRequest,,,,,,tylzars/mkds layout
+RequestState,,,,,,tylzars/mkds layout
+EssidEntry,,,,,,tylzars/mkds layout
+EssidEntryList,,,,,,tylzars/mkds layout
+EssidMelcoRequest,,,,,,tylzars/mkds layout
+MelcoBlock,,,,,,tylzars/mkds layout
+RetryLimit,,,,,,tylzars/mkds layout
+WaitTimeout,,,,,,tylzars/mkds layout
+PacketTag,,,,,,tylzars/mkds layout
+SendPacketScratch,,,,,,tylzars/mkds layout
+PacketBuffer,,,,,,tylzars/mkds layout
+ItemContainerView,,,,,,tylzars/mkds layout
+HashContext,,,,,,tylzars/mkds layout
+ExchangeItem3Bytes,,,,,,tylzars/mkds layout
+SecondKeyPart,,,,,,tylzars/mkds layout
+WepKey5,,,,,,tylzars/mkds layout
+WepKey13,,,,,,tylzars/mkds layout
+WepKey16,,,,,,tylzars/mkds layout
+SocketAddress,,,,,,tylzars/mkds layout
+EntrySummary,,,,,,tylzars/mkds layout
+EntrySummaryList,,,,,,tylzars/mkds layout
+MacAddress,,,,,,tylzars/mkds layout
+Words16,,,,,,tylzars/mkds layout
+ExchangeResult,,,,,,tylzars/mkds layout
+ExchangeResultRecord,,,,,,tylzars/mkds layout
+ExchangeResultItem20a,,Words16,,,,tylzars/mkds layout
+RawEntry,,,,,,tylzars/mkds layout
+ExchangeResultItems,,,,,,tylzars/mkds layout
+AnimatedIcon,,,,,,tylzars/mkds layout
+WcmNoticeHead,,,,,,tylzars/mkds layout
+MultiBootChildRecord,,,,,,tylzars/mkds layout
+MultiBootParentHeader,,,,,,tylzars/mkds layout
+UsbScanEntry,,,,,,tylzars/mkds layout
+ValueRecordsRequestItem,,,,,,tylzars/mkds layout
+ValueRecordsRequestStagedItem,,,,,,tylzars/mkds layout
+WhWork,,,,,,tylzars/mkds layout
+SoundData,,,,,,tylzars/mkds layout
+PointerStack,,,,,,tylzars/mkds layout
+TaskEntry,,,,,,tylzars/mkds layout
+TaskList,,,,,,tylzars/mkds layout
+mBits,,,,,,tylzars/mkds layout
+JointScaleValues,,Vec3,,,,tylzars/mkds layout
+JointScaleCommand,,,,,,tylzars/mkds layout
+GxCommandBuffer,,,,,,tylzars/mkds layout
+CourseTriangle,,,,,,tylzars/mkds layout
+CourseCollision,,,,,,tylzars/mkds layout
+TexMtxCommand,,,,,,tylzars/mkds layout
+CourseMapGroupEntry,,Vec3,,,,tylzars/mkds layout
+CourseMapHeader,,,,,,tylzars/mkds layout
+CourseSoundObjectPart,,SoundStartParams,,,,tylzars/mkds layout
+CourseSoundObject,,MapObj,,,,tylzars/mkds layout
+CourseSoundTableRow,,,,,,tylzars/mkds layout
+LabelCanvasEntry,,,,,,tylzars/mkds layout
+StadiumEmitters,,,,,,tylzars/mkds layout
+Ncgr,,,,,,tylzars/mkds layout
+Nscr,,,,,,tylzars/mkds layout
+Nclr,,,,,,tylzars/mkds layout
+CellLayoutEntry,,,,,,tylzars/mkds layout
+LabelTextCanvas,,,,,,tylzars/mkds layout
+LabelCanvas,,,,,,tylzars/mkds layout
+LayoutTableEntry,,,,,,tylzars/mkds layout
+OamAttrEntry,,,,,,tylzars/mkds layout
+LabelLayoutEntry,,,,,,tylzars/mkds layout
+RectTableEntry,,,,,,tylzars/mkds layout
+LayoutEntryTable,,,,,,tylzars/mkds layout
+BmgSectionHeader,,,,,,tylzars/mkds layout
+Bmg,,,,,,tylzars/mkds layout
+BmgEntryOffsetSection,,,,,,tylzars/mkds layout
+BmgBodySection,,,,,,tylzars/mkds layout
+ModelAnimation,,AnimationClock,,,,tylzars/mkds layout
+ModelEffectKind,,,,,,tylzars/mkds layout
+PosStripTexture,,,,,,tylzars/mkds layout
+ModelEffect,,,,,,tylzars/mkds layout
+ResFileEntry,,,,,,tylzars/mkds layout
+Nsbmd,,,,,,tylzars/mkds layout
+PairRect,,,,,,tylzars/mkds layout
+OamListEntry,,,,,,tylzars/mkds layout
+OamEntryList,,,,,,tylzars/mkds layout
+TextTagWithCharCode,,,,,,tylzars/mkds layout
+TextTag,,,,,,tylzars/mkds layout
+DateBytes,,,,,,tylzars/mkds layout
+MissionRunBox,,CollisionMapObject,,,,tylzars/mkds layout
+ItemFBox,,BouncingItemObject,,,,tylzars/mkds layout
+BouncingItemObject,,Item,,,,tylzars/mkds layout
+ItemBomb,,BouncingItemObject,,,,tylzars/mkds layout
+ItemDataRecord,,,,,,tylzars/mkds layout
+ItemGesso,,Item,,,,tylzars/mkds layout
+ItemGessoStep,,,,,,tylzars/mkds layout
+KartOffsetData,,,,,,tylzars/mkds layout
+KartTireTranslations,,,,,,tylzars/mkds layout
+KartModelColorBlend,,,,,,tylzars/mkds layout
+CharacterAnimationState,,,,,,tylzars/mkds layout
+KartModelsEntry,,,,,,tylzars/mkds layout
+ItemInUse,,,,,,tylzars/mkds layout
+ItemKinoko,,BouncingItemObject,,,,tylzars/mkds layout
+ItemKouraR,,LinkFollowingItemObject,,,,tylzars/mkds layout
+ItemBanana,,BouncingItemObject,,,,tylzars/mkds layout
+ItemKouraG,,DirectedItemObject,,,,tylzars/mkds layout
+CourseMapRow,,Vec3,,,,tylzars/mkds layout
+DirectionQuaternion,,Vec3,,,,tylzars/mkds layout
+ItemKouraW,,LinkFollowingItemObject,,,,tylzars/mkds layout
+LinkFollowingItemObject,,DirectedItemObject,,,,tylzars/mkds layout
+DirectedItemObject,,Item,,,,tylzars/mkds layout
+ItemPointLinkRef,,,,,,tylzars/mkds layout
+RaceProgressKart,,,,,,tylzars/mkds layout
+RaceProgressHeader,,,,,,tylzars/mkds layout
+RaceProgressScoreTerms,,,,,,tylzars/mkds layout
+RankTimeGpEntry,,,,,,tylzars/mkds layout
+RankTimeGp,,,,,,tylzars/mkds layout
+RankPointRow,,,,,,tylzars/mkds layout
+RaceProgress,,RaceProgressHeader,,,,tylzars/mkds layout
+ItemKind,,,,,,tylzars/mkds layout
+ItemInfo,,,,,,tylzars/mkds layout
+KartItems,,,,,,tylzars/mkds layout
+ItemSlotTable,,,,,,tylzars/mkds layout
+ItemSlotRowRemap,,,,,,tylzars/mkds layout
+ItemTeresa,,Item,,,,tylzars/mkds layout
+BouncingItemBox,,BouncingItemObject,,,,tylzars/mkds layout
+CourseMapCamera,,Vec3,,,,tylzars/mkds layout
+CourseModels,,,,,,tylzars/mkds layout
+KartAiRaceSpeedLimit,,,,,,tylzars/mkds layout
+KartAiSpeedLimit,,,,,,tylzars/mkds layout
+PosStripPoint,,,,,,tylzars/mkds layout
+PosStrip,,,,,,tylzars/mkds layout
+KartAiItemUseEntry,,,,,,tylzars/mkds layout
+KartAiItemUse,,,,,,tylzars/mkds layout
+KartPhysicalParam,,,,,,tylzars/mkds layout
+EntryKartCounters,,,,,,tylzars/mkds layout
+SoundRequest,,,,,,tylzars/mkds layout
+SoundRequestQueue,,,,,,tylzars/mkds layout
+ParticipantKartRecordState,,Vec3,,,,tylzars/mkds layout
+KartSurfaceSoundIds,,,,,,tylzars/mkds layout
+QueueMPDataToPortParams,,,,,,tylzars/mkds layout
+BattleKartAiParams,,,,,,tylzars/mkds layout
+KartFollowEffectIds,,,,,,tylzars/mkds layout
+KartKillerEndRankOffsets,,,,,,tylzars/mkds layout
+KartEffectScales,,,,,,tylzars/mkds layout
+KartFollowEffect,,,,,,tylzars/mkds layout
+KartIndexPair,,,,,,tylzars/mkds layout
+OtherKartPairs,,,,,,tylzars/mkds layout
+KartEffectIdSet,,,,,,tylzars/mkds layout
+KartSurfaceEffectRow,,,,,,tylzars/mkds layout
+LinkCursor,,,,,,tylzars/mkds layout
+SequenceCameraEntry,,,,,,tylzars/mkds layout
+CharacterNames,,,,,,tylzars/mkds layout
+KartNames,,,,,,tylzars/mkds layout
+TexPlttEntry,,,,,,tylzars/mkds layout
+KartNameTagTexPlttEntries,,,,,,tylzars/mkds layout
+KartNameTag,,Vec3,,,,tylzars/mkds layout
+OtherKartEffectKind,,,,,,tylzars/mkds layout
+StemSetParams,,,,,,tylzars/mkds layout
+CharacterAnimationRow,,,,,,tylzars/mkds layout
+ParticipantKartRecord,,,,,,tylzars/mkds layout
+KartRaceEndPlacement,,,,,,tylzars/mkds layout
+ParticipantKartRecordNode,,,,,,tylzars/mkds layout
+PosCurve,,,,,,tylzars/mkds layout
+PointLinkCursor,,,,,,tylzars/mkds layout
+KartKillerCursor,,PointLinkCursor,,,,tylzars/mkds layout
+ShadowModel,,Nsbmd,,,,tylzars/mkds layout
+Airship,,MapObj,,,,tylzars/mkds layout
+AirshipObjectList,,,,,,tylzars/mkds layout
+MapObjectSound,,SoundSource,,,,tylzars/mkds layout
+MapObjectKindData,,,,,,tylzars/mkds layout
+AttractorMapObject,,MapObj,,,,tylzars/mkds layout
+MapObjectList,,,,,,tylzars/mkds layout
+JgKindFileNames,,,,,,tylzars/mkds layout
+JgKindRow,,,,,,tylzars/mkds layout
+MoveTree,,MapObj,,,,tylzars/mkds layout
+Balloon,,MapObj,,,,tylzars/mkds layout
+Basabasa,,MapObj,,,,tylzars/mkds layout
+BasabasaBurst,,MapObj,,,,tylzars/mkds layout
+Bound,,MapObj,,,,tylzars/mkds layout
+Sun,,MapObj,,,,tylzars/mkds layout
+Bridge,,CollisionMapObject,,,,tylzars/mkds layout
+TownMonte,,MapObj,,,,tylzars/mkds layout
+Chandelier,,MapObj,,,,tylzars/mkds layout
+RainStar,,MapObj,,,,tylzars/mkds layout
+CollisionHitRecord,,Vec3,,,,tylzars/mkds layout
+VehicleDrawList,,MapObjectList,,,,tylzars/mkds layout
+VehicleKindInfo,,,,,,tylzars/mkds layout
+Choropu,,MapObj,,,,tylzars/mkds layout
+CollisionMapObject,,MapObj,,,,tylzars/mkds layout
+KoopaBlock,,CollisionMapObject,,,,tylzars/mkds layout
+Rotary,,CollisionMapObject,,,,tylzars/mkds layout
+BridgeDrawList,,MapObjectList,,,,tylzars/mkds layout
+CoverPooHole,,MapObj,,,,tylzars/mkds layout
+Kanoke64,,MapObj,,,,tylzars/mkds layout
+Dossun,,MapObj,,,,tylzars/mkds layout
+KuriboDrawList,,,,,,tylzars/mkds layout
+DossunDrawList,,MapObjectList,,,,tylzars/mkds layout
+Dram,,MapObj,,,,tylzars/mkds layout
+ItemBox,,MapObj,,,,tylzars/mkds layout
+Fireball2Element,,Vec3,,,,tylzars/mkds layout
+Fireball2,,MapObj,,,,tylzars/mkds layout
+RockDrawList,,MapObjectList,,,,tylzars/mkds layout
+GroupFollowerWithSpeeds,,GroupFollower,,,,tylzars/mkds layout
+SegmentProgress,,BezierSegment,,,,tylzars/mkds layout
+MkdEfBubbleObject,,MapObj,,,,tylzars/mkds layout
+CollisionHitLink,,,,,,tylzars/mkds layout
+Kuribo,,MapObj,,,,tylzars/mkds layout
+MapObjectDrawList,,MapObjectList,,,,tylzars/mkds layout
+MkdEfBubbleUpdateList,,MapObjectList,,,,tylzars/mkds layout
+MapObjectKindRow,,,,,,tylzars/mkds layout
+RandomState64,,,,,,tylzars/mkds layout
+MapObjects,,,,,,tylzars/mkds layout
+MkdEfBurner,,MapObj,,,,tylzars/mkds layout
+NsKiller2,,MapObj,,,,tylzars/mkds layout
+NsKiller1,,MapObj,,,,tylzars/mkds layout
+SecondHand,,MapObj,,,,tylzars/mkds layout
+ObPakkunSf,,PushedObject,,,,tylzars/mkds layout
+Pakkun,,MapObj,,,,tylzars/mkds layout
+PakkunSpit,,MapObj,,,,tylzars/mkds layout
+PendulumObject,,MapObj,,,,tylzars/mkds layout
+NsbmdModel,,,,,,tylzars/mkds layout
+NsbmdTexFrameWork,,,,,,tylzars/mkds layout
+Picture,,MapObj,,,,tylzars/mkds layout
+PukupukuShadowParams,,,,,,tylzars/mkds layout
+Pukupuku,,PushedObject,,,,tylzars/mkds layout
+PushedMotion,,,,,,tylzars/mkds layout
+PushedObject,,MapObj,,,,tylzars/mkds layout
+CollisionSlot,,,,,,tylzars/mkds layout
+CollisionFirstHit,,,,,,tylzars/mkds layout
+RockObject,,MapObj,,,,tylzars/mkds layout
+EmitterParams,,,,,,tylzars/mkds layout
+SanboPiece,,Vec3,,,,tylzars/mkds layout
+Sanbo,,MapObj,,,,tylzars/mkds layout
+GroupPath,,,,,,tylzars/mkds layout
+GroupFollower,,,,,,tylzars/mkds layout
+CollisionData,,,,,,tylzars/mkds layout
+ShadowMatrix,,,,,,tylzars/mkds layout
+Shine16,,MapObj,,,,tylzars/mkds layout
+KartBalloons,,,,,,tylzars/mkds layout
+KartBalloonsObject,,MapObj,,,,tylzars/mkds layout
+ShineBalloonObject,,MapObj,,,,tylzars/mkds layout
+ShineBattle,,MapObj,,,,tylzars/mkds layout
+SunFireball,,MapObj,,,,tylzars/mkds layout
+TeresaWobble,,,,,,tylzars/mkds layout
+TeresaSpawner,,MapObj,,,,tylzars/mkds layout
+Trophy,,,,,,tylzars/mkds layout
+WanwanDrawList,,,,,,tylzars/mkds layout
+WanwanKindData,,,,,,tylzars/mkds layout
+Wanwan,,MapObj,,,,tylzars/mkds layout
+WanwanChain,,,,,,tylzars/mkds layout
+WanwanChainObject,,,,,,tylzars/mkds layout
+WaterEfct,,,,,,tylzars/mkds layout
+Woodbox1KindData,,,,,,tylzars/mkds layout
+Woodbox1,,MapObj,,,,tylzars/mkds layout
+ByteRect,,,,,,tylzars/mkds layout
+ChoisesSList,,,,,,tylzars/mkds layout
+ChoisesS,,,,,,tylzars/mkds layout
+CupPicture,,,,,,tylzars/mkds layout
+KartIconRow,,,,,,tylzars/mkds layout
+KeyboardCursorTargets,,,,,,tylzars/mkds layout
+LabelPaletteIndices,,,,,,tylzars/mkds layout
+LabelMessageRow,,,,,,tylzars/mkds layout
+MemberRowCellIndices,,,,,,tylzars/mkds layout
+SelectCharacterRowCellIndices,,,,,,tylzars/mkds layout
+SelectCharacterRow,,,,,,tylzars/mkds layout
+SoundRow,,,,,,tylzars/mkds layout
+SelectCharacterRowPosition,,,,,,tylzars/mkds layout
+MultiSelectNSLabelMessageRow,,,,,,tylzars/mkds layout
+MultiSelectMemberCycleStep,,,,,,tylzars/mkds layout
+MultiSelectMemberSubLabelRows,,,,,,tylzars/mkds layout
+PaletteColorFields,,,,,,tylzars/mkds layout
+PaletteBlend,,,,,,tylzars/mkds layout
+PicksHolder,,,,,,tylzars/mkds layout
+KartIcon,,,,,,tylzars/mkds layout
+Wait,,,,,,tylzars/mkds layout
+RecordVSErase,,,,,,tylzars/mkds layout
+SelectCupNameM,,,,,,tylzars/mkds layout
+CupMark,,,,,,tylzars/mkds layout
+ScenePlayers,,,,,,tylzars/mkds layout
+SeqRowState,,,,,,tylzars/mkds layout
+RecordVS,,,,,,tylzars/mkds layout
+SelectCupGrid,,,,,,tylzars/mkds layout
+SelectCupCourse,,,,,,tylzars/mkds layout
+SelectRaceRule,,,,,,tylzars/mkds layout
+TrophyIcon,,,,,,tylzars/mkds layout
+SelectRaceRuleWait,,,,,,tylzars/mkds layout
+SeqPlayerControl,,,,,,tylzars/mkds layout
+SeqQueue,,,,,,tylzars/mkds layout
+GhostRecordSet,,,,,,tylzars/mkds layout
+SelectCupM,,,,,,tylzars/mkds layout
+RecordListEntry,,,,,,tylzars/mkds layout
+RecordList,,,,,,tylzars/mkds layout
+SceneText,,,,,,tylzars/mkds layout
+TxtSystem,,,,,,tylzars/mkds layout
+SelectChoises,,,,,,tylzars/mkds layout
+SelectReturn,,,,,,tylzars/mkds layout
+LinkLevelIconOam,,,,,,tylzars/mkds layout
+KeyboardScene,,RaceHudOamBuffer,,,,tylzars/mkds layout
+KeyboardRecord,,,,,,tylzars/mkds layout
+Keyboard,,,,,,tylzars/mkds layout
+CharTile,,,,,,tylzars/mkds layout
+LinkLevelIconPos,,,,,,tylzars/mkds layout
+LinkLevelIcons,,,,,,tylzars/mkds layout
+MessageScreen,,,,,,tylzars/mkds layout
+StaffRollTag,,,,,,tylzars/mkds layout
+StaffRollText,,,,,,tylzars/mkds layout
+ScanSlotMemberRow,,,,,,tylzars/mkds layout
+MultiSelectMemberGroup,,,,,,tylzars/mkds layout
+MultiSelectNS,,,,,,tylzars/mkds layout
+MultiSelectMemberRow,,,,,,tylzars/mkds layout
+MultiSelectMember,,,,,,tylzars/mkds layout
+EntryCellIndices,,,,,,tylzars/mkds layout
+EntryLabelTextRow,,,,,,tylzars/mkds layout
+EmblemData,,,,,,tylzars/mkds layout
+RecordScene,,,,,,tylzars/mkds layout
+StateCallbacks,,,,,,tylzars/mkds layout
+SelectGameRow,,,,,,tylzars/mkds layout
+SelectGame,,,,,,tylzars/mkds layout
+SelectGameFileNames,,,,,,tylzars/mkds layout
+RaceSetupCopyEntry,,,,,,tylzars/mkds layout
+RaceSetupCopy,,,,,,tylzars/mkds layout
+ScreenMapFileSet,,,,,,tylzars/mkds layout
+SelectKart,,,,,,tylzars/mkds layout
+EntrySlotMove,,,,,,tylzars/mkds layout
+PlayerEntryRow,,,,,,tylzars/mkds layout
+SelectCharacter,,CellFileSet,,,,tylzars/mkds layout
+PlayerEntryList,,CellFileSet,,,,tylzars/mkds layout
+ResultsBattleEntry,,,,,,tylzars/mkds layout
+ResultsBattle,,,,,,tylzars/mkds layout
+GhostInfoEntry,,RecordChangeSnapshot,,,,tylzars/mkds layout
+GhostInfoFileSets,,,,,,tylzars/mkds layout
+TimeAttackGhostGetScan,,,,,,tylzars/mkds layout
+TimeAttackGhostSend,,,,,,tylzars/mkds layout
+GhostScene,,,,,,tylzars/mkds layout
+ScrollList,,,,,,tylzars/mkds layout
+TimeAttackGhostGetSlot,,ScreenMapFileSet,,,,tylzars/mkds layout
+StartupMemory,,,,,,tylzars/mkds layout
+SelectRaceRuleNscrRect,,,,,,tylzars/mkds layout
+SelectRaceRuleRowEntries,,,,,,tylzars/mkds layout
+MenuScene,,,,,,tylzars/mkds layout
+TxtSystemArgs,,,,,,tylzars/mkds layout
+WiFiVSCourseSelect,,,,,,tylzars/mkds layout
+LabelTextRow,,,,,,tylzars/mkds layout
+WLMenuMessage,,,,,,tylzars/mkds layout
+ScanSlotText,,,,,,tylzars/mkds layout
+WLMenuScanSlotPick,,,,,,tylzars/mkds layout
+WLMenuScene,,,,,,tylzars/mkds layout
+MPMessage,,,,,,tylzars/mkds layout
+MPKindWordMessage,,,,,,tylzars/mkds layout
+MPPlayerBitsMessage,,,,,,tylzars/mkds layout
+MPPlayerNameMessage,,,,,,tylzars/mkds layout
+DownloadScreenFiles,,,,,,tylzars/mkds layout
+EloChangeRow,,,,,,tylzars/mkds layout
+ScanEntryArgs,,,,,,tylzars/mkds layout
+ScanErrorArgs,,,,,,tylzars/mkds layout
+MPLink,,,,,,tylzars/mkds layout
+ScanConnectWork,,,,,,tylzars/mkds layout
+CommandResult,,,,,,tylzars/mkds layout
+Bg1Files,,,,,,tylzars/mkds layout
+LogoScene,,Bg1Files,,,,tylzars/mkds layout
+RomArchiveNodeBuffer,,,,,,tylzars/mkds layout
+RomArchiveChildView,,,,,,tylzars/mkds layout
+RomArchiveFileNode,,,,,,tylzars/mkds layout
+RomArchivePortMessage,,,,,,tylzars/mkds layout
+OverlayTableEntry,,,,,,tylzars/mkds layout
+WiFiRaceSyncPacketBody,,,,,,tylzars/mkds layout
+WiFiRaceSyncPacket,,,,,,tylzars/mkds layout
+WBTBlockInfo,,,,,,tylzars/mkds layout
+WBTBlockInfoList,,WBTBlockInfo,,,,tylzars/mkds layout
+BlockTransferEntry,,,,,,tylzars/mkds layout
+WBTCommand,,,,,,tylzars/mkds layout
+BlockTransfer,,WBTCommand,,,,tylzars/mkds layout
+EndingStaffRollObject,,,,,,tylzars/mkds layout
+Sman,,MapObj,,,,tylzars/mkds layout
+SmanList,,,,,,tylzars/mkds layout
+MissionFileRow,,,,,,tylzars/mkds layout
+MissionTable,,,,,,tylzars/mkds layout
+RaceEnd,,,,,,tylzars/mkds layout
+RaceStartGp,,,,,,tylzars/mkds layout
+RaceGoalM,,,,,,tylzars/mkds layout
+PaletteAndChars,,,,,,tylzars/mkds layout
+RaceGoalTimes,,TimeDigits,,,,tylzars/mkds layout
+BoxRotation,,,,,,tylzars/mkds layout
+QuestionRotation,,,,,,tylzars/mkds layout
+IntPair,,,,,,tylzars/mkds layout
+RaceHudSubScreenCell,,IntPair,,,,tylzars/mkds layout
+RaceHudSubScreenCells,,,,,,tylzars/mkds layout
+RaceHudSubScreenKoopaBgColors,,,,,,tylzars/mkds layout
+RaceHudSubScreenBgColors,,,,,,tylzars/mkds layout
+RaceMNumberPair,,,,,,tylzars/mkds layout
+ViewFrustum,,,,,,tylzars/mkds layout
+EmblemChoises,,,,,,tylzars/mkds layout
+GrpconfTblRow,,,,,,tylzars/mkds layout
+KartPhysicalParamTable,,,,,,tylzars/mkds layout
+ModelEffects,,,,,,tylzars/mkds layout
+PosStrips,,,,,,tylzars/mkds layout
+StemSets,,,,,,tylzars/mkds layout
+KartStanding,,,,,,tylzars/mkds layout
+Standings,,,,,,tylzars/mkds layout
+KeyboardLayout,,,,,,tylzars/mkds layout
+KeyboardKeyRepeat,,MenuRangeCursor,,,,tylzars/mkds layout
+KeyboardKeys,,MenuRect,,,,tylzars/mkds layout
+KeyboardInput,,,,,,tylzars/mkds layout
+KeyboardTextEntry,,,,,,tylzars/mkds layout
+TitleScene,,,,,,tylzars/mkds layout
+RaceHudSubScreenBgAffine,,,,,,tylzars/mkds layout
+RaceHud,,,,,,tylzars/mkds layout
+RaceRankListPos,,,,,,tylzars/mkds layout
+RaceRankListItemInUse,,,,,,tylzars/mkds layout
+RaceRankList,,,,,,tylzars/mkds layout
+RaceHudSubScreenCellGroups,,,,,,tylzars/mkds layout
+RaceGoalS,,,,,,tylzars/mkds layout
+RaceModeCount,,,,,,tylzars/mkds layout
+RaceItemSlotScale,,,,,,tylzars/mkds layout
+RaceItemSlot,,,,,,tylzars/mkds layout
+RaceTimeDigits,,TimeDigits,,,,tylzars/mkds layout
+RaceTaPositionSample,,Vec3,,,,tylzars/mkds layout
+RaceTaKinokoBoostPoints,,,,,,tylzars/mkds layout
+RaceTaPositions,,,,,,tylzars/mkds layout
+RaceLinkLevel,,,,,,tylzars/mkds layout
+RaceLapNumber,,,,,,tylzars/mkds layout
+RaceHudSubScreenSecondHand,,,,,,tylzars/mkds layout
+RaceHudSubScreenKarts,,,,,,tylzars/mkds layout
+KeyboardCanvas,,,,,,tylzars/mkds layout
+MinuteSecondMillisecondTotal,,,,,,tylzars/mkds layout
+RaceHudOamBuffer,,,,,,tylzars/mkds layout
+CourseMapEntryGroup,,,,,,tylzars/mkds layout
+CourseMapSettings,,,,,,tylzars/mkds layout
+CourseMapShape,,Vec3,,,,tylzars/mkds layout
+BattlePointLink,,,,,,tylzars/mkds layout
+CourseMapPlacement,,Vec3,,,,tylzars/mkds layout
+CourseMapRespawn,,Vec3,,,,tylzars/mkds layout
+CourseMapRoute,,,,,,tylzars/mkds layout
+RacePointLink,,,,,,tylzars/mkds layout
+CourseMapZoneShapeNode,,,,,,tylzars/mkds layout
+CourseMapRaceEndPlacement,,Vec3,,,,tylzars/mkds layout
+CourseMap,,,,,,tylzars/mkds layout
+RaceHudSubScreenProjection,,IntPair,,,,tylzars/mkds layout
+RaceNclrNcgr,,,,,,tylzars/mkds layout
+RaceNcerNclrNcgrTables,,,,,,tylzars/mkds layout
+RaceNewRecordTa,,,,,,tylzars/mkds layout
+KartEntryPlayer,,,,,,tylzars/mkds layout
+KartEntry,,,,,,tylzars/mkds layout
+RaceSetupHeader,,,,,,tylzars/mkds layout
+MissionSettings,,,,,,tylzars/mkds layout
+RaceSetup,,,,,,tylzars/mkds layout
+TouchMicInput,,,,,,tylzars/mkds layout
+RaceStartSequence,,,,,,tylzars/mkds layout
+ResultsBattleFileNames,,,,,,tylzars/mkds layout
+ResultScene,,,,,,tylzars/mkds layout
+ResultsGp,,,,,,tylzars/mkds layout
+DistanceSound,,MapObj,,,,tylzars/mkds layout
+KartAppearFile,,,,,,tylzars/mkds layout
+KartAppear,,,,,,tylzars/mkds layout
+TimeRecord,,,,,,tylzars/mkds layout
+EmblemBlock,,,,,,tylzars/mkds layout
+UnpackedMissionRecord,,,,,,tylzars/mkds layout
+KartTime,,,,,,tylzars/mkds layout
+Bg23CntFields,,,,,,tylzars/mkds layout
+Bg23Cnt,,,,,,tylzars/mkds layout
+Bg01Cnt,,,,,,tylzars/mkds layout
+DisplayBgRecords,,Bg01Cnt,,,,tylzars/mkds layout
+SceneNumbers,,,,,,tylzars/mkds layout
+StartupWork,,,,,,tylzars/mkds layout
+SceneCallbacks,,,,,,tylzars/mkds layout
+SceneRunState,,,,,,tylzars/mkds layout
+G3xParams,,,,,,tylzars/mkds layout
+InputState,,,,,,tylzars/mkds layout
+ArchiveBuffer,,,,,,tylzars/mkds layout
+ArchiveSlot,,,,,,tylzars/mkds layout
+ArchiveLoadRequest,,,,,,tylzars/mkds layout
+ArchiveSlots,,,,,,tylzars/mkds layout
+FileReadThread,,,,,,tylzars/mkds layout
+WvrState,,,,,,tylzars/mkds layout
+UnreadHalfwordGroups,,,,,,tylzars/mkds layout
+RomArchiveParentViewEntry,,,,,,tylzars/mkds layout
+RomArchiveMessage,,,,,,tylzars/mkds layout
+RomArchiveParentView,,,,,,tylzars/mkds layout
+RomArchiveTransfer,,,,,,tylzars/mkds layout
+KartSoundRow,,,,,,tylzars/mkds layout
+KartSound,,,,,,tylzars/mkds layout
+KartSoundQueue,,,,,,tylzars/mkds layout
+MicBuffer,,,,,,tylzars/mkds layout
+SeqVariableReading,,,,,,tylzars/mkds layout
+SoundFalloffSettings,,,,,,tylzars/mkds layout
+CourseSurfaceSoundEntry,,,,,,tylzars/mkds layout
+SurfaceSoundSetup,,,,,,tylzars/mkds layout
+LoadedSoundBanks,,,,,,tylzars/mkds layout
+ScenePlayersSeqInfo,,,,,,tylzars/mkds layout
+PlayerVolumeFade,,,,,,tylzars/mkds layout
+SoundHandleEntry,,,,,,tylzars/mkds layout
+SoundSetPlayer,,SoundSet,,,,tylzars/mkds layout
+VolumeFade,,,,,,tylzars/mkds layout
+SoundFalloff,,,,,,tylzars/mkds layout
+SoundSet,,,,,,tylzars/mkds layout
+LoadedSoundSet,,SoundSet,,,,tylzars/mkds layout
+SndFileIdList,,,,,,tylzars/mkds layout
+SoundSource,,,,,,tylzars/mkds layout
+PlayingSound,,,,,,tylzars/mkds layout
+SoundStartParams,,,,,,tylzars/mkds layout
+SoundParams,,,,,,tylzars/mkds layout
+SurfaceSoundIdRow,,,,,,tylzars/mkds layout
+ListObjectLink,,,,,,tylzars/mkds layout
+CourseNameEntry,,,,,,tylzars/mkds layout
+BackupFirstBlock,,,,,,tylzars/mkds layout
+EmblemRecord,,,,,,tylzars/mkds layout
+PackedGrandPrixRecord,,,,,,tylzars/mkds layout
+GrandPrixRecordBlock,,,,,,tylzars/mkds layout
+PackedCourseTimeRecord,,,,,,tylzars/mkds layout
+CourseTimeRecordBlock,,,,,,tylzars/mkds layout
+MissionRecordBlock,,,,,,tylzars/mkds layout
+GhostRecordHead,,,,,,tylzars/mkds layout
+GhostListEntry,,GhostRecordHead,,,,tylzars/mkds layout
+GhostRecord,,GhostRecordHead,,,,tylzars/mkds layout
+SlotGhostRecord,,GhostRecordHead,,,,tylzars/mkds layout
+BuddyRecord,,,,,,tylzars/mkds layout
+BuddyRecordBlock,,,,,,tylzars/mkds layout
+EmblemBlockData,,,,,,tylzars/mkds layout
+BackupBuffers,,,,,,tylzars/mkds layout
+SharingSendRecord,,,,,,tylzars/mkds layout
+ChildEntry,,,,,,tylzars/mkds layout
+ChildList,,,,,,tylzars/mkds layout
+ScanGhostInfo,,,,,,tylzars/mkds layout
+ParticipantPosition,,,,,,tylzars/mkds layout
+MPStateMachine,,StateMachine,,,,tylzars/mkds layout
+BlockEntry,,WBTBlockInfoList,,,,tylzars/mkds layout
+BlockTransferView,,,,,,tylzars/mkds layout
+PlayerRecord,,,,,,tylzars/mkds layout
+ScanMacAddress,,,,,,tylzars/mkds layout
+ScanSlot,,,,,,tylzars/mkds layout
+ScanStateView,,,,,,tylzars/mkds layout
+SharingReceiveRecord,,,,,,tylzars/mkds layout
+DataSharing,,,,,,tylzars/mkds layout
+ParticipantPositionRow,,,,,,tylzars/mkds layout
+ParticipantTablesView,,,,,,tylzars/mkds layout
+RandomState,,,,,,tylzars/mkds layout
+MultiBootStateView,,,,,,tylzars/mkds layout
+ConnectionWork,,,,,,tylzars/mkds layout
+ThreadFunctionQueue,,,,,,tylzars/mkds layout
+OverlayLoaderEntry,,,,,,tylzars/mkds layout
+OverlayLoader,,,,,,tylzars/mkds layout
+WiFiRaceSyncPeer,,,,,,tylzars/mkds layout
+WiFiRaceSyncEntry,,,,,,tylzars/mkds layout
+ItemDataSlot,,,,,,tylzars/mkds layout
+WiFiRaceSyncRecord,,,,,,tylzars/mkds layout
+WiFiRaceSyncSendBuffer,,,,,,tylzars/mkds layout
+WiFiRaceSync,,StateMachine,,,,tylzars/mkds layout
+HeyhoPalette,,,,,,tylzars/mkds layout
+KartModels,,,,,,tylzars/mkds layout
+KartMenuParams,,,,,,tylzars/mkds layout
+KartModelMenuView,,,,,,tylzars/mkds layout
+KartModelMenuData,,,,,,tylzars/mkds layout
+KartEffectPair,,,,,,tylzars/mkds layout
+KartEffects,,,,,,tylzars/mkds layout
+KartStarEffects,,,,,,tylzars/mkds layout
+KartAiTableIndexEntry,,,,,,tylzars/mkds layout
+KartAiParamRow,,,,,,tylzars/mkds layout
+KartAiShared,,,,,,tylzars/mkds layout
+KartNameTags,,,,,,tylzars/mkds layout
+DispCapOamEntry,,,,,,tylzars/mkds layout
+DispCap,,,,,,tylzars/mkds layout
+RunScenesState,,,,,,tylzars/mkds layout
+ShapeMapObjectCount,,,,,,tylzars/mkds layout
+ShapeMapObjectCountList,,,,,,tylzars/mkds layout
+ParticipantKartMap,,,,,,tylzars/mkds layout
+KartCourseResult,,,,,,tylzars/mkds layout
+CourseTeamResult,,,,,,tylzars/mkds layout
+CourseTeamResults,,,,,,tylzars/mkds layout
+CupRecords,,,,,,tylzars/mkds layout
+KeyStream,,,,,,tylzars/mkds layout
+KeyRecordingBuffer,,,,,,tylzars/mkds layout
+InputSlotPair,,,,,,tylzars/mkds layout
+InputSlotHead,,,,,,tylzars/mkds layout
+InputSlotAtClearedBits,,,,,,tylzars/mkds layout
+InputSlotAtPairX,,,,,,tylzars/mkds layout
+InputSlotAtPairY,,,,,,tylzars/mkds layout
+InputSlotAtHasPair,,,,,,tylzars/mkds layout
+InputSlotAtPrevHasPair,,,,,,tylzars/mkds layout
+InputSlotAtNoPairCount,,,,,,tylzars/mkds layout
+PadOrParticipantSlotBitsView,,,,,,tylzars/mkds layout
+PadOrParticipantSlotPairView,,,,,,tylzars/mkds layout
+ArchiveSlotInfo,,,,,,tylzars/mkds layout
+SceneName,,,,,,tylzars/mkds layout
+TimeDigits,,,,,,tylzars/mkds layout
