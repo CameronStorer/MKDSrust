@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<gameList>
+  <game>
+    <path>./Mario Kart DS.sh</path>
+    <name>Mario Kart DS (MKDSrust)</name>
+    <desc>Mario Kart DS as a native game, recompiled from your own cartridge dump by MKDSrust. Races play exactly like the DS.</desc>
+    <genre>Racing</genre>
+  </game>
+</gameList>

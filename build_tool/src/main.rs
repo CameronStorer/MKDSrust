@@ -272,6 +272,36 @@ fn android_command(cli: AndroidCli) -> Result<i32, BuildError> {
     })
 }
 
+#[derive(Parser)]
+#[command(
+    name = "mkds_builder portmaster",
+    about = "Make the game for aarch64 Linux handhelds (PortMaster: TrimUI Smart Pro and others) from a built game folder"
+)]
+struct PortMasterCli {
+    /// A built game folder with its source (`<rom> --build --source-only --out <folder>` makes one)
+    game: PathBuf,
+    /// Where ports/ is written (default: <game folder>/portmaster)
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Source checkout whose runtime the game is compiled against (default: search upward)
+    #[arg(long)]
+    source: Option<PathBuf>,
+    /// Parallel compile jobs (default: one per 2 GB of memory)
+    #[arg(long, value_name = "N")]
+    jobs: Option<usize>,
+    /// Prevent Cargo network access
+    #[arg(long)]
+    offline: bool,
+}
+
+fn portmaster_command(cli: PortMasterCli) -> Result<i32, BuildError> {
+    let source = find_source(cli.source)?;
+    let out = cli.out.unwrap_or_else(|| cli.game.join("portmaster"));
+    let opts = mkds_builder::portmaster::Options { game: cli.game, out, source, jobs: cli.jobs, offline: cli.offline };
+    mkds_builder::portmaster::package(&opts, &mut |l| eprintln!("{l}"))?;
+    Ok(0)
+}
+
 fn mod_command(cli: ModCli) -> Result<i32, BuildError> {
     use mkds_builder::modding;
     let e = |e: Box<dyn std::error::Error + Send + Sync>| BuildError(e.to_string());
@@ -316,6 +346,9 @@ fn run() -> Result<i32, BuildError> {
     }
     if std::env::args().nth(1).as_deref() == Some("android") {
         return android_command(AndroidCli::parse_from(std::env::args().skip(1)));
+    }
+    if std::env::args().nth(1).as_deref() == Some("portmaster") {
+        return portmaster_command(PortMasterCli::parse_from(std::env::args().skip(1)));
     }
     if std::env::args().nth(1).as_deref() == Some("mod") {
         return mod_command(ModCli::parse_from(std::env::args().skip(1)));

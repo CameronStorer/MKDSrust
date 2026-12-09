@@ -7,7 +7,7 @@
 //! Needs only the Android NDK (its clang links the game and builds Luau's C++): the APK is written and signed in
 //! Rust (`apk`), so neither the SDK's build-tools nor Java are needed. adb (platform-tools) is optional, for
 //! installing over USB.
-use crate::build;
+use crate::build::{self, mirror, use_checkout_runtime};
 
 mod apk;
 pub mod ndk;
@@ -308,21 +308,6 @@ fn android_ready_main(main_rs: &str) -> Result<String, BuildError> {
         .replacen(old, "fn run() -> Result<(), String> {\n    run_args(std::env::args().skip(1).collect())\n}\n\npub fn run_args(args: Vec<String>) -> Result<(), String> {\n    let (mut assets, mut arm7_interpreted, mut rest) = (None, false, Vec::new());\n    let mut args = args.into_iter();", 1))
 }
 
-/// Points a generated crate's manifest at this checkout's runtime instead of the copy vendored into
-/// `source/runtime/` (that copy may predate Android support). Paths are absolute: the workspace lives in the cache.
-fn use_checkout_runtime(toml: &str, root: &str) -> String {
-    let mut new = toml.to_string();
-    for (vendored, crate_dir) in [
-        ("../runtime/1_build_tool", "build_tool"),
-        ("../runtime/2_native_game", "native_game"),
-        ("../runtime/build_tool", "build_tool"),
-        ("../runtime/native_game", "native_game"),
-    ] {
-        new = new.replace(&format!("\"{vendored}"), &format!("\"{root}/{crate_dir}"));
-    }
-    new
-}
-
 /// The game crate also builds as `libmain.so` (the NativeActivity loads it), entered at `android_main`.
 fn with_android_lib(toml: &str) -> String {
     if toml.contains("[lib]") {
@@ -339,64 +324,6 @@ crate-type = [\"cdylib\"]
         Some(i) => format!("{}{lib}{}", &toml[..i], &toml[i..]),
         None => toml.to_string() + lib,
     }
-}
-
-/// Makes `dst` hold `src`'s files as `edit` changes them, plus `extra` files, writing only files whose final bytes
-/// differ (so Cargo rebuilds only what really changed). `target/` is left alone. Returns (written, unchanged, removed).
-fn mirror(src: &Path, dst: &Path, edit: &dyn Fn(&str, Vec<u8>) -> Vec<u8>, extra: &[(&str, &[u8])]) -> Result<(usize, usize, usize), BuildError> {
-    fn put(path: &Path, bytes: &[u8], n: &mut (usize, usize, usize)) -> std::io::Result<()> {
-        if std::fs::read(path).ok().as_deref() == Some(bytes) {
-            n.1 += 1;
-            return Ok(());
-        }
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(path, bytes)?;
-        n.0 += 1;
-        Ok(())
-    }
-    fn walk(src: &Path, dst: &Path, rel: &str, edit: &dyn Fn(&str, Vec<u8>) -> Vec<u8>, extra: &[(&str, &[u8])], n: &mut (usize, usize, usize)) -> std::io::Result<()> {
-        std::fs::create_dir_all(dst)?;
-        let mut keep = std::collections::HashSet::new();
-        for e in std::fs::read_dir(src)? {
-            let e = e?;
-            let name = e.file_name();
-            if rel.is_empty() && name == "target" {
-                continue;
-            }
-            keep.insert(name.clone());
-            let r = format!("{rel}{}", name.to_string_lossy());
-            let d = dst.join(&name);
-            if e.file_type()?.is_dir() {
-                if d.is_file() { std::fs::remove_file(&d)?; }
-                walk(&e.path(), &d, &format!("{r}/"), edit, extra, n)?;
-            } else {
-                if d.is_dir() { std::fs::remove_dir_all(&d)?; }
-                put(&d, &edit(&r, std::fs::read(e.path())?), n)?;
-            }
-        }
-        for (x, _) in extra {
-            if let Some(name) = x.strip_prefix(rel).filter(|x| !x.contains('/')) {
-                keep.insert(name.into());
-            }
-        }
-        for e in std::fs::read_dir(dst)? {
-            let e = e?;
-            if keep.contains(&e.file_name()) || (rel.is_empty() && e.file_name() == "target") {
-                continue;
-            }
-            if e.file_type()?.is_dir() { std::fs::remove_dir_all(e.path())?; } else { std::fs::remove_file(e.path())?; }
-            n.2 += 1;
-        }
-        Ok(())
-    }
-    let mut n = (0, 0, 0);
-    walk(src, dst, "", edit, extra, &mut n)?;
-    for (rel, bytes) in extra {
-        put(&dst.join(rel), bytes, &mut n)?;
-    }
-    Ok(n)
 }
 
 /// Whether the ELF file `so` names `lib` as a needed shared library (the dynamic section's strings are enough).

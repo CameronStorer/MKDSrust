@@ -17,6 +17,8 @@ pub mod build;
 /// `mkds_builder android`: an APK of a built game (the builder and the launcher; generated games leave it out).
 #[cfg(feature = "android-apk")]
 pub mod android;
+#[cfg(feature = "portmaster")]
+pub mod portmaster;
 pub mod paths;
 pub mod mods_repo;
 pub mod runtime_pack;

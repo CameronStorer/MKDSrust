@@ -31,7 +31,9 @@ jobserver = "=0.1.35"
 
 [features]
 # Mod authoring (`--make-patch`, `mod pack`, launcher Create mod). Generated games use default-features = false.
-default = ["diff", "android-apk"]
+default = ["diff", "android-apk", "portmaster"]
 # Packaging built games as Android APKs (`mkds_builder android`, the launcher's Android card).
 android-apk = ["dep:p256", "dep:rand_core", "dep:qrcode"]
+# Packaging built games for aarch64 Linux handhelds (`mkds_builder portmaster`); reads `../portmaster/`.
+portmaster = []
 diff = ["dep:qbsdiff"]

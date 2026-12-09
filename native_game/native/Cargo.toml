@@ -22,6 +22,10 @@ egui = { version = "=0.37.0", features = ["default_fonts"] }
 egui-winit = { version = "=0.37.0", default-features = false }
 egui-wgpu = { version = "=0.37.0", default-features = false }
 mlua = { version = "=0.12.2", features = ["luau", "vendored"] }
+# The `sdl` window (handhelds without X11 or Wayland): SDL2 is loaded when the game starts, and wgpu draws through
+# the OpenGL ES context SDL opens.
+libloading = { version = "0.8.9", optional = true }
+glow = { version = "0.17", optional = true }
 
 # Android: the window runs in a NativeActivity (no Java code); the game crate exports `android_main`.
 [target.'cfg(target_os = "android")'.dependencies]
@@ -33,6 +37,9 @@ jni-sys = "0.3"
 # `default-features = false`, so the interpreter is not compiled into the shipped game.
 default = ["interpreter"]
 interpreter = ["recomp/interpreter"]
+# Linux handhelds (PortMaster): the window, its OpenGL ES context and the display come from SDL2 instead of
+# winit, for systems that draw straight to the screen (KMS/DRM, fbdev, Mali/PowerVR EGL) without X11 or Wayland.
+sdl = ["dep:libloading", "dep:glow"]
 
 [dev-dependencies]
 tempfile = "3.27.0"

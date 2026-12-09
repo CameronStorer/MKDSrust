@@ -36,9 +36,9 @@ impl Gpu {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("mkds"),
             required_features: wgpu::Features::empty(),
-            // Phones and tablets can fall short of the desktop defaults (e.g. 16 KB uniform buffers, where the
-            // renderer's largest is 160 bytes): there the device takes exactly what the GPU offers.
-            required_limits: if cfg!(target_os = "android") {
+            // Phones, tablets and handhelds can fall short of the desktop defaults (e.g. 16 KB uniform buffers, where
+            // the renderer's largest is 160 bytes): there the device takes exactly what the GPU offers.
+            required_limits: if cfg!(any(target_os = "android", feature = "sdl")) {
                 adapter.limits()
             } else {
                 wgpu::Limits::default().using_resolution(adapter.limits())
