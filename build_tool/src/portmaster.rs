@@ -10,7 +10,7 @@
 use crate::build::{self, mirror, use_checkout_runtime};
 use mkds_builder::controls::{self, Controls};
 use mkds_builder::rom::{BuildError, err};
-use mkds_builder::settings::{Layout, Settings};
+use mkds_builder::settings::Settings;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -83,7 +83,9 @@ fn cross_gcc() -> Result<PathBuf, BuildError> {
 pub fn handheld_settings() -> Settings {
     let mut s = Settings::first_time();
     s.fullscreen = true;
-    s.layout = Layout::SideBySide;
+    // One screen: the top screen fills the display, and in races the bottom screen's map is laid over it.
+    s.single_screen = true;
+    s.map_overlay = true;
     s
 }
 
@@ -235,10 +237,9 @@ mod tests {
     }
 
     #[test]
-    fn handheld_defaults_start_full_screen_side_by_side_with_the_pause_menu_on_guide() {
+    fn handheld_defaults_start_full_screen_on_one_screen_with_the_pause_menu_on_guide() {
         let s = Settings::parse(&handheld_settings().to_text()).unwrap();
-        assert!(s.fullscreen);
-        assert_eq!(s.layout, Layout::SideBySide);
+        assert!(s.fullscreen && s.single_screen && s.map_overlay);
         let c = Controls::parse(&handheld_controls().to_text()).unwrap();
         assert!(c.pad[controls::QUIT].contains(&controls::pad_index("Guide").unwrap()));
         assert!(c.pad[controls::QUIT].contains(&controls::pad_index("RightStick").unwrap()));
