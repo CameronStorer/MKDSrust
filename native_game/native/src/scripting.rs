@@ -323,15 +323,15 @@ struct Snapshot {
 
 fn snapshot(m: &mut impl Mem) -> Snapshot {
     let mut s = Snapshot { scene: m.r16(SCENE_HISTORY + 2), buttons: !m.r16(KEYINPUT) & 0x3FF, ..Default::default() };
-    let karts = m.r32(KART_ARRAY);
-    let setup = m.r32(RACE_SETUP);
+    let karts = m.r32(recomp::region::a(KART_ARRAY));
+    let setup = m.r32(recomp::region::a(RACE_SETUP));
     let count = if valid(setup, 0x3D4) { (m.r8(setup + 0x3D0) as u32).clamp(1, 8) } else { 0 };
     if valid(karts, KART_SIZE * count.max(1)) {
         for i in 0..count {
             let k = karts + i * KART_SIZE;
             s.racers.push((fx(m.r32(k + 0x80)), fx(m.r32(k + 0x84)), fx(m.r32(k + 0x88))));
         }
-        let race = m.r32(RACE_STATE);
+        let race = m.r32(recomp::region::a(RACE_STATE));
         if valid(race, 0x500) {
             let p = s.racers.first().copied().unwrap_or_default();
             s.player = Some((p.0, p.1, p.2, m.r32(race + 0x38), (m.r16(race + 0x50) & 15) as u32, m.r32(race + 0x18)));

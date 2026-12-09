@@ -8,6 +8,14 @@ use std::path::Path;
 
 pub const REFERENCE_SHA256: &str =
     "0ea8a91a0ae3e9db26337c25a6a8568f6737fa36c1e0761988c0fa0ecbf210ed";
+/// The European version (AMCP, revision 0, "Mario Kart DS (Europe) (En,Fr,De,Es,It)"): the same game moved a little
+/// in memory (see `region`).
+pub const REFERENCE_SHA256_EUR: &str =
+    "d1dd7a96e6c8c912faac2e4accb83682de0f42bac34f1ad5313d6cb78fb8d225";
+
+/// USA addresses in the European version (shared with the runtime).
+#[path = "../../native_game/src/region_map.rs"]
+pub mod region;
 
 #[derive(Debug)]
 pub struct BuildError(pub String);
@@ -294,10 +302,10 @@ pub fn inspect_rom(path: &Path) -> Result<RomInfo, BuildError> {
     }
     let names = list_files(&fnt, fat.len() / 8)?;
     let digest = sha256_file(&path)?;
-    let known = digest == REFERENCE_SHA256;
-    if !(code == "AMCE" && revision == 0) {
+    let known = digest == if code == "AMCP" { REFERENCE_SHA256_EUR } else { REFERENCE_SHA256 };
+    if !((code == "AMCE" || code == "AMCP") && revision == 0) {
         return err(format!(
-            "Unsupported ROM: game code {code:?}, revision {revision}; expected AMCE revision 0."
+            "Unsupported ROM: game code {code:?}, revision {revision}; expected AMCE (USA) or AMCP (Europe) revision 0."
         ));
     }
     let missing: Vec<&str> = ["data/Course/cross_course.carc", "data/KartModelMain.carc"]
@@ -320,6 +328,11 @@ pub fn inspect_rom(path: &Path) -> Result<RomInfo, BuildError> {
         .collect();
     courses.sort();
     let shown = path.to_string_lossy();
+    let compatibility = match (known, code.as_str()) {
+        (true, "AMCP") => "reference ROM (Europe)".into(),
+        (true, _) => "reference ROM".into(),
+        (false, c) => format!("unverified {c} revision 0 (possibly modified)"),
+    };
     Ok(RomInfo {
         path: shown.strip_prefix("\\\\?\\").unwrap_or(&shown).to_string(),
         size,
@@ -327,11 +340,7 @@ pub fn inspect_rom(path: &Path) -> Result<RomInfo, BuildError> {
         revision,
         sha256: digest,
         arm9_sha256: hex(&Sha256::digest(&arm9)),
-        compatibility: if known {
-            "reference ROM".into()
-        } else {
-            "unverified AMCE revision 0 (possibly modified)".into()
-        },
+        compatibility,
         reference_match: known,
         file_count: names.len(),
         courses,

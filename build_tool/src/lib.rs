@@ -3,6 +3,7 @@ pub mod controls;
 pub mod extract;
 pub mod rip;
 pub mod rom;
+pub mod region_dictionary;
 pub mod settings;
 pub mod dsfiles;
 #[cfg(feature = "diff")]

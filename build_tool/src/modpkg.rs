@@ -383,6 +383,10 @@ pub struct RetailIndex {
 }
 impl RetailIndex {
     pub fn from_rom(rom: &[u8]) -> Result<Self> {
+        // mods are made against the USA version's files; the European version's differ (its languages)
+        if rom.get(0x0C..0x10) == Some(b"AMCP") {
+            return Err("Mods are made for the USA version of Mario Kart DS; this game is the European version.".into());
+        }
         let fs = crate::rom::NitroFs::parse(rom)?;
         let mut paths: Vec<_> = fs.paths().collect();
         paths.sort();

@@ -12,7 +12,7 @@
 **Play Mario Kart DS natively on Windows and Linux, in widescreen, and mod it.**
 
 MKDSrust is a static recompilation and decompilation of **Mario Kart DS** in Rust. It turns your own dumped
-**Mario Kart DS (USA, revision 0)** ROM into a native Windows or Linux game. It is not an emulator: MKDSrust
+**Mario Kart DS (USA or Europe, revision 0)** ROM into a native Windows or Linux game. It is not an emulator: MKDSrust
 translates the game's code into Rust on your PC and compiles it, with native graphics, audio and input. Races play
 exactly like the DS (frame for frame with exact timing).
 
@@ -94,7 +94,7 @@ x86-64 PulseAudio plugin, such as Steam Runtime's (`ALSA_CONFIG_PATH`, `ALSA_PLU
 
 | Requirement | Details |
 |---|---|
-| Game | Your clean, self-dumped USA cartridge ROM, code **AMCE**, revision **0** |
+| Game | Your clean, self-dumped cartridge ROM, revision **0**: USA (code **AMCE**) or Europe (code **AMCP**, since 2.5.0). Mods are made for the USA version |
 | Windows | Windows 10/11 64-bit; the release prepares a private portable GNU Rust toolchain |
 | Windows development | Rust 1.96.0; MSVC builds of MKDSrust require Visual Studio C++ Build Tools |
 | Linux | x86_64, glibc 2.31 or newer (Ubuntu 20.04+, Debian 11+, Fedora 32+, SteamOS 3). MKDSrust installs its own Rust and the precompiled runtime; no system packages needed (without the precompiled runtime: a C compiler, pkg-config, ALSA and udev development packages). |

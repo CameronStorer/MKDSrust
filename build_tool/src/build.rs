@@ -905,6 +905,15 @@ pub fn recompile_with_toolchain(
     let ws = stage.path().join("workspace");
     let bundle = stage.path().join("bundle");
     std::fs::create_dir(&bundle)?;
+    // The European version's dictionary: the same tables with its addresses (see `region_dictionary`).
+    let dict_source = if info.game_code == "AMCP" {
+        let d = stage.path().join("europe");
+        mkds_builder::region_dictionary::write_eur(&opts.source, &d.join("dictionary"))?;
+        d
+    } else {
+        opts.source.clone()
+    };
+    let metadata = dict_source.join("dictionary/FUNCTION_BOUNDARIES.csv");
     // Persistent cache: generator binary shared, one workspace + target dir per ROM.
     let _cache_lock = opts.cache_dir.as_deref().map(lock_cache).transpose()?;
     let rom_cache = opts.cache_dir.as_ref().map(|c| c.join(&info.sha256[..16]));
@@ -993,7 +1002,7 @@ pub fn recompile_with_toolchain(
         .current_dir(&opts.source);
     // comments only: readable function names, signatures and notes in source/ from the function
     // dictionary (`dictionary/functions.csv`, then the hand-made tables that refine it)
-    for names in dictionary_tables(&opts.source) {
+    for names in dictionary_tables(&dict_source) {
         gen_cmd.arg("--names").arg(&names);
     }
     // Block 5.4 (native by default, `MKDS_TIMING=exact` to opt out): ARM9 code without the instruction budget. Such a

@@ -23,7 +23,7 @@ use crate::rt::{self, Bus, Cpu, Mem};
 use corosensei::stack::DefaultStack;
 use corosensei::{Coroutine, CoroutineResult, Yielder};
 
-/// AMCE revision 0: `OSi_CurrentThreadPtr`, which holds the address of the SDK's current-thread
+/// AMCE revision 0 (see `region::a` for the European version): `OSi_CurrentThreadPtr`, which holds the address of the SDK's current-thread
 /// field (`*(*0x0216FF34)` is the running `OSThread`). Found in OS_SleepThread / OS_ExitThread.
 const CURRENT_THREAD_PTR: u32 = 0x0216_FF34;
 
@@ -205,7 +205,7 @@ impl Guest {
     /// The running SDK thread (`OSThread` address), 0 before the SDK set one up.
     fn current_thread(&mut self) -> u32 {
         let hw = &mut self.s().machine.hw;
-        let p = hw.r32(CURRENT_THREAD_PTR);
+        let p = hw.r32(crate::region::a(CURRENT_THREAD_PTR));
         if !(0x0200_0000..0x0240_0000).contains(&p) {
             return 0;
         }

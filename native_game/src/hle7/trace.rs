@@ -96,7 +96,7 @@ pub fn flush() {
 /// background writers (pad X/Y 0x027FFFA8, V-blank count 0x027FFC3C, lock words 0x027FFFB8..0x027FFFFF).
 pub fn service_address(a: u32) -> bool {
     !(0x0238_0000..0x0240_0000).contains(&a)
-        && !(0x0217_3300..0x0217_3560).contains(&a)
+        && !(crate::region::a(0x0217_3300)..crate::region::a(0x0217_3560)).contains(&a)
         && a != 0x027F_FFA8
         && a != 0x027F_FC3C
         && !(0x027F_FFB8..0x0280_0000).contains(&a)

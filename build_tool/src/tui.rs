@@ -470,7 +470,7 @@ fn draw(f: &mut Frame, screen: &Screen, cfg: &Config) {
         }
         Screen::Rom { input, error } => {
             let mut v = vec![
-                Line::from("Paste the path of your MKDS .nds file (USA, revision 0) and press Enter."),
+                Line::from("Paste the path of your MKDS .nds file (USA or Europe, revision 0) and press Enter."),
                 Line::from("(Ctrl+V or right-click pastes; you can also drag the file into this window or type the path.)"),
                 Line::from(format!("> {input}_")),
             ];

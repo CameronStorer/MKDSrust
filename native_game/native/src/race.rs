@@ -103,7 +103,7 @@ impl Race {
     }
 
     fn write(&self, m: &mut impl Mem) {
-        let base = m.r32(RACE_SETUP);
+        let base = m.r32(recomp::region::a(RACE_SETUP));
         if !valid(base) {
             return;
         }

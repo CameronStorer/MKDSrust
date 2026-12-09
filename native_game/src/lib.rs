@@ -20,6 +20,7 @@ pub mod input;
 pub mod input_bus;
 pub mod lift;
 pub mod machine;
+pub mod region;
 pub mod rear_view; // MKDS_COUCH_V14_REAR
 pub mod mem;
 pub mod native;

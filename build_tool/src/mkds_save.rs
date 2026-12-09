@@ -30,9 +30,12 @@ pub struct SaveKeys {
 impl SaveKeys {
     /// Reads the keys from a Mario Kart DS (USA) ROM image.
     pub fn from_rom(rom: &[u8]) -> Result<Self, String> {
-        if rom.get(0x0C..0x10) != Some(b"AMCE") {
-            return Err("Save tools need your Mario Kart DS (USA) ROM.".into());
-        }
+        let europe = match rom.get(0x0C..0x10) {
+            Some(b"AMCE") => false,
+            Some(b"AMCP") => true,
+            _ => return Err("Save tools need your Mario Kart DS (USA or Europe) ROM.".into()),
+        };
+        let at = |a: u32| if europe { crate::rom::region::eur_static(a) } else { a };
         let sections = crate::extract::arm9_sections(rom).map_err(|e| e.to_string())?;
         let read = |addr: u32, len: usize| -> Result<&[u8], String> {
             sections
@@ -45,12 +48,12 @@ impl SaveKeys {
         };
         let mut tables: [Vec<u32>; 4] = Default::default();
         for (table, &(addr, count)) in tables.iter_mut().zip(&KEY_TABLES) {
-            *table = read(addr, count * 4)?.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+            *table = read(at(addr), count * 4)?.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
         }
-        let poly = read(CRC_POLY_ADDR, 2)?;
+        let poly = read(at(CRC_POLY_ADDR), 2)?;
         let crc_poly = u16::from_le_bytes([poly[0], poly[1]]);
         if crc_poly == 0 || tables.iter().any(|t| t.iter().all(|&w| w == 0)) {
-            return Err("The ROM's save keys look wrong (is it a Mario Kart DS USA revision 0 dump?).".into());
+            return Err("The ROM's save keys look wrong (is it a Mario Kart DS USA or Europe revision 0 dump?).".into());
         }
         Ok(Self { tables, crc_poly })
     }

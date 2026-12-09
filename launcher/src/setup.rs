@@ -103,7 +103,7 @@ impl Setup {
 
     fn choose_rom(&mut self) {
         if let Some(rom) = rfd::FileDialog::new()
-            .set_title("Your Mario Kart DS (USA) ROM")
+            .set_title("Your Mario Kart DS (USA or Europe) ROM")
             .add_filter("Nintendo DS ROM", &["nds", "zip"])
             .pick_file()
         {
@@ -153,9 +153,9 @@ impl eframe::App for Setup {
             let mut retry = None;
             match &self.phase {
                 Phase::Choose(why) => {
-                    ui.label(RichText::new("Choose your Mario Kart DS (USA) ROM").size(18.).strong());
+                    ui.label(RichText::new("Choose your Mario Kart DS (USA or Europe) ROM").size(18.).strong());
                     ui.add_space(4.);
-                    ui.label("MKDSrust builds the game from your own cartridge dump (.nds, or a .zip with it; game code AMCE, revision 0), once. \
+                    ui.label("MKDSrust builds the game from your own cartridge dump (.nds, or a .zip with it; game code AMCE or AMCP, revision 0), once. \
                         The first build downloads a Rust compiler (a few hundred MB) and takes several minutes. \
                         After that, MKDSrust starts the game directly, and it never asks for your ROM again.");
                     if let Some(why) = why {

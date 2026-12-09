@@ -7,6 +7,10 @@
 /// `g_scene_history` (u16 previous, current, next) in main RAM.
 const SCENE_HISTORY: usize = 0x0216_53B8 - 0x0200_0000;
 /// Pointer to the race manager; its +0x14 is the player's race state (non-zero once the player has finished).
+/// The running version's offset in main RAM of a USA one (see `recomp::region`).
+fn at(usa: usize) -> usize {
+    (recomp::region::a(usa as u32 + 0x0200_0000) - 0x0200_0000) as usize
+}
 const RACE_MANAGER_PTR: usize = 0x0217_55FC - 0x0200_0000;
 /// [`Phase`] bit: the race is over (results on the touch screen).
 pub const FINISHED: u32 = 1 << 16;
@@ -18,7 +22,7 @@ pub const PAUSED: u32 = 1 << 18;
 /// The race clock in frames (0 until GO), or `None` outside a race.
 pub fn race_clock(main: &[u8]) -> Option<u32> {
     let r32 = |a: usize| main.get(a..a + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    let race = r32(RACE_MANAGER_PTR)?;
+    let race = r32(at(RACE_MANAGER_PTR))?;
     (0x0200_0000..0x0240_0000 - 0x500).contains(&race).then(|| r32(race as usize - 0x0200_0000 + 0x18)).flatten()
 }
 
@@ -51,7 +55,7 @@ pub fn phase(main: &[u8]) -> u32 {
     let r16 = |a: usize| main.get(a..a + 2).map_or(0xFFFF, |b| u16::from_le_bytes([b[0], b[1]]) as u32);
     let r32 = |a: usize| main.get(a..a + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let scene = r16(SCENE_HISTORY + 2);
-    let race = r32(RACE_MANAGER_PTR);
+    let race = r32(at(RACE_MANAGER_PTR));
     let valid = scene == 2 && (0x0200_0000..0x0240_0000 - 0x500).contains(&race);
     let finished = valid && r32(race as usize - 0x0200_0000 + 0x14) != 0;
     // +0x18: the race clock in frames, 0 until GO.
@@ -70,7 +74,7 @@ pub fn whole_course_map(main: &[u8]) -> Option<bool> {
     if phase(main) & !RACING != 2 {
         return None; // not racing, or finished (results)
     }
-    let p = r32(RACE_SCREEN_PTR)?;
+    let p = r32(at(RACE_SCREEN_PTR))?;
     if !(0x0200_0000..0x0240_0000 - 0x1000).contains(&p) {
         return None;
     }

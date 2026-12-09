@@ -276,7 +276,9 @@ fn mod_command(cli: ModCli) -> Result<i32, BuildError> {
     use mkds_builder::modding;
     let e = |e: Box<dyn std::error::Error + Send + Sync>| BuildError(e.to_string());
     let read_rom = |rom: &PathBuf| -> Result<Vec<u8>, BuildError> {
-        if !rom::inspect_rom(rom)?.reference_match {
+        let info = rom::inspect_rom(rom)?;
+        // mods are made against the USA version's files
+        if !info.reference_match || info.game_code != "AMCE" {
             return err("Mod projects need the supported Mario Kart DS (USA, rev 0) ROM");
         }
         Ok(std::fs::read(rom)?)
@@ -340,7 +342,7 @@ fn run() -> Result<i32, BuildError> {
     }
     if let Some(out) = &args.retail_index {
         let rom = args.rom.as_ref().ok_or_else(|| BuildError("--retail-index needs your ROM".into()))?;
-        if !rom::inspect_rom(rom)?.reference_match { return err("Retail indexing requires the supported AMCE rev 0 dump"); }
+        { let info = rom::inspect_rom(rom)?; if !info.reference_match || info.game_code != "AMCE" { return err("Retail indexing requires the supported AMCE rev 0 dump"); } }
         let index = mkds_builder::modpkg::RetailIndex::from_rom(&std::fs::read(rom)?).map_err(mod_error)?;
         std::fs::write(out, serde_json::to_vec_pretty(&index).map_err(|e| BuildError(e.to_string()))?)?;
         return Ok(0);

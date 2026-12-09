@@ -172,8 +172,8 @@ pub fn run_with_tables(
         if frame != last_frame {
             last_frame = frame;
             let hw = &mut session.machine.hw;
-            let kart = hw.r32(0x0217_acf8);
-            let race = hw.r32(0x0217_55fc);
+            let kart = hw.r32(recomp::region::a(0x0217_acf8));
+            let race = hw.r32(recomp::region::a(0x0217_55fc));
             let valid = pointer(kart, 0x5a8) && pointer(race, 0x500);
             let (x, z, fx, fz, lap, state, place, ticks) = if valid {
                 (
@@ -415,14 +415,14 @@ pub mod oracle {
     fn regions() -> Vec<(String, Src)> {
         let mut r: Vec<(String, Src)> = Vec::new();
         for k in 0..8 {
-            r.push((format!("kart{k}"), Src::Ptr(0x0217_acf8, 0x5a8 * k, 0x5a8)));
+            r.push((format!("kart{k}"), Src::Ptr(recomp::region::a(0x0217_acf8), 0x5a8 * k, 0x5a8)));
         }
-        r.push(("race_manager".into(), Src::Ptr(0x0217_55fc, 0, 0x500)));
+        r.push(("race_manager".into(), Src::Ptr(recomp::region::a(0x0217_55fc), 0, 0x500)));
         r.push(("item_slots".into(), Src::Ptr(0x027e_00c8, 0, 8 * 0x210)));
-        r.push(("race_config".into(), Src::Ptr(0x0217_59a0, 0, 0x400)));
-        r.push(("racer_records".into(), Src::Ptr(0x0217_b1dc, 0, 960)));
-        r.push(("controller_slots".into(), Src::Fixed(0x0217_5600, 8 + 92 * 9)));
-        r.push(("object_rng".into(), Src::Ptr(0x0217_b49c, 0, 16)));
+        r.push(("race_config".into(), Src::Ptr(recomp::region::a(0x0217_59a0), 0, 0x400)));
+        r.push(("racer_records".into(), Src::Ptr(recomp::region::a(0x0217_b1dc), 0, 960)));
+        r.push(("controller_slots".into(), Src::Fixed(recomp::region::a(0x0217_5600), 8 + 92 * 9)));
+        r.push(("object_rng".into(), Src::Ptr(recomp::region::a(0x0217_b49c), 0, 16)));
         r.push(("dtcm".into(), Src::Dtcm));
         r.push(("itcm".into(), Src::Itcm));
         for b in 0..(ds_mem::MAIN_RAM_SIZE as u32 / MAIN_BLOCK) {
@@ -854,7 +854,7 @@ pub mod oracle {
             if !self.mask.karts.is_empty() {
                 // kart-relative mask entries follow the kart array of this sample (main RAM only)
                 let mut b = [0u8; 4];
-                m.hw.peek_into(KART_ARRAY_PTR, &mut b);
+                m.hw.peek_into(recomp::region::a(KART_ARRAY_PTR), &mut b);
                 let k = u32::from_le_bytes(b);
                 self.mask.kart_array = if (0x0200_0000..0x0240_0000 - KARTS * KART_SIZE).contains(&k) { k } else { 0 };
             }

@@ -2,6 +2,7 @@
 //! Guest camera update and draw calls temporarily see the reversed camera pose;
 //! the original tracking position/target are restored after each call.
 use crate::ds_mem::Bus;
+use crate::region::a;
 
 pub(crate) const UPDATE: u32 = 0x0206_2464;
 pub(crate) const DRAW: u32 = 0x0206_2284;
@@ -36,10 +37,10 @@ fn write(hw: &mut Bus, a: u32, v: i32) {
     if let Some(i)=index(a,4,hw.main.len()) {hw.main[i..i+4].copy_from_slice(&v.to_le_bytes());}
 }
 fn race(hw: &Bus) -> bool {
-    let Some(i)=index(SCENE,2,hw.main.len()) else{return false;};
+    let Some(i)=index(a(SCENE),2,hw.main.len()) else{return false;};
     if u16::from_le_bytes([hw.main[i],hw.main[i+1]]) != 2 {return false;}
-    let Some(manager)=pointer(hw,RACE_MANAGER,0x18) else{return false;};
-    let Some(timer)=pointer(hw,RACE_TIMERS,12) else{return false;};
+    let Some(manager)=pointer(hw,a(RACE_MANAGER),0x18) else{return false;};
+    let Some(timer)=pointer(hw,a(RACE_TIMERS),12) else{return false;};
     word(hw,manager+0x14)==Some(0) && word(hw,timer+8).is_some_and(|t|t!=0)
 }
 fn reflected(pivot:i32, value:i32)->Option<i32> {
@@ -57,12 +58,12 @@ fn orbit(before:[i32;6], x:i32,z:i32)->Option<[i32;6]> {
 struct Pose {cam:u32,before:[i32;6],after:[i32;6]}
 impl Pose {
     fn from_chase(hw:&Bus,cam:u32)->Option<Self> {
-        if pointer(hw,CHASE_PTR,0x250)?!=cam {return None;}
-        let info=pointer(hw,RACE_INFO,0x64)?;
+        if pointer(hw,a(CHASE_PTR),0x250)?!=cam {return None;}
+        let info=pointer(hw,a(RACE_INFO),0x64)?;
         let id=*hw.main.get(index(info+0x62,1,hw.main.len())?)? as u32;
-        let count=word(hw,RACER_COUNT)?;
+        let count=word(hw,a(RACER_COUNT))?;
         if !(1..=8).contains(&count)||id>=count{return None;}
-        let base=pointer(hw,RACERS,(count*0x5a8) as usize)?;
+        let base=pointer(hw,a(RACERS),(count*0x5a8) as usize)?;
         let kart=base+id*0x5a8;
         let x=word(hw,kart+0x80)? as i32;
         let z=word(hw,kart+0x88)? as i32;
@@ -76,7 +77,7 @@ impl Pose {
         }
         Some(Self{cam,before,after:orbit(before,x,z)?})
     }
-    fn still_chase(self,hw:&Bus)->bool{pointer(hw,CHASE_PTR,0x250)==Some(self.cam)}
+    fn still_chase(self,hw:&Bus)->bool{pointer(hw,a(CHASE_PTR),0x250)==Some(self.cam)}
     fn apply(self,hw:&mut Bus)->bool {
         if !self.still_chase(hw) || !OFFSETS.iter().enumerate().all(|(i,&o)|word(hw,self.cam+o)==Some(self.before[i] as u32)){return false;}
         for (i,&o) in OFFSETS.iter().enumerate(){write(hw,self.cam+o,self.after[i]);}
@@ -121,7 +122,7 @@ impl RearView {
         self.draw_applied=false;
         if !race(hw){self.pose=None;return;}
         if let Some(p)=self.pose{
-            if pointer(hw,ACTIVE_PTR,0x250)==Some(p.cam){self.draw_applied=p.apply(hw);}
+            if pointer(hw,a(ACTIVE_PTR),0x250)==Some(p.cam){self.draw_applied=p.apply(hw);}
         }
     }
     pub(crate) fn end_draw(&mut self,hw:&mut Bus){
@@ -172,7 +173,7 @@ impl VisibilityPlanes {
         if horizontal==1.0&&vertical==1.0{return None;}
         let mut before=[0i32;12];
         let mut after=[0i32;12];
-        for (i,v) in before.iter_mut().enumerate(){*v=word(hw,SIDE_NORMALS+i as u32*4)? as i32;}
+        for (i,v) in before.iter_mut().enumerate(){*v=word(hw,a(SIDE_NORMALS)+i as u32*4)? as i32;}
         for plane in 0..4 {
             let i=plane*3;
             let n=[before[i],before[i+1],before[i+2]];
@@ -182,13 +183,13 @@ impl VisibilityPlanes {
         Some(Self{before,after})
     }
     fn apply(&self,hw:&mut Bus){
-        for (i,&v) in self.after.iter().enumerate(){write(hw,SIDE_NORMALS+i as u32*4,v);}
+        for (i,&v) in self.after.iter().enumerate(){write(hw,a(SIDE_NORMALS)+i as u32*4,v);}
     }
     pub(crate) fn restore(self,hw:&mut Bus){
         // The transform wrote its separate world-space normals; leave those
         // intact and restore only the original local normals. No cumulative widening.
         for (i,&v) in self.before.iter().enumerate(){
-            let a=SIDE_NORMALS+i as u32*4;
+            let a=a(SIDE_NORMALS)+i as u32*4;
             if word(hw,a)==Some(self.after[i] as u32){write(hw,a,v);}
         }
     }

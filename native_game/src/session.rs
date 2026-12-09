@@ -56,9 +56,10 @@ impl<'a> Session<'a> {
         if rom.len() < 0x200 {
             return Err("ROM header is truncated".into());
         }
-        if &rom[12..16] != b"AMCE" || rom[0x1e] != 0 {
-            return Err("Runtime currently supports AMCE revision 0 only".into());
+        if !crate::region::supported(&rom[12..16], rom[0x1e]) {
+            return Err("Runtime supports AMCE (USA) and AMCP (Europe) revision 0 only".into());
         }
+        crate::region::set_from_game_code(&rom[12..16]);
         let word = |o| u32::from_le_bytes(rom[o..o + 4].try_into().unwrap());
         let base = word(0x28);
         let entry = word(0x24);

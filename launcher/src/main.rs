@@ -82,7 +82,7 @@ fn nds_file(dir: &Path, path: &Path) -> Result<PathBuf, String> {
     let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("This .zip cannot be read ({e})."))?;
     let index = (0..zip.len())
         .find(|&i| zip.by_index(i).is_ok_and(|f| f.is_file() && f.name().is_ok_and(|n| n.to_ascii_lowercase().ends_with(".nds"))))
-        .ok_or("This .zip has no .nds file in it. Choose your Mario Kart DS (USA) .nds, or a .zip with it.")?;
+        .ok_or("This .zip has no .nds file in it. Choose your Mario Kart DS (USA or Europe) .nds, or a .zip with it.")?;
     let out = dir.join("cache").join("unzipped.nds");
     std::fs::create_dir_all(out.parent().unwrap()).map_err(|e| e.to_string())?;
     let mut entry = zip.by_index(index).map_err(|e| e.to_string())?;
@@ -151,11 +151,11 @@ pub fn build_game(
         Ok(i) if i.reference_match => i,
         Ok(i) => {
             return Err(Failure::WrongRom(format!(
-                "This is not the cartridge MKDSrust needs ({}). Choose a clean dump of Mario Kart DS (USA), revision 0, game code AMCE.",
+                "This is not the cartridge MKDSrust needs ({}). Choose a clean dump of Mario Kart DS (USA or Europe), revision 0, game code AMCE or AMCP.",
                 i.compatibility
             )))
         }
-        Err(e) => return Err(Failure::WrongRom(format!("This file is not a Nintendo DS ROM ({e}). Choose your Mario Kart DS (USA) .nds."))),
+        Err(e) => return Err(Failure::WrongRom(format!("This file is not a Nintendo DS ROM ({e}). Choose your Mario Kart DS (USA or Europe) .nds."))),
     };
     let output = build::default_output(&info);
     // Compile progress inside step 4 (0.63-0.79): exact with a precompiled runtime ("Compiled x (k/n)"), else
@@ -255,7 +255,7 @@ fn recomp_prepare() -> i32 {
     let dir = data_dir();
     let given = std::env::args().find_map(|a| a.strip_prefix("--rom=").map(PathBuf::from)).filter(|p| !p.as_os_str().is_empty());
     let Some(rom_path) = given.or_else(|| Some(kept_rom(&dir)).filter(|p| p.is_file())) else {
-        println!("wrong-input game No copy of the game. Choose your Mario Kart DS (USA) cartridge dump (.nds).");
+        println!("wrong-input game No copy of the game. Choose your Mario Kart DS (USA or Europe) cartridge dump (.nds).");
         return 1;
     };
     if let Some(game) = built_game(&dir) {
@@ -292,7 +292,7 @@ fn recomp_prepare() -> i32 {
 fn readable_source(out: &Path) -> i32 {
     let dir = data_dir();
     let Some(rom_path) = known_rom(&dir) else {
-        println!("No ROM: pass --rom=<your Mario Kart DS (USA) .nds>, or build the game once first.");
+        println!("No ROM: pass --rom=<your Mario Kart DS (USA or Europe) .nds>, or build the game once first.");
         return 1;
     };
     let mut log = |l: String| println!("{l}");
