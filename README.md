@@ -48,7 +48,7 @@ Screenshots from a build of the author's own cartridge. MKDSrust ships no game d
 | **Recompilation**: the whole game runs natively | ✅ Complete. All 12,736 functions translated; exact mode matches the DS frame for frame. |
 | **Decompilation**: functions named and typed | ✅ Complete in scope (99.5% of 9,496 functions; ARM7 and online code excluded). |
 | **MKDSrust and mods** | ✅ Released ([latest](https://github.com/CameronStorer/MKDSrust/releases/latest)). Widescreen 1.3 adds the Combined layout: the whole game in one widescreen picture. |
-| **Readable Rust**: plain Rust without the simulated DS | 🟡 In progress. Since 2.4.0, one Rust file per original source file, real names throughout, and 10,149 functions as plain Rust without the simulated DS processor (4,978 in 2.2.1). Next: fewer registers in signatures (real parameters only). |
+| **Readable Rust**: plain Rust without the simulated DS | 🟡 In progress. Since 2.4.0, one Rust file per original source file, real names throughout, and 10,149 functions as plain Rust without the simulated DS processor (4,978 in 2.2.1). Since 2.4.1, signatures take only their real parameters (r0-r3), and 5,201 pointers are typed with a struct (3,321 before). Next: stack slots as named locals, more struct types. |
 | **MKDSrust Toolbox** (asset editor) | ⏸ Paused. |
 
 Where this is going: **[the roadmap](docs/ROADMAP.md)**, MKDSrust as the complete modding tool for Mario Kart DS.
