@@ -65,6 +65,12 @@ struct Ctx<'a> {
     local_flags: bool,
     /// Original computed jumps, retained for the exact dispatcher fallback.
     tail_fallback: BTreeMap<(u32, u32), E>,
+    /// Registers the body may change: before a direct call, the ones the callee reads from `c.r` go back there.
+    dirty: u16,
+    /// Registers live after each constant call (by instruction address): the results a caller takes from `c.r`.
+    live_after: HashMap<u32, u16>,
+    /// The instruction being printed.
+    ins: std::cell::Cell<u32>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -101,7 +107,7 @@ pub struct DirectSig {
 
 impl DirectSig {
     fn call(&self, path: &str, registers: impl IntoIterator<Item = String>) -> String {
-        let args: Vec<_> = self.cpu.then_some("c").into_iter()
+        let args: Vec<_> = takes_cpu(self).then_some("c").into_iter()
             .chain(self.bus.then_some("m"))
             .map(str::to_owned)
             .chain(registers)
@@ -120,6 +126,121 @@ pub struct BoundarySig {
 
 const CALLEE_SAVED: u16 = 0x2FF0; // r4-r11, sp
 const VOLATILE: u16 = 0x100F; // r0-r3, r12
+/// r4-r12, sp and lr: the registers a direct function reads from the CPU instead of taking them as parameters.
+const IN_CPU: u16 = 0x7FF0;
+
+/// Registers in the CPU (native builds, on by default, `MKDS_REGS_IN_CPU=0` opts out): a direct function takes only
+/// r0-r3 as parameters. The saved registers, r12, sp and lr it reads come from `c.r`, which holds the caller's
+/// values at every direct call: a caller writes back the ones it changed that the callee reads, and a function
+/// that wrote back a register it keeps puts it back on the way out. Pushes still store the exact values.
+pub fn regs_in_cpu_enabled() -> bool {
+    nospill_enabled() && std::env::var("MKDS_REGS_IN_CPU").map_or(true, |v| v != "0")
+}
+
+/// The registers the direct function `d` reads from `c.r` (an implicit `lr` is never read).
+fn in_cpu(d: &DirectSig) -> u16 {
+    if !regs_in_cpu_enabled() { return 0; }
+    let lr = if typed_sig_enabled() && typed_info(&d.name).lr_implicit { 1 << 14 } else { 0 };
+    d.params & IN_CPU & !lr
+}
+
+/// The results of the direct function `d` it leaves in `c.r` instead of returning them (r4-r12, sp, lr).
+fn rets_in_cpu(d: &DirectSig) -> u16 {
+    if regs_in_cpu_enabled() { d.rets & IN_CPU } else { 0 }
+}
+
+/// Whether the direct function `d` takes the CPU: for flags and the like, or for the registers it keeps there.
+fn takes_cpu(d: &DirectSig) -> bool {
+    d.cpu || in_cpu(d) != 0 || rets_in_cpu(d) != 0
+}
+
+/// `body` without the moves of register `r` (local `name`) to and from the CPU: `c.r[12] = r12;`, `r12 = c.r[12];`.
+fn strip_moves(body: &str, r: u8, name: &str) -> String {
+    let pats = [format!("c.r[{r}] = {name};"), format!("{name} = c.r[{r}];")];
+    let mut out = String::with_capacity(body.len());
+    for line in body.lines() {
+        let mut t = line.to_string();
+        for p in &pats {
+            let mut from = 0;
+            while let Some(k) = t[from..].find(p.as_str()).map(|k| k + from) {
+                let b = t.as_bytes();
+                if k > 0 && (b[k - 1].is_ascii_alphanumeric() || b[k - 1] == b'_' || b[k - 1] == b'.') {
+                    from = k + 1;
+                    continue;
+                }
+                let end = if t[k + p.len()..].starts_with(' ') { k + p.len() + 1 } else { k + p.len() };
+                t.replace_range(k..end, "");
+                from = k;
+            }
+        }
+        if t.trim().is_empty() && !line.trim().is_empty() { continue; }
+        out.push_str(t.trim_end());
+        out.push('\n');
+    }
+    out
+}
+
+/// `r12 = c.r[12]; ` for the registers in `regs`: results a direct callee left in the CPU.
+fn read_back(regs: u16) -> String {
+    mask_regs(regs).map(|r| format!("{} = c.r[{r}]; ", ir::reg_name(r))).collect()
+}
+
+/// The results of a call to `d` this function reads from `c.r` after it: the live ones (all of them in code that
+/// is not direct, whose `c.r` must be exact when it leaves).
+fn reads_after(c: &Ctx, d: &DirectSig, tail: bool) -> String {
+    let live = if c.selfn && !tail { c.live_after.get(&c.ins.get()).copied().unwrap_or(0x7FFF) } else { 0x7FFF };
+    read_back(rets_in_cpu(d) & live)
+}
+
+/// `c.r[4] = r4; c.r[13] = sp; ` for the registers in `regs`.
+fn write_back(regs: u16) -> String {
+    mask_regs(regs).map(|r| format!("c.r[{r}] = {}; ", ir::reg_name(r))).collect()
+}
+
+/// The text without its register moves to and from the CPU (`c.r[4] = r4;`, `r12 = c.r[12];`): what a body needs
+/// the CPU for besides them.
+fn without_read_backs(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(i) = rest.find(" = c.r[") {
+        // the name before ` = c.r[`, then the digits and `];`
+        let b = rest.as_bytes();
+        let n = b[..i].iter().rev().take_while(|c| c.is_ascii_alphanumeric() || **c == b'_').count();
+        let starts_word = n > 0 && (i == n || !(b[i - n - 1].is_ascii_alphanumeric() || b[i - n - 1] == b'_' || b[i - n - 1] == b'.'));
+        let tail = &rest[i + 7..];
+        let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
+        let end = tail[digits..].strip_prefix("];").filter(|_| digits > 0 && starts_word);
+        match end {
+            Some(r) => { out.push_str(&rest[..i - n]); rest = r.strip_prefix(' ').unwrap_or(r); }
+            None => { out.push_str(&rest[..i + 7]); rest = &rest[i + 7..]; }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn without_write_backs(body: &str) -> String {
+    let owned = without_read_backs(body);
+    let mut out = String::with_capacity(owned.len());
+    let mut rest: &str = &owned;
+    while let Some(i) = rest.find("c.r[") {
+        let b = rest.as_bytes();
+        let starts_word = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_');
+        let tail = &rest[i + 4..];
+        let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
+        let skip = tail[digits..].strip_prefix("] = ").and_then(|v| {
+            let n = v.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
+            if n == 0 || digits == 0 || !starts_word { return None; }
+            v[n..].strip_prefix(';').map(|r| r.strip_prefix(' ').unwrap_or(r))
+        });
+        match skip {
+            Some(r) => { out.push_str(&rest[..i]); rest = r; }
+            None => { out.push_str(&rest[..i + 4]); rest = &rest[i + 4..]; }
+        }
+    }
+    out.push_str(rest);
+    out
+}
 
 /// Generator feature confined to native no-spill emission: on by default, `MKDS_BOUNDARY=0` opts out.
 pub fn boundary_enabled() -> bool {
@@ -2731,6 +2852,10 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
     let nospill = cost.is_none() && crate::lift::timing_native() && nospill_enabled();
     let own = if nospill { CURRENT.with(|c| c.borrow().1.clone()) } else { None };
     let mut body_written = 0u16;
+    // the registers this function proves it keeps (no-spill emission, a function without escapes)
+    let mut kept = 0u16;
+    // registers live after each constant call, by the calling instruction's address
+    let mut live_after: HashMap<u32, u16> = HashMap::new();
     let has_poll = nospill && blocks.values().any(|b| header.contains(&b.start) || crate::lift::polls(b.start));
     if nospill {
         let thumb = f.entry & 1;
@@ -2827,6 +2952,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
                 escape = Some("stack pointer not preserved (poll ABI)");
             } else {
                 own_keep = Some(keep);
+                kept = keep;
                 if !(has_poll && poll_direct_enabled() && !poll_direct::narrow())
                     && std::env::var("MKDS_SPILL").map_or(true, |v| v != "exact") {
                     // a closed function's results leave out the registers it keeps (`MKDS_SPILL=exact`: all it
@@ -2838,6 +2964,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         let allm = to_mask(&all);
         // register liveness (backward, to a fixed point); every exit reads the results
         let sites = std::cell::RefCell::new(Vec::new());
+        let site_live = std::cell::RefCell::new(HashMap::new());
         let entry_live = |results: u16, poll_inputs: bool| {
         let mut lin: BTreeMap<u32, u16> = blocks.keys().map(|&b| (b, 0)).collect();
         loop {
@@ -2855,6 +2982,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
                     for s in ins.stmts.iter().rev() {
                         let (mut u, mut w) = (BTreeSet::new(), BTreeSet::new());
                         regs_ext(s, allm, &mut u, &mut w);
+                        if let S::Call { target: E::Const(_), .. } = s { site_live.borrow_mut().insert(ins.addr, live); }
                         match s {
                             S::Call { target: E::Const(t), .. } => sites.borrow_mut().push((*t, live)),
                             S::Goto(E::Const(t)) if !internal(*t) => sites.borrow_mut().push((*t, needed_for(f.entry))),
@@ -2897,6 +3025,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         let results = own_keep.map_or(rets, |keep| rets | needed_for(f.entry) & potential & !keep);
         let live_in = entry_live(results, true);
         let call_live = sites.take();
+        live_after = site_live.take();
         let boundary_params = if boundary_enabled() { entry_live(VOLATILE, true) & VOLATILE } else { 0 };
         // The BIOS stub preserves volatile values, but a handler must not consume
         // them as implicit interrupted-function arguments when they remain local.
@@ -2933,8 +3062,19 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
     // (register, the signature's parameter name, the body's name for the raw value, kind)
     let mut sig_params: Vec<(u8, String, String, Kind)> = Vec::new();
     let mut ptr_regs: HashMap<u8, (String, String)> = HashMap::new();
+    // registers in the CPU: the ones this function reads from `c.r`, and the ones its direct calls write back there
+    let own_in_cpu = own.as_ref().map_or(0, in_cpu);
+    let written_back = if own.is_some() && regs_in_cpu_enabled() {
+        let mut m = 0u16;
+        for s in blocks.values().flat_map(|b| b.insts.iter()).flat_map(|i| i.stmts.iter()) {
+            if let S::Call { target: E::Const(t), .. } | S::Goto(E::Const(t)) = s {
+                if let Some(d) = direct_for(*t) { m |= in_cpu(&d); }
+            }
+        }
+        m & body_written
+    } else { 0 };
     if let (true, Some(o)) = (typed_sig, &own) {
-        for r in mask_regs(o.params).filter(|&r| !(sig_info.lr_implicit && r == 14)) {
+        for r in mask_regs(o.params & !own_in_cpu).filter(|&r| !(sig_info.lr_implicit && r == 14)) {
             let kind = param_kind(f.entry, r, sig_info, notes);
             let mut handle = reg_names.get(&r).cloned().unwrap_or_else(|| ir::reg_name(r));
             let mut raw = handle.clone();
@@ -2955,7 +3095,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
     }
     ir::set_ptr_regs(ptr_regs);
     let flag_plan = if own.is_some() && flag_locals::enabled() { flag_locals::for_function(&blocks, f.entry, &order, &live, &sf, has_poll) } else { None };
-    let mut ctx = Ctx { local_flags: flag_plan.is_some(), blocks: &blocks, rpo, idom, merge, header, children, names, notes, switches: &switches, fields: typed.fields, budget_flags, native_timing: cost.is_none() && crate::lift::timing_native(), nospill, selfn: own.is_some(), tail_fallback };
+    let mut ctx = Ctx { local_flags: flag_plan.is_some(), blocks: &blocks, rpo, idom, merge, header, children, names, notes, switches: &switches, fields: typed.fields, budget_flags, native_timing: cost.is_none() && crate::lift::timing_native(), nospill, selfn: own.is_some(), tail_fallback, dirty: body_written, live_after, ins: std::cell::Cell::new(0) };
     ir::set_reg_names(reg_names);
     let (own_args, own_ret) = match own_typed {
         Some(o) => (o.args, o.ret),
@@ -2985,8 +3125,21 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
     }
     if let Some(o) = &own {
         // Block 5.5: the direct variant (for the `direct` crate) and a T1 entry that wraps it
-        let params: Vec<u8> = mask_regs(o.params).collect();
-        let rets: Vec<u8> = mask_regs(o.rets).collect();
+        // A register the body only moves between the CPU and its local (passed on to callees, results of one callee
+        // for the next or for the caller) stays in the CPU: the moves go, and so does the local.
+        let mut passed = 0u16;
+        if regs_in_cpu_enabled() && !has_poll {
+            for r in mask_regs(IN_CPU) {
+                let name = ir::reg_name(r);
+                let stripped = strip_moves(&body, r, &name);
+                if stripped != body && !flag_locals::uses_identifier(&stripped, &name) {
+                    body = stripped;
+                    passed |= 1 << r;
+                }
+            }
+        }
+        let params: Vec<u8> = mask_regs(o.params & !own_in_cpu).collect();
+        let rets: Vec<u8> = mask_regs(o.rets & !rets_in_cpu(o)).collect();
         let ret_kinds: Vec<Kind> = rets.iter().map(|&r| if typed_sig { ret_kind(f.entry, r, notes) } else { Kind::U32 }).collect();
         let lr_imp = typed_sig && sig_info.lr_implicit;
         let ret_tys: Vec<String> = ret_kinds.iter().map(Kind::ty).collect();
@@ -3000,7 +3153,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         let mut d = s.clone();
         let _ = writeln!(d, "#[allow(non_snake_case, unused_variables, unused_assignments, unused_mut, unreachable_code, unused_parens, unused_braces, unused_macros, unused_labels, clippy::all)]");
         let mut ps = Vec::new();
-        if o.cpu { ps.push("c: &mut recomp::rt::Cpu".to_owned()); }
+        if takes_cpu(o) { ps.push("c: &mut recomp::rt::Cpu".to_owned()); }
         if o.bus { ps.push("m: &mut recomp::port::Port".to_owned()); }
         let registers = if typed_sig {
             sig_params.iter().map(|(_, handle, raw, k)| match k {
@@ -3016,7 +3169,19 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         for (_, handle, raw, k) in sig_params.iter().filter(|p| p.3 != Kind::U32 || p.1 != p.2) {
             let _ = writeln!(d, "    let mut {raw} = {};", k.unwrap(handle));
         }
-        let locals: Vec<u8> = all.iter().copied().filter(|i| o.params >> i & 1 == 0 && !(lr_imp && *i == 14)).collect();
+        // the caller's registers this function reads (saved ones, sp, lr), from the CPU
+        // (only the ones it names: a register it passes on untouched stays in the CPU)
+        let loads: Vec<u8> = mask_regs(own_in_cpu & !passed)
+            .filter(|&r| has_poll || o.rets >> r & 1 != 0 || written_back >> r & 1 != 0 || flag_locals::uses_identifier(&body, &ir::reg_name(r))).collect();
+        match loads.as_slice() {
+            [] => {}
+            [r] => { let _ = writeln!(d, "    let mut {} = c.r[{r}];", ir::reg_name(*r)); }
+            _ => {
+                let _ = writeln!(d, "    let ({}) = ({});", loads.iter().map(|&r| format!("mut {}", ir::reg_name(r))).collect::<Vec<_>>().join(", "),
+                    loads.iter().map(|r| format!("c.r[{r}]")).collect::<Vec<_>>().join(", "));
+            }
+        }
+        let locals: Vec<u8> = all.iter().copied().filter(|i| o.params >> i & 1 == 0 && passed >> i & 1 == 0 && !(lr_imp && *i == 14)).collect();
         if !locals.is_empty() {
             let _ = writeln!(d, "    let ({}) = ({});", locals.iter().map(|&i| format!("mut {}", ir::reg_name(i))).collect::<Vec<_>>().join(", "), locals.iter().map(|_| "0u32").collect::<Vec<_>>().join(", "));
         }
@@ -3033,7 +3198,9 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         let flag_init = flag_plan.map_or(String::new(), |(input, _)| flag_locals::init(input));
         let flag_exit = flag_plan.map_or(String::new(), |(_, output)| flag_locals::sync(output, false));
         if !flag_init.is_empty() { let _ = writeln!(d, "    {flag_init}"); }
-        let cpu = has_poll || [&body, &flag_init, &flag_exit].iter().any(|s| flag_locals::uses_identifier(s, "c"));
+        // the CPU for anything but registers kept there (a function that only writes some back takes it too)
+        let cpu = has_poll || [&without_write_backs(&body), &flag_init, &flag_exit].iter().any(|s| flag_locals::uses_identifier(s, "c"))
+            || (written_back != 0 || without_read_backs(&body) != body) && o.params & IN_CPU & !(1 << 14) == 0 && rets_in_cpu(o) == 0;
         let bus = has_poll || flag_locals::uses_identifier(&body, "m");
         LAST_FACTS.with(|x| { if let Some(f) = &mut *x.borrow_mut() {
             f.cpu = cpu;
@@ -3055,7 +3222,10 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         };
         // an implicit `lr` is never read: every exit of the function returns to it (see `lr_leaf`)
         let let_t = if lr_imp { "" } else { "let t: u32 = $e; " };
-        let _ = writeln!(d, "    macro_rules! exit {{ ($e:expr) => {{{{ {let_t}{flag_exit}return {back}; }}}} }}");
+        // a register it keeps and wrote back goes back to the caller's value (it holds that value again on the way out)
+        // and the results it leaves in the CPU go there
+        let restore = write_back((written_back & kept | rets_in_cpu(o)) & !passed);
+        let _ = writeln!(d, "    macro_rules! exit {{ ($e:expr) => {{{{ {let_t}{flag_exit}{restore}return {back}; }}}} }}");
         if has_poll && poll_direct_enabled() {
             let _ = writeln!(d, "    macro_rules! poll {{ {} }}", poll_direct::macro_body(local_flags));
         } else {
@@ -3249,6 +3419,7 @@ fn block_code(c: &Ctx, x: u32, depth: usize, out: &mut String) {
         for (si, s) in ins.stmts.iter().enumerate() {
             set(si);
             ir::set_bases(derived.clone());
+            c.ins.set(ins.addr);
             stmt_code(c, x, s, &ins.stmts[..si], inner, &mut text);
             match s {
                 // flag-setting helpers (`R::subs`) and plain block transfers name what they write; a mode
@@ -3368,11 +3539,14 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
             // a dispatch point goes on its own line, before the call
             let point = dispatch_point(c, *t);
             if !point.is_empty() { line(out, point.trim_end()); }
+            let back = write_back(in_cpu(&d) & c.dirty);
+            if !back.is_empty() { line(out, back.trim_end()); }
             let stmt = if typed_sig_enabled() { typed_call_stmt(c, *t, &d, &call, true) } else {
-                let rets: Vec<String> = mask_regs(d.rets).map(ir::reg_name).collect();
+                let rets: Vec<String> = mask_regs(d.rets & !rets_in_cpu(&d)).map(ir::reg_name).collect();
                 if rets.is_empty() { format!("let x = {call};") } else { format!("let x: u32; (x, {}) = {call};", rets.join(", ")) }
             };
-            line(out, &format!("{sync}{stmt} {reload}exit!(x);"));
+            let after = reads_after(c, &d, true);
+            line(out, &format!("{sync}{stmt} {after}{reload}exit!(x);"));
         }
         S::Goto(E::Const(t)) if c.selfn && boundary_for(*t).is_some() => {
             let d = boundary_for(*t).unwrap();
@@ -3403,6 +3577,9 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
             // a dispatch point goes on its own line, before the call
             let point = dispatch_point(c, *t);
             if !point.is_empty() { line(out, point.trim_end()); }
+            // the registers the callee reads from the CPU that this function changed
+            let back = write_back(in_cpu(&d) & c.dirty);
+            if !back.is_empty() { line(out, back.trim_end()); }
             if typed_sig_enabled() {
                 // typed call; a leaf with an implicit `lr` returns no pc: it returns to `lr`. That is `ret` (no
                 // check needed) only when this very instruction set `lr` to `ret` (a standard `bl`, see `lr_set_to`); otherwise the
@@ -3415,13 +3592,16 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
                     let check = if c.selfn { format!("R::check_return(x, {ret:#X});") } else { format!("if x != {ret:#X} {{ exit!(x); }}") };
                     format!(" {x}{check}")
                 };
-                line(out, &format!("{sync}{stmt}{check}{reload}{name}"));
+                let after = reads_after(c, &d, false);
+                let after = if after.is_empty() { after } else { format!(" {}", after.trim_end()) };
+                line(out, &format!("{sync}{stmt}{check}{after}{reload}{name}"));
                 return;
             }
-            let rets: Vec<String> = mask_regs(d.rets).map(ir::reg_name).collect();
+            let rets: Vec<String> = mask_regs(d.rets & !rets_in_cpu(&d)).map(ir::reg_name).collect();
             let stmt = if rets.is_empty() { format!("let x = {call};") } else { format!("let x: u32; (x, {}) = {call};", rets.join(", ")) };
             let check = if c.selfn { format!("R::check_return(x, {ret:#X});") } else { format!("if x != {ret:#X} {{ exit!(x); }}") };
-            line(out, &format!("{sync}{stmt} {check}{reload}{name}"))
+            let after = reads_after(c, &d, false);
+            line(out, &format!("{sync}{stmt} {check} {after}{reload}{name}"))
         }
         S::Call { target: E::Const(t), ret } if c.selfn && boundary_for(*t).is_some() => {
             let d = boundary_for(*t).unwrap();
@@ -3489,10 +3669,10 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
 /// everything else is wrapped in its kind.
 fn direct_call(c: &Ctx, target: u32, d: &DirectSig, path: &str) -> String {
     if !typed_sig_enabled() {
-        return d.call(path, mask_regs(d.params).map(ir::reg_name));
+        return d.call(path, mask_regs(d.params & !in_cpu(d)).map(ir::reg_name));
     }
     let info = typed_info(&d.name);
-    let registers = mask_regs(d.params).filter(|&i| !(info.lr_implicit && i == 14)).map(|i| {
+    let registers = mask_regs(d.params & !in_cpu(d)).filter(|&i| !(info.lr_implicit && i == 14)).map(|i| {
         let raw = ir::reg_name(i);
         let kind = param_kind(target, i, info, c.notes);
         if let Kind::Ptr(st, _) = &kind {
@@ -3507,7 +3687,7 @@ fn direct_call(c: &Ctx, target: u32, d: &DirectSig, path: &str) -> String {
 /// caller's own `lr`), and the results to their registers.
 fn typed_call_stmt(c: &Ctx, target: u32, d: &DirectSig, call: &str, tail: bool) -> String {
     let info = typed_info(&d.name);
-    let regs: Vec<u8> = mask_regs(d.rets).collect();
+    let regs: Vec<u8> = mask_regs(d.rets & !rets_in_cpu(d)).collect();
     let kinds: Vec<Kind> = regs.iter().map(|&r| ret_kind(target, r, c.notes)).collect();
     let names: Vec<String> = regs.iter().map(|&r| ir::reg_name(r)).collect();
     let plain = kinds.iter().all(|k| *k == Kind::U32);

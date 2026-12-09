@@ -496,7 +496,10 @@ fn boundary_direct_calls_match_translation_on_random_states() {
         assert_eq!(take_facts().unwrap().escape, None, "caller {name}");
         let d = take_direct().unwrap();
         assert!(d.contains("checked dispatcher boundary"));
-        assert!(!d.contains("c.r[4] ="));
+        // (r4 is a result left in the CPU on the way out, never spilled around the boundary)
+        let boundary = d.lines().filter(|l| l.contains("checked dispatcher boundary")).collect::<Vec<_>>().join("
+");
+        assert!(!boundary.contains("c.r[4] ="));
         assert!(!d.contains("c.r[2] ="), "callee overwrites r2 before reading it");
         assert!(!d.contains("spill!();"));
         src.push_str(&emit_full(&f, name, Some(&img), None, true));
@@ -885,13 +888,18 @@ fn build_nospill_checks_context(funcs: &[(String, u32, Func)], image: &[u8], bas
     }
     set_direct(sigs.iter().map(|(&e, d)| (e, vec![("arm9_main".to_string(), d.clone())])).collect());
     if recomp::raise_emit::flag_locals_enabled() {
+        // as mkds_gen: the CPU argument, then which leaves return to their unchanged `lr` (it stays implicit)
+        let mut typed = std::collections::HashMap::new();
         for (name, entry, f) in funcs {
             let Some(d) = sigs.get_mut(entry) else { continue };
             set_current("arm9_main", Some(d.clone()));
             emit_t1_full(f, name, Some(&img), &notes, None).unwrap();
-            d.cpu = take_facts().unwrap().cpu;
+            let x = take_facts().unwrap();
+            d.cpu = x.cpu;
+            typed.insert(d.name.clone(), recomp::raise_emit::TypedInfo { lr_implicit: x.lr_leaf && d.params >> 14 & 1 != 0, fx: 0 });
             let _ = take_direct();
         }
+        recomp::raise_emit::set_typed_info(typed);
         set_direct(sigs.iter().map(|(&e, d)| (e, vec![("arm9_main".to_string(), d.clone())])).collect());
     }
     let mut src = String::from("#![allow(non_upper_case_globals, unused)]\nstatic IMAGE: &[u8] = include_bytes!(\"image.bin\");\nmod direct { pub use super::*; }\n");
@@ -1091,7 +1099,14 @@ fn direct_flag_locals_preserve_arithmetic_and_drop_cpu_when_flags_do_not_escape(
         assert!(src.contains("__flag_product"));
         assert!(src.contains("R::half_mul(c, recomp::arm::HalfMul::Smla"), "sticky Q stays observable");
         if mask == 0 {
-            assert!(src.contains("pub fn d_arith_flags(m:"), "internal flags need no CPU");
+            // r4 and r5 come from the CPU's register file; nothing else of the CPU is used
+            let f = src.split("pub fn d_arith_flags(").nth(1).unwrap();
+            let f = &f[..f.find("
+pub fn ").unwrap_or(f.len())];
+            assert!(f.starts_with("c: &mut recomp::rt::Cpu, m:"), "r4 and r5 are read from the CPU");
+            let b = f.as_bytes();
+            let cpu_uses = f.match_indices("c.").filter(|(i, _)| *i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')).count();
+            assert_eq!(cpu_uses, f.matches("c.r[").count(), "internal flags need no CPU");
             assert!(src.contains("pub fn d_incoming_carry(c:"), "incoming carry keeps the CPU");
         } else {
             assert!(src.contains("c.n = flag_n;") || src.contains("c.set_flags(flag_n,"), "observable return flags are materialized");
