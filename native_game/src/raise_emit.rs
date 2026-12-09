@@ -1689,8 +1689,10 @@ fn flags_to_locals(
                     let from = if k == d.i { d.s + 1 } else { 0 };
                     for s in &ins.stmts[from..] {
                         let (mut r, mut w) = (BTreeSet::new(), BTreeSet::new());
-                        regs_s(s, &mut r, &mut w);
-                        if clobbers_regs(s) || w.iter().any(|x| read.contains(x)) {
+                        // a plain block transfer writes only its list (and the base on write-back)
+                        let block = matches!(s, S::Do(e) if plain_block(e).is_some());
+                        if block { regs_ext(s, 0, &mut r, &mut w) } else { regs_s(s, &mut r, &mut w) }
+                        if (!block && clobbers_regs(s)) || w.iter().any(|x| read.contains(x)) {
                             clean = false;
                         }
                     }
@@ -3227,6 +3229,17 @@ fn block_code(c: &Ctx, x: u32, depth: usize, out: &mut String) {
     // `register = source + constant` facts within this block (registers r0-r12 only): a register's
     // entry lives until it or its source is written; anything less plain than a register write clears all
     let mut derived: HashMap<u8, (u8, u32)> = HashMap::new();
+    // the last `if` printed, while later instructions with the same condition can join it (`addeq`, `ldmeq`,
+    // `bxeq` as one `if`): its condition, where its closing line starts, the registers the condition reads
+    let mut open: Option<(String, usize, BTreeSet<u8>)> = None;
+    let disturbs = |s: &S, regs: &BTreeSet<u8>| -> bool {
+        let (mut r, mut w) = (BTreeSet::new(), BTreeSet::new());
+        let block = matches!(s, S::Do(e) if plain_block(e).is_some());
+        if block { regs_ext(s, 0, &mut r, &mut w) } else { regs_s(s, &mut r, &mut w) }
+        (!block && (clobbers_regs(s) || crate::raise::stmt_flags(s).1 != 0))
+            || matches!(s, S::Let(..) | S::Let2(..) | S::Goto(_) | S::ExcReturn(_))
+            || w.iter().any(|x| regs.contains(x))
+    };
     for ins in &b.insts {
         let mut text = String::new();
         let inner = if ins.cond == 14 && ins.guard.is_none() { depth } else { depth + 1 };
@@ -3258,25 +3271,43 @@ fn block_code(c: &Ctx, x: u32, depth: usize, out: &mut String) {
             }
         }
         ir::set_bases(at_start);
-        if text.is_empty() {
-            continue;
-        }
-        if let Some(g) = &ins.guard {
-            set(usize::MAX);
-            indent(out, depth);
-            let _ = writeln!(out, "if {} {{", ir::expr_locals(g));
-            out.push_str(&text);
-            indent(out, depth);
-            out.push_str("}
+        let cond = match &ins.guard {
+            Some(g) => {
+                set(usize::MAX);
+                let mut regs = BTreeSet::new();
+                regs_e(g, &mut regs);
+                Some((ir::expr_locals(g), regs))
+            }
+            None if ins.cond != 14 => Some((ir::cond_expr(ins.cond).to_string(), BTreeSet::new())),
+            None => None,
+        };
+        if !text.is_empty() {
+            match cond {
+                None => {
+                    out.push_str(&text);
+                    open = None;
+                }
+                Some((ct, regs)) => {
+                    let close = 4 * depth + 2;
+                    match &open {
+                        // nothing printed since an `if` with this condition: continue inside it
+                        Some((t, at, _)) if *t == ct && out.len() == at + close => out.truncate(*at),
+                        _ => {
+                            indent(out, depth);
+                            let _ = writeln!(out, "if {ct} {{");
+                        }
+                    }
+                    out.push_str(&text);
+                    let at = out.len();
+                    indent(out, depth);
+                    out.push_str("}
 ");
-        } else if ins.cond == 14 {
-            out.push_str(&text);
-        } else {
-            indent(out, depth);
-            let _ = writeln!(out, "if {} {{", ir::cond_expr(ins.cond));
-            out.push_str(&text);
-            indent(out, depth);
-            out.push_str("}\n");
+                    open = Some((ct, at, regs));
+                }
+            }
+        }
+        if open.as_ref().is_some_and(|(_, _, regs)| ins.stmts.iter().any(|s| disturbs(s, regs))) {
+            open = None;
         }
     }
     if let Some(next) = b.falls_to {
