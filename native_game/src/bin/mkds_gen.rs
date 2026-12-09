@@ -688,10 +688,10 @@ fn polish_comments(code: &str, by_addr: &HashMap<u32, String>) -> String {
         if ONCE.contains(&trimmed) {
             continue;
         }
-        // adding zero (`r3 = r4.wrapping_add(0x0u32)`, from `add r3, r4, #0`) is the value itself
+        // adding zero (`r3 = r4.wrapping_add(0u32)`, from `add r3, r4, #0`) is the value itself
         let owned;
-        let (line, body, trimmed) = if body.contains(".wrapping_add(0x0u32)") {
-            owned = line.replace(".wrapping_add(0x0u32)", "");
+        let (line, body, trimmed) = if body.contains(".wrapping_add(0u32)") {
+            owned = line.replace(".wrapping_add(0u32)", "");
             let b = owned.trim_end_matches(['\n', '\r']);
             (owned.as_str(), b, b.trim_start())
         } else {
@@ -2003,6 +2003,8 @@ fn run() -> Result<ExitCode, String> {
             raise_emit::set_dispatch_baseline(&csv);
         }
         raise_emit::set_direct(HashMap::new());
+        raise_emit::set_needed(None);
+        raise_emit::set_clobbers(None);
         raise_emit::set_boundary(HashMap::new());
         let boundary_requested = raise_emit::boundary_enabled();
         let poll_requested = raise_emit::poll_direct_enabled();
@@ -2027,6 +2029,8 @@ fn run() -> Result<ExitCode, String> {
         // Run the unchanged selection first so the before/after counts use the same ROM and facts.
         unsafe { std::env::set_var("MKDS_BOUNDARY", if boundary_pass == 1 { "1" } else { "0" }); }
         raise_emit::set_direct(HashMap::new());
+        raise_emit::set_needed(None);
+        raise_emit::set_clobbers(None);
         raise_emit::set_boundary(HashMap::new());
         raise_emit::set_poll_irq_preserved(false);
         let excluded = direct_excluded();
@@ -2149,6 +2153,10 @@ fn run() -> Result<ExitCode, String> {
                 Some(x) => x.escape.unwrap_or(if excluded.contains(&(jobs[i].1.entry & !1)) { "native, hook or thread context" } else { "calls a function that is not closed" }),
             };
             *why.entry(w).or_default() += 1;
+            // `MKDS_WHY_LIST=<reason>`: the functions left out for that reason
+            if std::env::var("MKDS_WHY_LIST").is_ok_and(|r| r == w) {
+                eprintln!("mkds_gen: {w}: {:#X} {}", jobs[i].1.entry, jobs[i].0);
+            }
         }
         eprintln!("mkds_gen: no-spill: functions by reason {why:?}");
         // readable unique names in the `direct` crate
@@ -2173,16 +2181,69 @@ fn run() -> Result<ExitCode, String> {
             };
             sigs.insert(i, raise_emit::DirectSig { cpu: true, bus: false, params: 0, rets: 0, name });
         }
-        // arguments and results: least fixed point (registers only get added)
+        // Results callers read (`MKDS_NEEDED_RETS=0` opts out; needs the whole-program facts for the
+        // address-taken functions): a direct function's results are what some analysed call site reads after
+        // it. Everything is needed for a function with no direct caller, one a computed call can reach, or one
+        // called from code that is not closed (its liveness is not analysed); grows with the signatures.
+        let prune = raise::flag_context_installed() && std::env::var("MKDS_NEEDED_RETS").as_deref() != Ok("0");
+        let mut needed: HashMap<u32, u16> = HashMap::new();
+        if prune {
+            let closed_entries: HashSet<u32> = sigs.keys().map(|&i| jobs[i].1.entry & !1).collect();
+            for &e in &closed_entries {
+                needed.insert(e, if raise::direct_flag_observers(e).1 { 0x7FFF } else { 0 });
+            }
+            // every call and tail jump in code that is not closed, from the lifted code itself (an emission that
+            // failed has no facts)
+            let open: Vec<usize> = (0..jobs.len()).filter(|i| !sigs.contains_key(i)).collect();
+            let targets = par_map(open.len(), |k| {
+                let (_, f, _, src) = &jobs[open[k]];
+                let (_, calls, tails, _) = raise::flag_facts(f, Some(&image(src)));
+                calls.into_iter().filter_map(|c| c.0).chain(tails).collect::<Vec<u32>>()
+            });
+            for (k, ts) in targets.into_iter().enumerate() {
+                for t in ts.into_iter().chain(facts[open[k]].iter().flat_map(|x| x.calls.iter().copied())) {
+                    if let Some(n) = needed.get_mut(&(t & !1)) { *n = 0x7FFF; }
+                }
+            }
+            raise_emit::set_needed(Some(needed.clone()));
+        }
+        // whether each closed function has a caller this analysis sees
+        let mut called: HashSet<u32> = HashSet::new();
+        let mut clobbers: HashMap<u32, u16> = needed.keys().map(|&e| (e, 0)).collect();
+        if prune { raise_emit::set_clobbers(Some(clobbers.clone())); }
+        // arguments and results: least fixed point (registers only get added). With results left out, a second
+        // run starts again from nothing with the needed results and clobbers fixed, so the arguments the first
+        // run added on its way (values passed through before a callee returned them) do not stay.
         let mut rounds = 0;
+        for phase in 0..if prune { 2 } else { 1 } {
+        if phase == 1 {
+            for d in sigs.values_mut() {
+                d.params = 0;
+                d.rets = 0;
+            }
+        }
         loop {
             rounds += 1;
             raise_emit::set_direct(table(&sigs));
             let mut changed = false;
             let keys: Vec<usize> = sigs.keys().copied().collect();
             let found = par_map(keys.len(), |k| { let (seg, f, id, src) = &jobs[keys[k]]; emit_facts(seg, f, id, src) });
+            let mut next = needed.clone();
+            let mut next_clobbers = clobbers.clone();
             for (i, x) in keys.into_iter().zip(found) {
                 let x = x.expect("a closed function emits");
+                // (a round where the function still escapes proves nothing about what it keeps)
+                if prune && phase == 0 && x.escape.is_none() {
+                    if let Some(k) = next_clobbers.get_mut(&(jobs[i].1.entry & !1)) { *k |= x.clobbers; }
+                }
+                if prune && phase == 0 {
+                    for &(t, live) in &x.call_live {
+                        if let Some(n) = next.get_mut(&(t & !1)) {
+                            *n |= live;
+                            called.insert(t & !1);
+                        }
+                    }
+                }
                 let d = sigs.get_mut(&i).unwrap();
                 let (p, r) = (d.params | x.live_in, d.rets | x.written);
                 if (p, r) != (d.params, d.rets) {
@@ -2191,11 +2252,34 @@ fn run() -> Result<ExitCode, String> {
                     changed = true;
                 }
             }
-            if !changed || rounds == 64 {
+            if prune && phase == 0 {
+                // never seen called: some unknown caller (the runtime, the interpreter) may read anything
+                for (e, n) in next.iter_mut() {
+                    if !called.contains(e) { *n = 0x7FFF; }
+                }
+                if next != needed {
+                    needed = next;
+                    raise_emit::set_needed(Some(needed.clone()));
+                    changed = true;
+                }
+                if next_clobbers != clobbers {
+                    clobbers = next_clobbers;
+                    raise_emit::set_clobbers(Some(clobbers.clone()));
+                    changed = true;
+                }
+            }
+            if !changed || rounds >= 64 * (phase + 1) {
                 break;
             }
         }
-        if rounds == 64 {
+        }
+        if prune {
+            let taken = needed.keys().filter(|&&e| raise::direct_flag_observers(e).1).count();
+            let uncalled = needed.keys().filter(|e| !called.contains(e)).count();
+            let all = needed.values().filter(|&&n| n == 0x7FFF).count();
+            eprintln!("mkds_gen: results callers read: {} of {} direct functions keep every result ({taken} address-taken, {uncalled} without a direct caller, the rest called from code that is not direct)", all, needed.len());
+        }
+        if rounds >= 64 * if prune { 2 } else { 1 } {
             return Err("no-spill: direct signatures did not converge".into());
         }
         raise_emit::set_direct(table(&sigs));
@@ -2206,6 +2290,23 @@ fn run() -> Result<ExitCode, String> {
             emit_facts(seg, f, id, src).is_none_or(|x| x.escape.is_some())
         });
         let bad: Vec<usize> = keys.into_iter().zip(escaped).filter(|&(_, e)| e).map(|(i, _)| i).collect();
+        // `MKDS_WHY=<entries>`: why a function stops being direct at this check
+        if let Ok(list) = std::env::var("MKDS_WHY") {
+            let want: HashSet<u32> = list.split(',').filter_map(|a| u32::from_str_radix(a.trim().trim_start_matches("0x"), 16).ok()).map(|a| a & !1).collect();
+            for &i in bad.iter().filter(|&&i| want.contains(&(jobs[i].1.entry & !1))) {
+                let (seg, f, id, src) = &jobs[i];
+                let img = image(src);
+                raise_emit::set_current(seg, None);
+                let r = with_notes9(seg, f.entry, |n| raise_emit::emit_t1_annotated(f, id, Some(&img), n));
+                let _ = (ir::take_field_uses(), raise_emit::take_types(), raise_emit::take_dump());
+                let x = raise_emit::take_facts();
+                eprintln!("mkds_gen: why {:#X} ({seg}, pass {boundary_pass}/{poll_pass}): emission {:?}, escape {:?}", f.entry, r.err(), x.as_ref().map(|x| x.escape));
+                for t in x.iter().flat_map(|x| x.calls.iter()) {
+                    let d = sigs.iter().find(|(j, _)| jobs[**j].1.entry & !1 == t & !1).map(|(_, d)| (d.params, d.rets));
+                    eprintln!("mkds_gen:   calls {t:#X}: sig {d:x?}, clobbers {:#06X}", clobbers.get(&(t & !1)).copied().unwrap_or(0xFFFF));
+                }
+            }
+        }
         if bad.is_empty() {
             break 'outer (sigs, rounds);
         }
@@ -2403,6 +2504,8 @@ fn run() -> Result<ExitCode, String> {
         funcs.push(lifted);
     }
     raise_emit::set_current("", None);
+    raise_emit::set_needed(None);
+    raise_emit::set_clobbers(None);
     if let Some(p) = std::env::var_os("MKDS_TYPE_DUMP") {
         let mut t = TYPE_DUMP.lock().unwrap().join("\n");
         t.push('\n');

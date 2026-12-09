@@ -20,6 +20,10 @@ pub fn call_count(text: &str) -> usize {
 }
 
 pub fn sync(mask: u8, reload: bool) -> String {
+    // all four at once read as one call
+    if mask == crate::raise::NZCV {
+        return if reload { "(flag_n, flag_z, flag_c, flag_v) = c.flags(); ".into() } else { "c.set_flags(flag_n, flag_z, flag_c, flag_v); ".into() };
+    }
     ["n", "z", "c", "v"].iter().enumerate().filter(|(i, _)| mask & (1 << i) != 0)
         .map(|(_, f)| if reload { format!("flag_{f} = c.{f}; ") } else { format!("c.{f} = flag_{f}; ") }).collect()
 }

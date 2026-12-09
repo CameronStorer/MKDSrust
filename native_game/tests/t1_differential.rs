@@ -1094,7 +1094,7 @@ fn direct_flag_locals_preserve_arithmetic_and_drop_cpu_when_flags_do_not_escape(
             assert!(src.contains("pub fn d_arith_flags(m:"), "internal flags need no CPU");
             assert!(src.contains("pub fn d_incoming_carry(c:"), "incoming carry keeps the CPU");
         } else {
-            assert!(src.contains("c.n = flag_n;"), "observable return flags are materialized");
+            assert!(src.contains("c.n = flag_n;") || src.contains("c.set_flags(flag_n,"), "observable return flags are materialized");
         }
         src = src.replace("if seed % 3 == 0 { a.r[0] = 0; a.r[1] = 1; }", r#"
         if seed < 256 {

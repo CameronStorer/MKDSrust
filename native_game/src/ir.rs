@@ -846,6 +846,10 @@ pub fn expr_locals(e: &E) -> String {
 fn expr(out: &mut String, e: &E) {
     match e {
         E::Reg(i) => reg(out, *i),
+        // readable code: single digits in decimal (`0u32`), the rest in hex (T0 keeps the legacy text)
+        E::Const(v) if *v < 10 && LOCALS.with(|l| l.get()) => {
+            let _ = write!(out, "{v}u32");
+        }
         E::Const(v) => {
             let _ = write!(out, "{v:#X}u32");
         }
@@ -1064,7 +1068,7 @@ fn stmt(out: &mut String, s: &S) {
         }
         S::SetReg(i, E::Const(v)) if LOCALS.with(|l| l.get()) => {
             reg(out, *i);
-            let _ = write!(out, " = {v:#X};");
+            if *v < 10 { let _ = write!(out, " = {v};"); } else { let _ = write!(out, " = {v:#X};"); }
         }
         S::SetReg(i, e) => {
             reg(out, *i);

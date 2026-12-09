@@ -107,3 +107,36 @@ impl Bus for Port<'_> {
     fn slice_end(&mut self, c: &mut Cpu, pc: u32, cost: u32) -> bool { self.bus.slice_end(c, pc, cost) }
 }
 
+
+/// Dispatch points in direct code (`c.dispatch_point(m, callee, sp, lr)`): where a call used to pass the
+/// dispatcher, a slice that is due ends here, with `sp` and `lr` (and the flags) where the IRQ entry reads
+/// them; the caller's register file is put back afterwards.
+impl Cpu {
+    #[inline(always)]
+    pub fn dispatch_point(&mut self, m: &mut Port, callee: u32, sp: u32, lr: u32) {
+        if m.dispatch_due() {
+            self.dispatch_now(m, callee, sp, lr, None);
+        }
+    }
+
+    /// [`Cpu::dispatch_point`] in a function that keeps the flags in locals: they are written back first.
+    #[inline(always)]
+    pub fn dispatch_point_with_flags(&mut self, m: &mut Port, callee: u32, sp: u32, lr: u32, flags: [bool; 4]) {
+        if m.dispatch_due() {
+            self.dispatch_now(m, callee, sp, lr, Some(flags));
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn dispatch_now(&mut self, m: &mut Port, callee: u32, sp: u32, lr: u32, flags: Option<[bool; 4]>) {
+        let outer = self.r;
+        self.r[13] = sp;
+        self.r[14] = lr;
+        if let Some([n, z, c, v]) = flags {
+            (self.n, self.z, self.c, self.v) = (n, z, c, v);
+        }
+        m.dispatch_point(self, callee);
+        self.r = outer;
+    }
+}

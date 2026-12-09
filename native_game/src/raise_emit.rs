@@ -157,6 +157,11 @@ pub struct Facts {
     /// Zero for computed/context paths, helpers, and unknown callees.
     pub irq_preserved: u16,
     pub polls: bool,
+    /// Closed functions: (callee entry, registers live after the call) at each constant call, and for each
+    /// tail jump the callee with this function's own needed results (its returns reach our callers).
+    pub call_live: Vec<(u32, u16)>,
+    /// Registers a call to this function may change (see [`set_clobbers`]).
+    pub clobbers: u16,
 }
 
 /// Typed signatures (native builds, on by default, `MKDS_TYPED_SIG=0` opts out): a printing change only.
@@ -336,6 +341,33 @@ pub fn set_direct(map: HashMap<u32, Vec<(String, DirectSig)>>) {
     DIRECT.with(|d| *d.borrow_mut() = map);
 }
 
+static NEEDED: std::sync::RwLock<Option<std::sync::Arc<HashMap<u32, u16>>>> = std::sync::RwLock::new(None);
+
+/// Caller-read results (`MKDS_NEEDED_RETS=0` opts out): for each direct function (entry without the Thumb bit),
+/// the registers some caller reads after it returns. A direct function returns only those of the registers it
+/// writes; the others are dead in every caller. `None` (or an entry missing): every register is needed.
+pub fn set_needed(map: Option<HashMap<u32, u16>>) {
+    *NEEDED.write().unwrap() = map.map(std::sync::Arc::new);
+}
+
+static CLOBBERS: std::sync::RwLock<Option<std::sync::Arc<HashMap<u32, u16>>>> = std::sync::RwLock::new(None);
+
+/// With [`set_needed`]: for each direct function, every register a call to it may change (what it writes,
+/// its callees included, before results no caller reads are left out). Preservation proofs and liveness at
+/// returns use these, so leaving a result out never hides a change.
+pub fn set_clobbers(map: Option<HashMap<u32, u16>>) {
+    *CLOBBERS.write().unwrap() = map.map(std::sync::Arc::new);
+}
+
+/// What a call to the direct function `entry` may change besides `rets`.
+fn clobbers_for(entry: u32) -> u16 {
+    CLOBBERS.read().unwrap().as_ref().and_then(|m| m.get(&(entry & !1)).copied()).unwrap_or(0)
+}
+
+fn needed_for(entry: u32) -> u16 {
+    NEEDED.read().unwrap().as_ref().and_then(|m| m.get(&(entry & !1)).copied()).unwrap_or(0x7FFF)
+}
+
 static QUIET: std::sync::RwLock<Option<HashMap<u32, Vec<String>>>> = std::sync::RwLock::new(None);
 
 /// Entries (exact, with the Thumb bit) the default native call graph calls directly but this one dispatches:
@@ -442,10 +474,14 @@ fn dispatch_point(c: &Ctx, target: u32) -> String {
     // a call to a function that was already direct never reached the dispatcher (every caller called it directly)
     let seg = CURRENT.with(|x| x.borrow().0.clone());
     if in_baseline(&seg, target, true) { return String::new(); }
-    let sync = if c.local_flags { flag_locals::sync(crate::raise::NZCV, false) } else { String::new() };
-    // sp and lr as the IRQ entry needs them, where this function holds them in locals
-    let spill: String = mask_regs(held_regs(c) & 0x6000).map(|r| format!("c.r[{r}] = {}; ", ir::reg_name(r))).collect();
-    format!("if m.dispatch_due() {{ let outer = c.r; {spill}{sync}m.dispatch_point(c, {target:#X}); c.r = outer; }} ")
+    // sp and lr as the IRQ entry needs them: the function's locals, else the values already in `c.r`
+    let held = held_regs(c);
+    let [sp, lr] = [13u8, 14].map(|r| if held >> r & 1 != 0 { ir::reg_name(r) } else { format!("c.r[{r}]") });
+    if c.local_flags {
+        format!("c.dispatch_point_with_flags(m, {target:#X}, {sp}, {lr}, [flag_n, flag_z, flag_c, flag_v]); ")
+    } else {
+        format!("c.dispatch_point(m, {target:#X}, {sp}, {lr}); ")
+    }
 }
 
 /// The registers a function's body names (its locals).
@@ -980,7 +1016,7 @@ fn step_sym(st: &mut SymState, s: &S, all: u16, kept: &dyn Fn(u32) -> Option<u16
             // not (yet) in the direct table: the calling convention's clobbers (checked once it is)
             let mut rets = d.map_or_else(|| {
                 if proof.is_some() { 0x500F | (CALLEE_SAVED & !keeps) } else { 0x500F }
-            }, |d| d.rets);
+            }, |d| d.rets | clobbers_for(*t));
             if direct_sp { rets &= !(1 << 13); }
             for r in mask_regs(rets & !keeps) {
                 st.regs[r as usize] = Sym::Unk;
@@ -2743,6 +2779,18 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         body_written = to_mask(&written);
         all = u2.union(&written).copied().filter(|&i| i < 15).collect();
         let mut rets = to_mask(&written);
+        // what the body may change, with the callees' full effect (their results callers don't read included)
+        let mut potential = rets;
+        for b in blocks.values() {
+            for ins in &b.insts {
+                for s in &ins.stmts {
+                    if let S::Call { target: E::Const(t), .. } | S::Goto(E::Const(t)) = s {
+                        if direct_for(*t).is_some() { potential |= clobbers_for(*t) & 0x7FFF; }
+                    }
+                }
+            }
+        }
+        let mut own_keep: Option<u16> = None;
         let mut preserved = 0;
         let mut irq_preserved = 0;
         if poll_direct_enabled() && !boundary_bad {
@@ -2775,18 +2823,25 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
                 escape = Some("returns elsewhere");
             } else if poll_direct_enabled() && keep & (1 << 13) == 0 {
                 escape = Some("stack pointer not preserved (poll ABI)");
-            } else if !(has_poll && poll_direct_enabled() && !poll_direct::narrow())
-                && std::env::var("MKDS_SPILL").map_or(true, |v| v != "exact") {
-                // a closed function's results leave out the registers it keeps (`MKDS_SPILL=exact`: all it writes)
-                rets &= !keep;
+            } else {
+                own_keep = Some(keep);
+                if !(has_poll && poll_direct_enabled() && !poll_direct::narrow())
+                    && std::env::var("MKDS_SPILL").map_or(true, |v| v != "exact") {
+                    // a closed function's results leave out the registers it keeps (`MKDS_SPILL=exact`: all it
+                    // writes) and the ones no caller reads
+                    rets &= !keep & needed_for(f.entry);
+                }
             }
         }
         let allm = to_mask(&all);
         // register liveness (backward, to a fixed point); every exit reads the results
+        let sites = std::cell::RefCell::new(Vec::new());
         let entry_live = |results: u16, poll_inputs: bool| {
         let mut lin: BTreeMap<u32, u16> = blocks.keys().map(|&b| (b, 0)).collect();
         loop {
             let mut changed = false;
+            // the last round changes nothing, so its call sites hold the final liveness
+            sites.borrow_mut().clear();
             for &b in order.iter().rev() {
                 let blk = &blocks[&b];
                 let mut live = blk.succ.iter().fold(0u16, |a, s| a | lin.get(s).copied().unwrap_or(0));
@@ -2798,6 +2853,11 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
                     for s in ins.stmts.iter().rev() {
                         let (mut u, mut w) = (BTreeSet::new(), BTreeSet::new());
                         regs_ext(s, allm, &mut u, &mut w);
+                        match s {
+                            S::Call { target: E::Const(t), .. } => sites.borrow_mut().push((*t, live)),
+                            S::Goto(E::Const(t)) if !internal(*t) => sites.borrow_mut().push((*t, needed_for(f.entry))),
+                            _ => {}
+                        }
                         match s {
                             S::Goto(E::Const(t)) if internal(*t) => live |= lin.get(&((t & !1) | thumb)).copied().unwrap_or(0),
                             S::Goto(_) | S::IfSome(..) | S::ExcReturn(_) => live |= results,
@@ -2830,12 +2890,16 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         }
         lin[&f.entry]
         };
-        let live_in = entry_live(rets, true);
+        // returns read what callers read of everything this function may change (results left out of a callee
+        // come back once a caller needs them)
+        let results = own_keep.map_or(rets, |keep| rets | needed_for(f.entry) & potential & !keep);
+        let live_in = entry_live(results, true);
+        let call_live = sites.take();
         let boundary_params = if boundary_enabled() { entry_live(VOLATILE, true) & VOLATILE } else { 0 };
         // The BIOS stub preserves volatile values, but a handler must not consume
         // them as implicit interrupted-function arguments when they remain local.
         if poll_direct_enabled() && entry_live(0, false) & VOLATILE != 0 { irq_preserved = 0; }
-        LAST_FACTS.with(|x| *x.borrow_mut() = Some(Facts { escape, calls, live_in, written: rets, preserved, boundary_params, irq_preserved, polls: has_poll, cpu: true, ..Facts::default() }));
+        LAST_FACTS.with(|x| *x.borrow_mut() = Some(Facts { escape, calls, live_in, written: rets, preserved, boundary_params, irq_preserved, polls: has_poll, cpu: true, call_live, clobbers: potential & !own_keep.unwrap_or(0), ..Facts::default() }));
         if let Some(o) = &own {
             // the signature handed in must cover what this emission found (mkds_gen iterates to a fixed point)
             if o.params & live_in != live_in || o.rets & rets != rets {
@@ -2870,8 +2934,13 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
     if let (true, Some(o)) = (typed_sig, &own) {
         for r in mask_regs(o.params).filter(|&r| !(sig_info.lr_implicit && r == 14)) {
             let kind = param_kind(f.entry, r, sig_info, notes);
-            let handle = reg_names.get(&r).cloned().unwrap_or_else(|| ir::reg_name(r));
+            let mut handle = reg_names.get(&r).cloned().unwrap_or_else(|| ir::reg_name(r));
             let mut raw = handle.clone();
+            // a register named for what it holds later (a saved `r5` that becomes `kart`) keeps its register
+            // name in the signature when nothing shows the incoming value is that object
+            if kind == Kind::U32 && r < 13 && handle != format!("r{r}") && !typed.args.iter().any(|(a, _)| *a == r) {
+                handle = format!("r{r}");
+            }
             if let Kind::Ptr(st, _) = &kind {
                 if body_written >> r & 1 == 0 {
                     raw = format!("{handle}_raw");
@@ -2932,14 +3001,17 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         if o.cpu { ps.push("c: &mut recomp::rt::Cpu".to_owned()); }
         if o.bus { ps.push("m: &mut recomp::port::Port".to_owned()); }
         let registers = if typed_sig {
-            sig_params.iter().map(|(_, handle, _, k)| if *k == Kind::U32 { format!("mut {handle}: u32") } else { format!("{handle}: {}", k.ty()) }).collect()
+            sig_params.iter().map(|(_, handle, raw, k)| match k {
+                Kind::U32 if handle == raw => format!("mut {handle}: u32"),
+                _ => format!("{handle}: {}", k.ty()),
+            }).collect()
         } else {
             params.iter().map(|&i| format!("mut {}: u32", ir::reg_name(i))).collect::<Vec<_>>()
         };
         ps.extend(registers);
         let _ = writeln!(d, "pub fn {}({}) -> {ret_ty} {{", o.name, ps.join(", "));
         let _ = writeln!(d, "    #[allow(unused_imports)] use recomp::rt as R;\n    #[allow(unused_imports)] use recomp::arm::interwork as iw;\n    #[allow(unused_imports)] use recomp::rt::Mem as _;");
-        for (_, handle, raw, k) in sig_params.iter().filter(|p| p.3 != Kind::U32) {
+        for (_, handle, raw, k) in sig_params.iter().filter(|p| p.3 != Kind::U32 || p.1 != p.2) {
             let _ = writeln!(d, "    let mut {raw} = {};", k.unwrap(handle));
         }
         let locals: Vec<u8> = all.iter().copied().filter(|i| o.params >> i & 1 == 0 && !(lr_imp && *i == 14)).collect();
@@ -3262,7 +3334,9 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
             let sync = if c.local_flags && d.cpu { flag_locals::sync(crate::raise::NZCV, false) } else { String::new() };
             let reload = if c.local_flags && d.cpu { flag_locals::sync(crate::raise::NZCV, true) } else { String::new() };
             let call = direct_call(c, *t, &d, &d.name);
-            let sync = format!("{}{sync}", dispatch_point(c, *t));
+            // a dispatch point goes on its own line, before the call
+            let point = dispatch_point(c, *t);
+            if !point.is_empty() { line(out, point.trim_end()); }
             let stmt = if typed_sig_enabled() { typed_call_stmt(c, *t, &d, &call, true) } else {
                 let rets: Vec<String> = mask_regs(d.rets).map(ir::reg_name).collect();
                 if rets.is_empty() { format!("let x = {call};") } else { format!("let x: u32; (x, {}) = {call};", rets.join(", ")) }
@@ -3289,12 +3363,15 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
         S::Call { target: E::Const(t), ret } if c.nospill && direct_for(*t).is_some() => {
             // Block 5.5: a closed callee, called directly (nothing to spill)
             let d = direct_for(*t).unwrap();
-            let name = (c.names)(*t).map(|n| format!(" // {n}")).unwrap_or_default();
+            // the name as a comment only where the call does not already print it
+            let name = (c.names)(*t).filter(|n| *n != d.name).map(|n| format!(" // {n}")).unwrap_or_default();
             let path = if c.selfn { d.name.clone() } else { format!("direct::{}", d.name) };
             let sync = if c.local_flags && d.cpu { flag_locals::sync(crate::raise::NZCV, false) } else { String::new() };
             let reload = if c.local_flags && d.cpu { flag_locals::sync(crate::raise::NZCV, true) } else { String::new() };
             let call = direct_call(c, *t, &d, &path);
-            let sync = format!("{}{sync}", dispatch_point(c, *t));
+            // a dispatch point goes on its own line, before the call
+            let point = dispatch_point(c, *t);
+            if !point.is_empty() { line(out, point.trim_end()); }
             if typed_sig_enabled() {
                 // typed call; a leaf with an implicit `lr` returns no pc: it returns to `lr`. That is `ret` (no
                 // check needed) only when this very instruction set `lr` to `ret` (a standard `bl`, see `lr_set_to`); otherwise the
@@ -3304,26 +3381,26 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
                 let lr_is_ret = lr_set_to(before, *ret);
                 let check = if implicit && lr_is_ret { String::new() } else {
                     let x = if implicit { format!("let x = iw({});", ir::reg_name(14)) } else { String::new() };
-                    let bad = if c.selfn { format!("R::bad_return(x, {ret:#X})") } else { "exit!(x)".into() };
-                    format!(" {x}if x != {ret:#X} {{ {bad}; }}")
+                    let check = if c.selfn { format!("R::check_return(x, {ret:#X});") } else { format!("if x != {ret:#X} {{ exit!(x); }}") };
+                    format!(" {x}{check}")
                 };
                 line(out, &format!("{sync}{stmt}{check}{reload}{name}"));
                 return;
             }
             let rets: Vec<String> = mask_regs(d.rets).map(ir::reg_name).collect();
             let stmt = if rets.is_empty() { format!("let x = {call};") } else { format!("let x: u32; (x, {}) = {call};", rets.join(", ")) };
-            let bad = if c.selfn { format!("R::bad_return(x, {ret:#X})") } else { "exit!(x)".into() };
-            line(out, &format!("{sync}{stmt} if x != {ret:#X} {{ {bad}; }}{reload}{name}"))
+            let check = if c.selfn { format!("R::check_return(x, {ret:#X});") } else { format!("if x != {ret:#X} {{ exit!(x); }}") };
+            line(out, &format!("{sync}{stmt} {check}{reload}{name}"))
         }
         S::Call { target: E::Const(t), ret } if c.selfn && boundary_for(*t).is_some() => {
             let d = boundary_for(*t).unwrap();
             line(out, &boundary_call(*t, &format!("{ret:#X}"), &d, c.local_flags));
-            let bad = if c.selfn { format!("R::bad_return(x, {ret:#X})") } else { "exit!(x)".into() };
-            line(out, &format!("if x != {ret:#X} {{ {bad}; }}"));
+            let check = if c.selfn { format!("R::check_return(x, {ret:#X});") } else { format!("if x != {ret:#X} {{ exit!(x); }}") };
+            line(out, &check);
         }
         S::Call { target: E::Const(t), ret } if c.selfn && full_for(*t).is_some() => {
             line(out, &full_boundary_call(c, *t, &format!("{ret:#X}"), full_for(*t).unwrap()));
-            line(out, &format!("if x != {ret:#X} {{ R::bad_return(x, {ret:#X}); }}"));
+            line(out, &format!("R::check_return(x, {ret:#X});"));
         }
         S::IfSome(e, _) if c.nospill && block_return(s).is_some() => {
             line(out, &format!("{} exit!(iw(v));{}", inline_block(e), block_note(e)))
@@ -3349,7 +3426,7 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
             let spill: String = mask_regs(VOLATILE | 1 << 13 | 1 << 14).map(|r| format!("c.r[{r}] = {}; ", ir::reg_name(r))).collect();
             let reload: String = mask_regs(VOLATILE).map(|r| format!("{} = c.r[{r}]; ", ir::reg_name(r))).collect();
             line(out, &format!("let fptr = {}; let sp0 = c.r[13]; {spill}{fsync}let x = m.call(c, fptr, {ret:#X}); c.r[13] = sp0; {reload}{freload}// function pointer", ir::expr_locals(target)));
-            line(out, &format!("if x != {ret:#X} {{ R::bad_return(x, {ret:#X}); }}"));
+            line(out, &format!("R::check_return(x, {ret:#X});"));
         }
         S::Call { target, ret } => {
             let name = match target {

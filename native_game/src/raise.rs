@@ -131,6 +131,11 @@ fn context() -> Option<std::sync::Arc<FlagContext>> {
     CONTEXT.read().unwrap().clone()
 }
 
+/// Whether the whole-program facts are installed (they list the address-taken functions).
+pub(crate) fn flag_context_installed() -> bool {
+    context().is_some()
+}
+
 /// Native direct variants share the flag ABI with every caller, including T0 and
 /// wrapper entries. Address-taken functions can also be reached by computed calls.
 /// Without whole-program facts, conservatively keep every return flag.

@@ -44,6 +44,18 @@ pub fn bank_of(mode: u32) -> usize {
 }
 
 impl Cpu {
+    /// The condition flags (N, Z, C, V), for direct code that keeps them in locals.
+    #[inline(always)]
+    pub fn flags(&self) -> (bool, bool, bool, bool) {
+        (self.n, self.z, self.c, self.v)
+    }
+
+    /// Sets the condition flags (N, Z, C, V) from direct code's locals.
+    #[inline(always)]
+    pub fn set_flags(&mut self, n: bool, z: bool, c: bool, v: bool) {
+        (self.n, self.z, self.c, self.v) = (n, z, c, v);
+    }
+
     /// Architectural state (everything but the budget), for comparisons.
     pub fn state(&self) -> ([u32; 16], [bool; 5], u32, u32, [[u32; 3]; 6]) {
         (self.r, [self.n, self.z, self.c, self.v, self.q], self.ctl, self.spsr, self.banked)
@@ -720,5 +732,13 @@ pub fn load_words<M: Mem + ?Sized, const N: usize>(m: &mut M, addr: u32) -> [u32
 pub fn store_words<M: Mem + ?Sized, const N: usize>(m: &mut M, addr: u32, words: [u32; N]) {
     for (i, w) in words.into_iter().enumerate() {
         m.w32(addr.wrapping_add(4 * i as u32) & !3, w);
+    }
+}
+
+/// After a direct call: the callee returned to `ret`, its return address (see [`bad_return`]).
+#[inline(always)]
+pub fn check_return(x: u32, ret: u32) {
+    if x != ret {
+        bad_return(x, ret);
     }
 }
