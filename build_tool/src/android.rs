@@ -224,25 +224,26 @@ fn ensure_rust_target(rustc: &Path, target: &str, log: &mut dyn FnMut(String)) -
         .and_then(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().nth(1).map(str::to_string))
         .ok_or_else(|| BuildError("Cannot read the Rust version".into()))?;
     let name = format!("rust-std-{version}-{target}");
-    let url = format!("https://static.rust-lang.org/dist/{name}.tar.xz");
+    // .tar.gz, not .tar.xz: the tar.exe of some Windows 10 versions cannot read xz (issue #5)
+    let url = format!("https://static.rust-lang.org/dist/{name}.tar.gz");
     log(format!("Downloading Rust {version}'s {target} standard library (once): {url}"));
     let downloads = sysroot.join("downloads");
     std::fs::create_dir_all(&downloads)?;
-    let archive = downloads.join(format!("{name}.tar.xz"));
+    let archive = downloads.join(format!("{name}.tar.gz"));
     let curl = system_tool("curl");
     let fetch = |url: &str, out: &Path| -> Result<(), BuildError> {
         let st = Command::new(&curl).args(["--fail", "--location", "--retry", "3", "--silent", "--show-error", "--output"]).arg(out).arg(url).status()
             .map_err(|e| BuildError(format!("Cannot run curl: {e}")))?;
         if st.success() { Ok(()) } else { err(format!("Download failed: {url}. Check the internet connection and try again.")) }
     };
-    let sum_file = downloads.join(format!("{name}.tar.xz.sha256"));
+    let sum_file = downloads.join(format!("{name}.tar.gz.sha256"));
     fetch(&format!("{url}.sha256"), &sum_file)?;
     let expected = std::fs::read_to_string(&sum_file)?.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
     fetch(&url, &archive)?;
     let actual = mkds_builder::rom::hex(&<sha2::Sha256 as sha2::Digest>::digest(&std::fs::read(&archive)?));
     if expected.len() != 64 || actual != expected {
         let _ = std::fs::remove_file(&archive);
-        return err(format!("{name}.tar.xz does not match its published SHA-256; try again."));
+        return err(format!("{name}.tar.gz does not match its published SHA-256; try again."));
     }
     // The archive holds <name>/rust-std-<target>/lib/rustlib/<target>/…: that `lib` goes into the sysroot.
     let tar = system_tool("tar");

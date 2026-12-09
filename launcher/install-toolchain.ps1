@@ -54,17 +54,29 @@ function Get-Verified([string]$label, [string]$url, [string]$archive, [string]$e
 }
 
 if ($rustReady) { Write-Output "Rust $Version already installed; updating llvm-mingw only." }
+$noXz = $false
 foreach ($component in @('rustc','cargo','rust-std','rust-mingw') | Where-Object { !$rustReady }) {
     $name = "$component-$Version-$target"
-    $archive = Join-Path $downloads "$name.tar.xz"
-    $url = "https://static.rust-lang.org/dist/$name.tar.xz"
-    $checksum = (Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256").Content
-    if ($checksum -is [byte[]]) { $checksum = [Text.Encoding]::UTF8.GetString($checksum) }
-    Get-Verified "$component $Version" $url $archive ($checksum.Trim() -split '\s+')[0]
-    # Each part is extracted by tar straight into the toolchain folder. (Copy-Item from an extracted copy failed
-    # with "Could not find a part of the path" once the install folder was long: Windows' 260-character limit.)
-    & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $downloads "$name/components"
-    if ($LASTEXITCODE -ne 0) { throw "Could not extract $name" }
+    # .tar.xz is the smaller download, but the tar.exe of some Windows 10 versions cannot read xz (it looks for an
+    # xz program Windows does not have: issue #5). Every part is published as .tar.gz too, which any tar.exe reads,
+    # so that one is used where xz fails (for the other parts too, and on a retry that finds it downloaded).
+    $exts = if ($noXz -or (Test-Path -LiteralPath (Join-Path $downloads "$name.tar.gz"))) { @('tar.gz') } else { @('tar.xz', 'tar.gz') }
+    foreach ($ext in $exts) {
+        $archive = Join-Path $downloads "$name.$ext"
+        $url = "https://static.rust-lang.org/dist/$name.$ext"
+        $checksum = (Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256").Content
+        if ($checksum -is [byte[]]) { $checksum = [Text.Encoding]::UTF8.GetString($checksum) }
+        Get-Verified "$component $Version" $url $archive ($checksum.Trim() -split '\s+')[0]
+        # Each part is extracted by tar straight into the toolchain folder. (Copy-Item from an extracted copy failed
+        # with "Could not find a part of the path" once the install folder was long: Windows' 260-character limit.)
+        & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $downloads "$name/components"
+        if ($LASTEXITCODE -eq 0) { break }
+        if ($ext -eq 'tar.gz') { throw "Could not extract $name" }
+        Write-Output "This Windows tar.exe cannot read .tar.xz; downloading the .tar.gz of $component instead."
+        Remove-Item -LiteralPath $archive
+        $noXz = $true
+        $global:LASTEXITCODE = 0
+    }
     $package = Join-Path $downloads $name
     foreach ($part in Get-Content -LiteralPath (Join-Path $package 'components')) {
         & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $Destination --strip-components 2 --include "$name/$part/*" --exclude "$name/$part/manifest.in" --exclude "$name/$part/etc"
