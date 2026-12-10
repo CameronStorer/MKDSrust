@@ -1,6 +1,6 @@
 # Online play (Nintendo WFC)
 
-Mario Kart DS's own **Nintendo WFC** menu, online again through [WiiLink WFC](https://wfc.wiilink.ca), an open-source
+Mario Kart DS's own **Nintendo WFC** menu (USA and European versions), online again through [WiiLink WFC](https://wfc.wiilink.ca), an open-source
 community replacement for Nintendo's servers. You race whoever is online on it: consoles, emulators and MKDSrust.
 
 1. Switch **Online play** on (in the game, **F10 > Mods**, or the launcher's Settings > Built-in mods) and restart the
