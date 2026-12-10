@@ -482,11 +482,35 @@ pub fn set_clobbers(map: Option<HashMap<u32, u16>>) {
 
 /// What a call to the direct function `entry` may change besides `rets`.
 fn clobbers_for(entry: u32) -> u16 {
+    note_read(entry);
     CLOBBERS.read().unwrap().as_ref().and_then(|m| m.get(&(entry & !1)).copied()).unwrap_or(0)
 }
 
 fn needed_for(entry: u32) -> u16 {
+    note_read(entry);
     NEEDED.read().unwrap().as_ref().and_then(|m| m.get(&(entry & !1)).copied()).unwrap_or(0x7FFF)
+}
+
+thread_local! {
+    static READS: std::cell::RefCell<Option<Vec<u32>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Starts recording, on this thread, every entry whose direct signature, calling convention, needed results or
+/// clobbers an emission looks up (the generator's fixed points emit again only functions whose lookups changed).
+pub fn track_reads() {
+    READS.with(|r| *r.borrow_mut() = Some(Vec::new()));
+}
+
+/// The entries looked up since [`track_reads`] (without the Thumb bit), and stops recording.
+pub fn take_reads() -> Vec<u32> {
+    let mut v = READS.with(|r| r.borrow_mut().take()).unwrap_or_default();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+fn note_read(entry: u32) {
+    READS.with(|r| if let Some(v) = r.borrow_mut().as_mut() { v.push(entry & !1) });
 }
 
 static QUIET: std::sync::RwLock<Option<HashMap<u32, Vec<String>>>> = std::sync::RwLock::new(None);
@@ -523,6 +547,7 @@ pub fn take_direct() -> Option<String> {
 /// The direct variant a call from the current function reaches at `target`: the caller's own segment, or
 /// a segment that is always resident (not an overlay).
 fn direct_for(target: u32) -> Option<DirectSig> {
+    note_read(target);
     let seg = CURRENT.with(|c| c.borrow().0.clone());
     DIRECT.with(|d| {
         let d = d.borrow();
@@ -533,6 +558,7 @@ fn direct_for(target: u32) -> Option<DirectSig> {
 
 fn convention_for(target: u32) -> Option<BoundarySig> {
     if !boundary_enabled() { return None; }
+    note_read(target);
     let seg = CURRENT.with(|c| c.borrow().0.clone());
     BOUNDARY.with(|d| {
         let d = d.borrow();

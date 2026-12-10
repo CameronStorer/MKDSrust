@@ -546,7 +546,7 @@ fn source_tree(funcs: &[Lifted], csv: &str) -> HashMap<usize, String> {
 /// The `direct` crate as a module tree: `src/lib.rs` declares the top folders and re-exports every
 /// function at the crate root (generated code calls `direct::name`), each folder has a `mod.rs`, and
 /// each original source file is one `.rs` file. Functions with no original file go to `src/other.rs`.
-fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(String, String)>>) -> Result<(), String> {
+fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(String, String)>>, layout_names: &HashSet<String>) -> Result<(), String> {
     let src = dir.join("src");
     let mut written: HashSet<PathBuf> = HashSet::new();
     let mut write = |path: PathBuf, text: &str| -> Result<(), String> {
@@ -556,6 +556,35 @@ fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(Str
         Ok(())
     };
     let mut children: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    // Each file imports the names it uses, not `crate::*` and `layout::*`: with 1,500 files each seeing every
+    // name, the crate's metadata grew to 600 MB and its compilation to 9 GB of memory.
+    let fn_names = |code: &str| -> Vec<String> {
+        code.lines().filter_map(|l| l.strip_prefix("pub fn ")).map(|r| r.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect()).collect()
+    };
+    let all_fns: HashSet<String> = files.values().flatten().flat_map(|(_, code)| fn_names(code)).collect();
+    // a `use` line wrapped the way rustfmt would
+    let use_line = |path: &str, names: &BTreeSet<&str>| -> String {
+        if names.is_empty() {
+            return String::new();
+        }
+        let one = format!("use {path}::{{{}}};\n", names.iter().copied().collect::<Vec<_>>().join(", "));
+        if one.len() <= 101 {
+            return format!("#[allow(unused_imports)]\n{one}");
+        }
+        let mut s = format!("#[allow(unused_imports)]\nuse {path}::{{\n");
+        let mut line = String::new();
+        for n in names {
+            if !line.is_empty() && line.len() + n.len() + 2 > 96 {
+                let _ = writeln!(s, "    {}", line.trim_end());
+                line.clear();
+            }
+            line.push_str(n);
+            line.push_str(", ");
+        }
+        let _ = writeln!(s, "    {}", line.trim_end());
+        s.push_str("};\n");
+        s
+    };
     // `budget!` marks where the dispatcher would count instructions; direct code does not
     let mut lib = format!("{header}macro_rules! budget {{ ($($x:tt)*) => {{}} }}\n");
     for (module, fns) in files {
@@ -565,13 +594,35 @@ fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(Str
         }
         let _ = writeln!(lib, "pub use {}::*;", parts.join("::"));
         let (origin, _) = &fns[0];
-        let mut body = format!(
-            "//! {origin}\n#![allow(non_snake_case, non_upper_case_globals, unused, unreachable_code, unused_parens, unused_braces, unused_labels, clippy::all)]\n#[allow(unused_imports)]\nuse crate::*;\n#[allow(unused_imports)]\nuse layout::*;\n#[allow(unused_imports)]\nuse recomp::arm::interwork as iw;\n#[allow(unused_imports)]\nuse recomp::rt::{{self as R, Mem as _}};\n"
-        );
+        let mut code_text = String::new();
         for (_, code) in fns {
-            body.push('\n');
-            body.push_str(code);
+            code_text.push('\n');
+            code_text.push_str(code);
         }
+        let own: HashSet<String> = fns.iter().flat_map(|(_, code)| fn_names(code)).collect();
+        // the words of the code, without comments and macro names (`exit!` is the function's own macro)
+        let mut idents: BTreeSet<&str> = BTreeSet::new();
+        for line in code_text.lines() {
+            let line = line.split_once("//").map_or(line, |(code, _)| code);
+            let mut rest = line;
+            while let Some(start) = rest.find(|c: char| c.is_ascii_alphabetic() || c == '_') {
+                let tail = &rest[start..];
+                let len = tail.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(tail.len());
+                let preceded = start > 0 && rest.as_bytes()[start - 1].is_ascii_digit() || rest[..start].ends_with("macro_rules! ");
+                if !preceded && !tail[len..].starts_with('!') {
+                    idents.insert(&tail[..len]);
+                }
+                rest = &tail[len..];
+            }
+        }
+        let from_crate: BTreeSet<&str> = idents.iter().copied().filter(|w| all_fns.contains(*w) && !own.contains(*w)).collect();
+        // (a name both crates have comes through the crate root, which sees `layout::*`)
+        let from_layout: BTreeSet<&str> = idents.iter().copied().filter(|w| layout_names.contains(*w) && !from_crate.contains(w) && !own.contains(*w)).collect();
+        let mut body = format!(
+            "//! {origin}\n#![allow(non_snake_case, non_upper_case_globals, unused, unreachable_code, unused_parens, unused_braces, unused_labels, clippy::all)]\n{}{}#[allow(unused_imports)]\nuse recomp::arm::interwork as iw;\n#[allow(unused_imports)]\nuse recomp::rt::{{self as R, Mem as _}};\n",
+            use_line("crate", &from_crate), use_line("layout", &from_layout)
+        );
+        body.push_str(&code_text);
         write(src.join(format!("{module}.rs")), &drop_self_assignments(&body))?;
     }
     for (parent, kids) in &children {
@@ -597,6 +648,24 @@ fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(Str
     }
     sweep(&src, &written);
     Ok(())
+}
+
+/// The names a crate's `lib.rs` declares at its root (modules, types, functions, renamed re-exports).
+fn root_names(src: &str) -> HashSet<String> {
+    let ident = |r: &str| -> String { r.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect() };
+    let mut out = HashSet::new();
+    for l in src.lines() {
+        for kw in ["pub mod ", "pub struct ", "pub enum ", "pub type ", "pub fn ", "pub const ", "pub static ", "pub trait "] {
+            if let Some(r) = l.strip_prefix(kw) {
+                out.insert(ident(r));
+            }
+        }
+        if let Some(r) = l.strip_prefix("pub use ").and_then(|r| r.strip_suffix(';')).and_then(|r| r.rsplit_once(" as ")) {
+            out.insert(ident(r.1));
+        }
+    }
+    out.remove("");
+    out
 }
 
 /// A function's research note as a short doc sentence, the way a developer would write it: the first
@@ -1805,9 +1874,9 @@ fn run() -> Result<ExitCode, String> {
         let mut ctx = zero();
         // code other functions call or jump into below a function entry
         raise::set_flag_context(Some(ctx.clone()));
-        for (_, f, _, src) in &jobs {
-            let img = image(src);
-            let (_, calls, tails, _) = raise::flag_facts(f, Some(&img));
+        // (each analysis below runs on every core; the results are combined in job order, as one loop would)
+        let all_facts = || par_map(jobs.len(), |i| { let (_, f, _, src) = &jobs[i]; raise::flag_facts(f, Some(&image(src))) });
+        for (_, calls, tails, _) in all_facts() {
             for t in calls.into_iter().filter_map(|c| c.0).chain(tails) {
                 let t = t & !1;
                 if !entries.contains(&t) && owner.contains_key(&t) {
@@ -1820,9 +1889,8 @@ fn run() -> Result<ExitCode, String> {
         for _ in 0..32 {
             raise::set_flag_context(Some(ctx.clone()));
             let mut next = ctx.kills.clone();
-            for (_, f, _, src) in &jobs {
-                let img = image(src);
-                let k = raise::flag_kills(f, Some(&img));
+            let found = par_map(jobs.len(), |i| { let (_, f, _, src) = &jobs[i]; raise::flag_kills(f, Some(&image(src))) });
+            for ((_, f, _, _), k) in jobs.iter().zip(found) {
                 let e = next.get_mut(&(f.entry & !1)).unwrap();
                 *e &= k;
             }
@@ -1864,9 +1932,7 @@ fn run() -> Result<ExitCode, String> {
             let mut next = zero();
             next.kills = kills.clone();
             next.entered = ctx.entered.clone();
-            for (_, f, _, src) in &jobs {
-                let img = image(src);
-                let (starts, calls, tails, restored) = raise::flag_facts(f, Some(&img));
+            for ((_, f, _, _), (starts, calls, tails, restored)) in jobs.iter().zip(all_facts()) {
                 next.restored |= restored;
                 let me = f.entry & !1;
                 // keyed by the exact address: a stray decode of the same bytes in the other
@@ -2027,10 +2093,13 @@ fn run() -> Result<ExitCode, String> {
                 if round == 0 { eprintln!("mkds_gen: declared types: {used} used, {kept} where the code shows another struct"); }
             }
             eprintln!("mkds_gen: type round {round}: {} typed arguments, {} typed results", hints.len(), ret_hints.len());
+            // a round that agrees with the last one ends the rounds: the next would emit the same and find the same
+            let settled = PARAM_HINTS.read().unwrap().as_ref() == Some(&hints) && RET_HINTS.read().unwrap().as_ref() == Some(&ret_hints);
             // the same agreed types go to the callers (what they pass) and to the function itself
             *PARAM_HINTS.write().unwrap() = Some(hints.clone());
             *ARG_HINTS.write().unwrap() = Some(hints);
             *RET_HINTS.write().unwrap() = Some(ret_hints);
+            if settled { break; }
         }
     }
     // Block 5.5 (`--timing native`): closed functions and their direct signatures
@@ -2049,6 +2118,18 @@ fn run() -> Result<ExitCode, String> {
             let _ = raise_emit::take_dump();
             let facts = raise_emit::take_facts();
             r.ok().and(facts)
+        };
+        // the same, with the entries whose table rows the emission looked up (see `raise_emit::track_reads`): the fixed
+        // points below emit a function again only when one of those rows changed (`MKDS_FULL_ROUNDS=1`: every round)
+        let emit_tracked = |seg: &str, f: &lift::Func, id: &str, src: &Option<String>| -> (Option<raise_emit::Facts>, Vec<u32>) {
+            raise_emit::track_reads();
+            let x = emit_facts(seg, f, id, src);
+            (x, raise_emit::take_reads())
+        };
+        let full_rounds = std::env::var("MKDS_FULL_ROUNDS").as_deref() == Ok("1");
+        let stale = |dirty: &Option<HashSet<u32>>, entry: u32, reads: &[u32]| match dirty {
+            Some(d) if !full_rounds => d.contains(&(entry & !1)) || reads.iter().any(|t| d.contains(t)),
+            _ => true,
         };
         // the functions that were direct before full boundary calls (2.2.1): dispatch points go before calls to the
         // others, so slices end where they did (`MKDS_DISPATCH_BASELINE=<file>`, else the dictionary's, beside the
@@ -2113,11 +2194,20 @@ fn run() -> Result<ExitCode, String> {
             // Greatest fixed point for preservation, least fixed point for arguments. Unknown
             // callees clobber saved registers; context/native/hook entries never certify a boundary.
             let mut converged = false;
+            let mut last: Vec<(Option<raise_emit::Facts>, Vec<u32>)> = vec![(None, Vec::new()); jobs.len()];
+            let mut dirty: Option<HashSet<u32>> = None;
             for _ in 0..64 {
                 raise_emit::set_boundary(conventions.clone());
                 let mut next = conventions.clone();
-                let found = par_map(jobs.len(), |i| { let (seg, f, id, src) = &jobs[i]; emit_facts(seg, f, id, src) });
-                for ((seg, f, _, _), x) in jobs.iter().zip(found) {
+                let todo: Vec<usize> = (0..jobs.len()).filter(|&i| stale(&dirty, jobs[i].1.entry, &last[i].1)).collect();
+                let found = par_map(todo.len(), |k| { let (seg, f, id, src) = &jobs[todo[k]]; emit_tracked(seg, f, id, src) });
+                if std::env::var_os("MKDS_ROUND_STATS").is_some() {
+                    eprintln!("mkds_gen: convention round: emitted {} of {} (at {:.1}s)", todo.len(), jobs.len(), t.elapsed().as_secs_f64());
+                }
+                for (i, x) in todo.into_iter().zip(found) {
+                    last[i] = x;
+                }
+                for ((seg, f, _, _), (x, _)) in jobs.iter().zip(&last) {
                     let d = &mut next.get_mut(&f.entry).unwrap().iter_mut().find(|r| r.0 == *seg).unwrap().1;
                     // a native replaces its guest code: what that code would do does not count
                     if !natives.contains(&(f.entry & !1)) {
@@ -2126,13 +2216,20 @@ fn run() -> Result<ExitCode, String> {
                     d.params |= x.as_ref().map_or(0x100F, |x| x.boundary_params);
                 }
                 if next == conventions { converged = true; break; }
+                dirty = Some(next.iter().filter(|(e, r)| conventions.get(*e) != Some(*r)).map(|(e, _)| *e & !1).collect());
                 conventions = next;
             }
             if !converged { return Err("boundary calling conventions did not converge".into()); }
             if poll_requested && poll_pass == 1 { poll_boundary = conventions.clone(); }
             raise_emit::set_boundary(conventions);
         }
+        if std::env::var_os("MKDS_ROUND_STATS").is_some() {
+            eprintln!("mkds_gen: pass {poll_pass}/{boundary_pass}: facts for every function (at {:.1}s)", t.elapsed().as_secs_f64());
+        }
         let mut facts: Vec<Option<raise_emit::Facts>> = par_map(jobs.len(), |i| { let (seg, f, id, src) = &jobs[i]; emit_facts(seg, f, id, src) });
+        if std::env::var_os("MKDS_ROUND_STATS").is_some() {
+            eprintln!("mkds_gen: pass {poll_pass}/{boundary_pass}: facts done (at {:.1}s)", t.elapsed().as_secs_f64());
+        }
         if poll_pass == 1 {
             // All address-taken entries are a conservative superset of possible IRQ callbacks.
             // Include the installed SDK dispatcher and its context-switching exit even when
@@ -2272,6 +2369,10 @@ fn run() -> Result<ExitCode, String> {
         // run starts again from nothing with the needed results and clobbers fixed, so the arguments the first
         // run added on its way (values passed through before a callee returned them) do not stay.
         let mut rounds = 0;
+        // A round emits again only the functions that looked up a row that changed in the last one (a signature,
+        // needed results or clobbers; see `stale`). The facts of the others are those of their last emission,
+        // already merged (everything here only grows).
+        let mut reads: HashMap<usize, Vec<u32>> = HashMap::new();
         for phase in 0..if prune { 2 } else { 1 } {
         if phase == 1 {
             for d in sigs.values_mut() {
@@ -2279,12 +2380,19 @@ fn run() -> Result<ExitCode, String> {
                 d.rets = 0;
             }
         }
+        let mut dirty: Option<HashSet<u32>> = None;
         loop {
             rounds += 1;
             raise_emit::set_direct(table(&sigs));
             let mut changed = false;
-            let keys: Vec<usize> = sigs.keys().copied().collect();
-            let found = par_map(keys.len(), |k| { let (seg, f, id, src) = &jobs[keys[k]]; emit_facts(seg, f, id, src) });
+            let mut now_dirty: HashSet<u32> = HashSet::new();
+            let keys: Vec<usize> = sigs.keys().copied().filter(|i| stale(&dirty, jobs[*i].1.entry, reads.get(i).map_or(&[][..], |r| &r[..]))).collect();
+            let rt = std::time::Instant::now();
+            let found = par_map(keys.len(), |k| { let (seg, f, id, src) = &jobs[keys[k]]; emit_tracked(seg, f, id, src) });
+            let found: Vec<Option<raise_emit::Facts>> = keys.iter().zip(found).map(|(&i, (x, r))| { reads.insert(i, r); x }).collect();
+            if std::env::var_os("MKDS_ROUND_STATS").is_some() {
+                eprintln!("mkds_gen: round {rounds} (phase {phase}): emitted {} of {} ({:.1}s, at {:.1}s)", keys.len(), sigs.len(), rt.elapsed().as_secs_f64(), t.elapsed().as_secs_f64());
+            }
             let mut next = needed.clone();
             let mut next_clobbers = clobbers.clone();
             for (i, x) in keys.into_iter().zip(found) {
@@ -2307,6 +2415,7 @@ fn run() -> Result<ExitCode, String> {
                     d.params = p;
                     d.rets = r;
                     changed = true;
+                    now_dirty.insert(jobs[i].1.entry & !1);
                 }
             }
             if prune && phase == 0 {
@@ -2315,11 +2424,13 @@ fn run() -> Result<ExitCode, String> {
                     if !called.contains(e) { *n = 0x7FFF; }
                 }
                 if next != needed {
+                    now_dirty.extend(next.iter().filter(|(e, n)| needed.get(*e) != Some(*n)).map(|(e, _)| *e));
                     needed = next;
                     raise_emit::set_needed(Some(needed.clone()));
                     changed = true;
                 }
                 if next_clobbers != clobbers {
+                    now_dirty.extend(next_clobbers.iter().filter(|(e, k)| clobbers.get(*e) != Some(*k)).map(|(e, _)| *e));
                     clobbers = next_clobbers;
                     raise_emit::set_clobbers(Some(clobbers.clone()));
                     changed = true;
@@ -2328,6 +2439,7 @@ fn run() -> Result<ExitCode, String> {
             if !changed || rounds >= 64 * (phase + 1) {
                 break;
             }
+            dirty = Some(now_dirty);
         }
         }
         if prune {
@@ -2363,6 +2475,9 @@ fn run() -> Result<ExitCode, String> {
                     eprintln!("mkds_gen:   calls {t:#X}: sig {d:x?}, clobbers {:#06X}", clobbers.get(&(t & !1)).copied().unwrap_or(0xFFFF));
                 }
             }
+        }
+        if std::env::var_os("MKDS_ROUND_STATS").is_some() {
+            eprintln!("mkds_gen: final check: {} drop out (at {:.1}s)", bad.len(), t.elapsed().as_secs_f64());
         }
         if bad.is_empty() {
             break 'outer (sigs, rounds);
@@ -2748,7 +2863,8 @@ fn run() -> Result<ExitCode, String> {
                     files.entry(module).or_default().push((origin, d.clone()));
                 }
             }
-            write_direct_tree(&dir, header, &files)?;
+            let layout_names = root_names(&layout_crate(&funcs.iter().flat_map(|f| f.fields.iter().cloned()).collect()));
+            write_direct_tree(&dir, header, &files, &layout_names)?;
             eprintln!("mkds_gen: direct code in {} source files", files.len());
         } else {
             let mut src = header.to_string();
