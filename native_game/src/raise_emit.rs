@@ -569,6 +569,14 @@ fn convention_for(target: u32) -> Option<BoundarySig> {
     })
 }
 
+/// A function entry in an overlay the caller does not share (overlays that load at the same address have no row the
+/// caller can pick, so [`convention_for`] finds none): a jump there leaves for another function, which the
+/// dispatcher finds in whichever overlay is loaded when the jump runs.
+fn overlay_entry(target: u32) -> bool {
+    boundary_enabled() && convention_for(target).is_none()
+        && BOUNDARY.with(|d| d.borrow().get(&target).is_some_and(|rows| rows.iter().any(|(s, _)| s.starts_with("ov9_"))))
+}
+
 fn boundary_for(target: u32) -> Option<BoundarySig> {
     convention_for(target).filter(|d| d.preserved & CALLEE_SAVED == CALLEE_SAVED)
 }
@@ -713,7 +721,7 @@ fn regs_ext(s: &S, all: u16, used: &mut BTreeSet<u8>, written: &mut BTreeSet<u8>
             return;
         }
         // a jump counts only when it leaves for another function (a branch inside this one has no convention row)
-        let leaves = matches!(s, S::Call { .. }) || convention_for(*t).is_some();
+        let leaves = matches!(s, S::Call { .. }) || convention_for(*t).is_some() || overlay_entry(*t);
         if let Some(params) = full_for(*t).filter(|_| leaves) {
             used.extend(mask_regs(all | params | 1 << 13 | 1 << 14));
             written.extend(mask_regs(VOLATILE | all & 0x0FF0));
@@ -3586,7 +3594,8 @@ fn stmt_code(c: &Ctx, x: u32, s: &S, before: &[S], depth: usize, out: &mut Strin
             line(out, &boundary_call(*t, &ir::reg_name(14), &d, c.local_flags));
             line(out, "exit!(x);");
         }
-        S::Goto(E::Const(t)) if c.selfn && full_for(*t).is_some() && convention_for(*t).is_some() => {
+        // a tail jump into an overlay (`ldr r12, =f; bx r12` from the main image) is a call that returns to our `lr`
+        S::Goto(E::Const(t)) if c.selfn && full_for(*t).is_some() && (convention_for(*t).is_some() || overlay_entry(*t)) => {
             line(out, &full_boundary_call(c, *t, &ir::reg_name(14), full_for(*t).unwrap()));
             line(out, "exit!(x);");
         }
