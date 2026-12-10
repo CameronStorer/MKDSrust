@@ -1008,6 +1008,9 @@ impl Menu {
                     }
                 }
                 ui.checkbox(&mut self.settings.single_screen, "Single screen");
+                if self.settings.single_screen {
+                    ui.checkbox(&mut self.settings.single_screen_races, "Only in races, with the map over it (menus on both screens)");
+                }
                 ui.checkbox(
                     &mut self.settings.swap_screens,
                     "Swap screens (single: show touch screen)",
@@ -1163,6 +1166,11 @@ impl Menu {
             }
         }
     }
+    /// Nothing of the overlay shows this frame: [`Menu::paint`] would draw nothing.
+    pub fn paints_nothing(&self) -> bool {
+        self.output.as_ref().is_none_or(|output| output.shapes.is_empty())
+    }
+
     pub fn paint(
         &mut self,
         gpu: &Gpu,
@@ -1196,7 +1204,8 @@ impl Menu {
                 .update_buffers(&gpu.device, &gpu.queue, encoder, &jobs, &screen);
         // This UI has no custom paint callbacks, so it never returns auxiliary command buffers.
         debug_assert!(buffers.is_empty());
-        {
+        // Nothing to draw (the overlay is closed and shows no notice): no pass.
+        if !jobs.is_empty() {
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("F10 overlay"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

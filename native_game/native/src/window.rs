@@ -200,6 +200,14 @@ pub enum Frame {
 
 pub struct GpuFrame {
     pub snap: std::sync::Arc<RenderSnapshot>,
+    /// The split records, where the compositor asked the render worker for them (`gpu::compose::CPU_SPLITS`):
+    /// HUD spread, engine A, engine B.
+    pub splits: Option<(bool, recomp::gfx2d::Split, Option<(usize, recomp::gfx2d::Split)>)>,
+    /// With `splits`: the snapshot's [`RenderSnapshot::texture_memory`] and a number that changes when it does.
+    pub texture_memory: Option<(u64, Arc<(Vec<u8>, Vec<u8>)>)>,
+    /// The snapshot's polygons as triangles, where the 3D renderer asked the render worker for them
+    /// ([`crate::gpu::Geometry::wanted`]).
+    pub geometry: Option<crate::gpu::Geometry>,
 }
 
 #[derive(Default)]
@@ -421,6 +429,11 @@ impl Display {
         }
     }
 
+    /// `SingleScreen = Races`: one screen (with the map overlay) while racing, both screens otherwise.
+    pub fn single_in_races(&self) -> bool {
+        self.settings.single_screen && self.settings.single_screen_races
+    }
+
     /// The Combined layout is on: Widescreen mod, GPU renderer on an adapter that runs it (`gpu`).
     pub fn combined(&self, gpu: bool) -> bool {
         self.widescreen_mod && gpu && self.settings.renderer == mkds_builder::settings::Renderer::Gpu
@@ -455,6 +468,8 @@ pub fn run<T: Send + std::fmt::Debug>(title: &str, display: Display, emulation: 
         let worker = std::thread::Builder::new()
             .name("emulation".into())
             .spawn_scoped(scope, move || {
+                crate::above_normal_priority();
+                crate::keep_to_cores(crate::Role::Game);
                 // Close the window however the emulation ends, panics included.
                 struct Done(Arc<HostLink>);
                 impl Drop for Done {
@@ -1031,7 +1046,7 @@ fn physical_name(code: KeyCode) -> Option<&'static str> {
 /// overlays (low scales) have to shrink the touch screen and keep the chosen size.
 pub fn map_overlay(display: &Display, margin: u32, force: bool, scale: u32) -> Option<([u32; 4], u32, OverlayStyle)> {
     let s = &display.settings;
-    if !display.widescreen_mod || !(s.map_overlay || force) {
+    if !(display.widescreen_mod || display.single_in_races()) || !(s.map_overlay || force) {
         return None;
     }
     let style = if s.map_overlay_track { OverlayStyle::Track } else { OverlayStyle::Picture };
@@ -1146,15 +1161,16 @@ const PRESENT_WGSL: &str = r#"
 @group(0) @binding(1) var nearest: sampler;
 struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) @interpolate(flat) soft: u32 };
 // Instance 0: the whole texture (stacked screens); 1: its top half; 2: its bottom half (side by side).
-// Instances 3-5: the same with the Smooth filter.
+// Instances 3-5: the same with the Smooth filter. Instances 6-11: all of these upside down, for a target whose
+// rows run bottom to top (an OpenGL ES window's own framebuffer).
 @vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) instance: u32) -> Out {
     let part = instance % 3u;
     let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
     var o: Out;
     o.pos = vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
-    let v = 1.0 - p.y;
+    let v = select(1.0 - p.y, p.y, instance >= 6u);
     o.uv = vec2<f32>(p.x, select(select(0.5 + v * 0.5, v * 0.5, part == 1u), v, part == 0u));
-    o.soft = instance / 3u;
+    o.soft = (instance / 3u) % 2u;
     return o;
 }
 // Sharp (default): sharp bilinear. Every texel covers the same width on screen at any window size, crisp inside and
@@ -1201,12 +1217,14 @@ struct Presenter {
     pub(crate) shown: Vec<crate::arrange::Piece>,
     from: Vec<crate::arrange::Piece>,
     scene: Option<crate::arrange::Scene>,
+    /// A race is on screen (`SingleScreen = Races` lays the screens out differently for it).
+    race: bool,
     since: std::time::Instant,
     a_top: bool,
     split: Option<Vec<SplitView>>,
     /// `sdl`: the texture drawn last, for the host loop to put on the screen.
     #[cfg(feature = "sdl")]
-    shown_texture: Option<wgpu::Texture>,
+    shown_texture: Option<sdl::Shown>,
 }
 
 /// Where [`Presenter`] draws: the window's wgpu surface, or (`sdl`) a texture the SDL window copies to the screen.
@@ -1223,6 +1241,9 @@ enum Acquired {
     Surface(wgpu::SurfaceTexture),
     #[cfg(feature = "sdl")]
     Sdl(wgpu::Texture),
+    /// The window's own framebuffer ([`sdl::Screen::framebuffer`]): its rows run bottom to top.
+    #[cfg(feature = "sdl")]
+    SdlFramebuffer(wgpu::Texture),
 }
 
 impl Acquired {
@@ -1231,7 +1252,16 @@ impl Acquired {
             #[cfg(not(feature = "sdl"))]
             Acquired::Surface(t) => &t.texture,
             #[cfg(feature = "sdl")]
-            Acquired::Sdl(t) => t,
+            Acquired::Sdl(t) | Acquired::SdlFramebuffer(t) => t,
+        }
+    }
+
+    /// The target's rows run bottom to top: what is drawn into it is drawn upside down.
+    fn bottom_up(&self) -> bool {
+        match self {
+            #[cfg(feature = "sdl")]
+            Acquired::SdlFramebuffer(_) => true,
+            _ => false,
         }
     }
 }
@@ -1252,6 +1282,13 @@ impl Presenter {
     /// draw again). `what` names the display in an error.
     #[cfg_attr(feature = "sdl", allow(unused_variables))]
     fn acquire(&mut self, what: &str) -> Result<Option<Acquired>, String> {
+        self.acquire_for(what, false)
+    }
+
+    /// [`Presenter::acquire`]; `plain`: only the screens are drawn this frame, by the present pipeline, which can
+    /// draw upside down - so (`sdl`) straight into the window's framebuffer, sparing the copy of a whole screen.
+    fn acquire_for(&mut self, what: &str, plain: bool) -> Result<Option<Acquired>, String> {
+        let _ = (what, plain);
         let acquired = match &mut self.surface {
             #[cfg(not(feature = "sdl"))]
             Target::Surface(surface) => match surface.get_current_texture() {
@@ -1264,6 +1301,8 @@ impl Presenter {
                 }
                 other => return Err(format!("{what} failed: {other:?}")),
             },
+            #[cfg(feature = "sdl")]
+            Target::Sdl(screen) if plain => Acquired::SdlFramebuffer(screen.framebuffer(&self.gpu.device, &self.config)),
             #[cfg(feature = "sdl")]
             Target::Sdl(screen) => Acquired::Sdl(screen.texture(&self.gpu.device, &self.config)),
         };
@@ -1284,7 +1323,9 @@ impl Presenter {
             #[cfg(not(feature = "sdl"))]
             Acquired::Surface(t) => self.gpu.queue.present(t),
             #[cfg(feature = "sdl")]
-            Acquired::Sdl(t) => self.shown_texture = Some(t),
+            Acquired::Sdl(t) => self.shown_texture = Some(sdl::Shown::Texture(t)),
+            #[cfg(feature = "sdl")]
+            Acquired::SdlFramebuffer(_) => self.shown_texture = Some(sdl::Shown::Framebuffer),
         }
     }
 
@@ -1407,13 +1448,14 @@ impl Presenter {
             eprintln!("This graphics adapter cannot run the GPU renderer; the CPU finishes each frame (as --renderer software).");
         }
         let layout = Presenter::layout_for(config.width, config.height, &display, compute_ok, false);
-        let scale = display.scale.unwrap_or_else(|| layout.auto_scale());
+        // Auto: as sharp as the race's screen (the larger one when races alone are on one screen).
+        let scale = display.scale.unwrap_or_else(|| Presenter::layout_for(config.width, config.height, &display, compute_ok, true).auto_scale());
         eprintln!("Display: {} renderer at {scale}x, {}", gpu.adapter.get_info().name, if display.scale.is_none() { "Auto" } else { "fixed" });
         let menu = crate::menu::Menu::new(&window, &gpu, config.format, &display);
         Ok(Presenter {
             window, gpu, surface, config, screens, bind, bind_layout, sampler, pipeline, layout,
             rgba: vec![0; (W * H * 4) as usize], gpu_path: None, gpu_path_stale: false, scale, display, showing_gpu: false, compute_ok, menu,
-            pieces: None, shown: Vec::new(), from: Vec::new(), scene: None, since: std::time::Instant::now(), a_top: true, split: None,
+            pieces: None, shown: Vec::new(), from: Vec::new(), scene: None, race: false, since: std::time::Instant::now(), a_top: true, split: None,
             #[cfg(feature = "sdl")]
             shown_texture: None,
         })
@@ -1423,9 +1465,17 @@ impl Presenter {
         let margin = display.margin(compute_ok);
         if display.combined(compute_ok) {
             Layout::combined(width, height, margin, race)
+        } else if display.single_in_races() && !race {
+            let both = mkds_builder::settings::Settings { single_screen: false, ..display.settings.clone() };
+            Layout::configured(width, height, &both, margin)
         } else {
             Layout::configured(width, height, &display.settings, margin)
         }
+    }
+
+    /// Scale = Auto: as sharp as the race's screen (the larger one when races alone are on one screen).
+    fn auto_scale(&self) -> u32 {
+        Presenter::layout_for(self.config.width, self.config.height, &self.display, self.compute_ok, true).auto_scale()
     }
 
     /// The layout for frames the Combined layout does not draw (software frames keep the classic layouts).
@@ -1462,7 +1512,7 @@ impl Presenter {
         // (Sharp or Smooth is chosen per draw, see `PRESENT_WGSL`; the sampler stays linear.)
         self.display.settings = settings;
         self.resize(self.window.inner_size());
-        let scale = self.display.scale.unwrap_or_else(|| self.layout.auto_scale());
+        let scale = self.display.scale.unwrap_or_else(|| self.auto_scale());
         if scale != self.scale { self.scale = scale; self.gpu_path_stale = true; }
     }
 
@@ -1473,12 +1523,12 @@ impl Presenter {
         self.config.width = size.width;
         self.config.height = size.height;
         self.surface.configure(&self.gpu.device, &self.config);
-        self.layout = Presenter::layout_for(size.width, size.height, &self.display, self.compute_ok, self.scene == Some(crate::arrange::Scene::Race));
+        self.layout = Presenter::layout_for(size.width, size.height, &self.display, self.compute_ok, self.race);
         if self.gpu_path.as_ref().is_some_and(|(r, _, _)| r.margin() != self.layout.margin) {
             self.gpu_path_stale = true; // rebuilt at the new width with the next frame
         }
-        if self.display.scale.is_none() && self.layout.auto_scale() != self.scale {
-            self.scale = self.layout.auto_scale();
+        if self.display.scale.is_none() && self.auto_scale() != self.scale {
+            self.scale = self.auto_scale();
             self.gpu_path_stale = true; // rebuilt at the new scale with the next frame
         }
     }
@@ -1509,12 +1559,19 @@ impl Presenter {
             return self.draw_split(frame,link,guests);
         }
         if self.split.take().is_some() { self.gpu_path=None; self.scene=None; self.shown.clear(); }
-        let frame = match frame {
+        let race = crate::arrange::Scene::of(link.phase.load(Ordering::Acquire)) == crate::arrange::Scene::Race;
+        if race != self.race {
+            self.race = race;
+            if self.display.single_in_races() {
+                self.layout = Presenter::layout_for(self.config.width, self.config.height, &self.display, self.compute_ok, race);
+            }
+        }
+        let mut frame = match frame {
             // Adapters without compute keep the complete software renderer.
             Some(Frame::Gpu(f)) if !self.compute_ok => Some(Frame::Pixels(f.snap.screens())),
             other => other,
         };
-        if let Some(Frame::Gpu(f)) = &frame {
+        if let Some(Frame::Gpu(f)) = &mut frame {
             if std::mem::take(&mut self.gpu_path_stale) {
                 self.gpu_path = None;
             }
@@ -1539,7 +1596,10 @@ impl Presenter {
             let (renderer, compositor, _) = self.gpu_path.as_mut().unwrap();
             compositor.set_combined(&self.gpu, combined);
             let overlay = map_overlay(&self.display, self.layout.margin, self.layout.force_overlay, compositor.scale());
-            compositor.set_overlay(if combined && scene != crate::arrange::Scene::Race { None } else { overlay });
+            let both = combined || self.display.single_in_races();
+            compositor.set_overlay(if both && scene != crate::arrange::Scene::Race { None } else { overlay });
+            // A race on one screen shows the other only as the small map: its 2D records are made on alternate frames.
+            compositor.set_small_b(self.display.single_in_races() && scene == crate::arrange::Scene::Race && f.snap.a_top());
             // Widescreen races: the HUD's left and right parts move against the edges of the wider screen.
             // Only while the race clock runs: the course flyover's name banner and the like stay whole.
             let racing = link.phase.load(Ordering::Acquire) & crate::arrange::RACING != 0;
@@ -1552,9 +1612,10 @@ impl Presenter {
             link.visibility_view.store(if scene==crate::arrange::Scene::Race {
                 zoom | (renderer.margin()<<8)
             } else {0},Ordering::Release);
-            let layer = renderer.render(&self.gpu, &f.snap);
+            let geometry = f.geometry.take();
+            let layer = renderer.render_prepared(&self.gpu, &f.snap, f.texture_memory.as_ref().map(|(n, m)| (*n, &**m)), geometry);
             let start = std::time::Instant::now();
-            compositor.render_raw(&self.gpu, &f.snap, layer);
+            compositor.render_raw_prepared(&self.gpu, &f.snap, f.splits.take(), layer);
             let took = start.elapsed();
             let mut stats = link.gpu_2d_stats.lock().unwrap();
             stats.0 += took;
@@ -1574,8 +1635,12 @@ impl Presenter {
                 self.screens.size(),
             );
         }
-        let Some(surface_texture) = self.acquire("Display")? else { return Ok(()) };
+        let plain = !self.combined_active() && self.menu.paints_nothing();
+        let Some(surface_texture) = self.acquire_for("Display", plain)? else { return Ok(()) };
         let target_size=[surface_texture.texture().width(),surface_texture.texture().height()];
+        // Upside down in a bottom-up target: the rows of the picture, and where each screen goes.
+        let (upside_down, height) = (6 * surface_texture.bottom_up() as u32, target_size[1] as f64);
+        let place = |r: Rect| if upside_down != 0 { Rect { y: height - r.y - r.h, ..r } } else { r };
         let view = surface_texture.texture().create_view(&Default::default());
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         {
@@ -1601,8 +1666,20 @@ impl Presenter {
                 pass.set_bind_group(0, bind, &[]);
                 for (part, r) in [(1u32, l.top), (2, l.bottom)] {
                     if r.w < 1.0 || r.h < 1.0 { continue; }
+                    let r = place(r);
                     pass.set_viewport(r.x as f32, r.y as f32, r.w as f32, r.h as f32, 0.0, 1.0);
-                    let instance = part + 3 * self.display.smooth as u32;
+                    let instance = part + 3 * self.display.smooth as u32 + upside_down;
+                    pass.draw(0..3, instance..instance + 1);
+                }
+                // Software frames have no compositor to lay the map over a race's single screen: the touch screen is
+                // drawn again, small and opaque, in the same corner.
+                if !self.showing_gpu && self.race && self.display.single_in_races() && self.display.settings.map_overlay {
+                    let t = if l.top.w >= 1.0 { l.top } else { l.bottom };
+                    let h = (t.h * self.display.settings.map_overlay_size.clamp(25, 75) as f64 / 100.0).floor();
+                    let (w, inset) = (h * 256.0 / 192.0, (t.h * 4.0 / 192.0).floor());
+                    let r = place(Rect { x: t.x + t.w - w - inset, y: t.y + t.h - h - inset, w, h });
+                    pass.set_viewport(r.x as f32, r.y as f32, r.w as f32, r.h as f32, 0.0, 1.0);
+                    let instance = 2 + 3 * self.display.smooth as u32 + upside_down;
                     pass.draw(0..3, instance..instance + 1);
                 }
             }

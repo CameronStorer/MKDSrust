@@ -25,6 +25,8 @@ pub enum Layout {
 pub struct Settings {
     pub vsync: bool,
     pub single_screen: bool,
+    /// With `single_screen`: only races are on one screen; menus and results show both (`SingleScreen = Races`).
+    pub single_screen_races: bool,
     pub swap_screens: bool,
     pub gap: u32,
     pub window_size: u32,
@@ -90,7 +92,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            vsync: true, single_screen: false, swap_screens: false, gap: 0,
+            vsync: true, single_screen: false, single_screen_races: false, swap_screens: false, gap: 0,
             window_size: 2, fps: false, fps_position: 0, frame_limiter: true,
             speed: 100, volume: 100, mute: false, deadzone: 50, touch_mouse: true, verbose: false,
             touch_controls: TouchControls::Auto, touch_size: 100, touch_opacity: 45, orientation: Orientation::Auto,
@@ -232,7 +234,10 @@ impl Settings {
             let bad = |what: &str| format!("line {n}: {what}, not `{value}`");
             match key.as_str() {
                 "vsync" => s.vsync = yes_no(value).ok_or_else(|| bad("Vsync must be Yes or No"))?,
-                "singlescreen" => s.single_screen = yes_no(value).ok_or_else(|| bad("SingleScreen must be Yes or No"))?,
+                "singlescreen" => {
+                    s.single_screen_races = value.eq_ignore_ascii_case("races");
+                    s.single_screen = s.single_screen_races || yes_no(value).ok_or_else(|| bad("SingleScreen must be Yes, No or Races"))?;
+                }
                 "swapscreens" => s.swap_screens = yes_no(value).ok_or_else(|| bad("SwapScreens must be Yes or No"))?,
                 "fps" => s.fps = yes_no(value).ok_or_else(|| bad("FPS must be Yes or No"))?,
                 "framelimiter" => s.frame_limiter = yes_no(value).ok_or_else(|| bad("FrameLimiter must be Yes or No"))?,
@@ -388,7 +393,10 @@ impl Settings {
             path(&self.dump_textures),
         );
         let yn = |v| if v { "Yes" } else { "No" };
-        text += &format!("\nVsync = {}\nSingleScreen = {}\nSwapScreens = {}\nGap = {}\nWindowSize = {}\nFPS = {}\nFPSPosition = {}\nFrameLimiter = {}\nSpeed = {}\nVolume = {}\nMute = {}\nDeadzone = {}\nTouchMouse = {}\nVerbose = {}\n\
+        text += &format!("\nVsync = {}\n\
+             # SingleScreen = Yes shows only the top screen (SwapScreens = Yes: only the touch screen).\n\
+             # Races: one screen while racing, with the map over it if MapOverlay = Yes; menus and results on both.\n\
+             SingleScreen = {}\nSwapScreens = {}\nGap = {}\nWindowSize = {}\nFPS = {}\nFPSPosition = {}\nFrameLimiter = {}\nSpeed = {}\nVolume = {}\nMute = {}\nDeadzone = {}\nTouchMouse = {}\nVerbose = {}\n\
              \n# TestSave = Yes plays a separate copy of your save with everything unlocked (F10 > System); No: your save.\n\
              TestSave = {}\n\
              # AchievementPopups = No hides the notice when an achievement is earned (F10 > Achievements).\n\
@@ -397,7 +405,7 @@ impl Settings {
              Accuracy = {}\n\
              # Online play: the DNS address of another Nintendo WFC replacement server; empty = WiiLink WFC.\n\
              WfcDns = {}\n",
-            yn(self.vsync), yn(self.single_screen), yn(self.swap_screens), self.gap, self.window_size,
+            yn(self.vsync), if self.single_screen && self.single_screen_races { "Races" } else { yn(self.single_screen) }, yn(self.swap_screens), self.gap, self.window_size,
             yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose), yn(self.test_save), yn(self.achievement_popups), yn(self.accuracy),
             self.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default());
         text += &format!(
@@ -528,7 +536,11 @@ mod tests {
         let text = "Vsync=off\nSingleScreen=yes\nSwapScreens=yes\nGap=32\nWindowSize=3\nFPS=yes\nFPSPosition=3\nFrameLimiter=no\nSpeed=200\nVolume=42\nMute=yes\nDeadzone=25\nTouchMouse=no\nVerbose=yes\nFuturePreference=1";
         let s = Settings::parse(text).unwrap();
         assert!(!s.vsync && s.single_screen && s.swap_screens && s.fps && s.mute && s.verbose);
-        assert!(!s.frame_limiter && !s.touch_mouse);
+        assert!(!s.frame_limiter && !s.touch_mouse && !s.single_screen_races);
+        let races = Settings::parse("SingleScreen = races").unwrap();
+        assert!(races.single_screen && races.single_screen_races);
+        assert!(races.to_text().contains("\nSingleScreen = Races\n"));
+        assert_eq!(Settings::parse(&races.to_text()).unwrap(), races);
         assert_eq!((s.gap,s.window_size,s.fps_position,s.speed,s.volume,s.deadzone),(32,3,3,200,42,25));
         assert_eq!(Settings::parse(&s.to_text()).unwrap(),s);
         for text in ["Speed=0", "Volume=101", "Deadzone=100", "Gap=193", "WindowSize=0", "FPSPosition=4"] { assert!(Settings::parse(text).is_err(), "{text}"); }

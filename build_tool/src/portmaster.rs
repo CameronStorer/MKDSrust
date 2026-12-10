@@ -10,7 +10,7 @@
 use crate::build::{self, mirror, use_checkout_runtime};
 use mkds_builder::controls::{self, Controls};
 use mkds_builder::rom::{BuildError, err};
-use mkds_builder::settings::Settings;
+use mkds_builder::settings::{Layout, Settings};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -83,9 +83,19 @@ fn cross_gcc() -> Result<PathBuf, BuildError> {
 pub fn handheld_settings() -> Settings {
     let mut s = Settings::first_time();
     s.fullscreen = true;
-    // One screen: the top screen fills the display, and in races the bottom screen's map is laid over it.
+    // Menus need both screens (their buttons are on the touch screen): side by side. Races fill the display with
+    // the top screen, and the bottom screen's map is laid over it.
+    s.layout = Layout::SideBySide;
     s.single_screen = true;
+    s.single_screen_races = true;
+    // The DS's own resolution: handheld graphics chips draw far fewer frames at the sharper scales Auto picks
+    // (a PowerVR GE8300 keeps a race at 58-60 frames a second at 1).
+    s.scale = Some(1);
     s.map_overlay = true;
+    s.map_overlay_size = 30; // clear of the kart
+    // Handheld displays are 16:9 or close: the Widescreen mod fills them in races (more of the track at the sides).
+    s.mods = Some(vec!["widescreen".into()]);
+    s.widescreen = mkds_builder::settings::Widescreen::W16x9;
     s
 }
 
@@ -181,6 +191,13 @@ pub fn package(opts: &Options, log: &mut dyn FnMut(String)) -> Result<PathBuf, B
     // 8 GB to compile; split, it needs under 6 GB. MKDS_DIRECT_CODEGEN_UNITS=1 restores the PC build's setting.
     let units = std::env::var("MKDS_DIRECT_CODEGEN_UNITS").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(16).max(1);
     cmd.arg("--config").arg(format!("profile.release.package.direct.codegen-units={units}"));
+    // The hardware side (`recomp`) and the host (`mkds_native`) are small next to the game code and hold the hottest
+    // loops: one codegen unit each lets their own functions inline into one another. Tuned for the Cortex-A53/A55
+    // class of core every PortMaster handheld has.
+    for package in ["recomp", "mkds_native"] {
+        cmd.arg("--config").arg(format!("profile.release.package.{package}.codegen-units=1"));
+    }
+    cmd.env("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS", "-Ctarget-cpu=cortex-a53");
     if opts.offline {
         cmd.arg("--offline");
     }
@@ -239,7 +256,8 @@ mod tests {
     #[test]
     fn handheld_defaults_start_full_screen_on_one_screen_with_the_pause_menu_on_guide() {
         let s = Settings::parse(&handheld_settings().to_text()).unwrap();
-        assert!(s.fullscreen && s.single_screen && s.map_overlay);
+        assert!(s.fullscreen && s.single_screen && s.single_screen_races && s.map_overlay);
+        assert_eq!(s.layout, Layout::SideBySide);
         let c = Controls::parse(&handheld_controls().to_text()).unwrap();
         assert!(c.pad[controls::QUIT].contains(&controls::pad_index("Guide").unwrap()));
         assert!(c.pad[controls::QUIT].contains(&controls::pad_index("RightStick").unwrap()));

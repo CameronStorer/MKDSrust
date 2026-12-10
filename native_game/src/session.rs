@@ -35,6 +35,14 @@ pub struct Session<'a> {
     /// Continue into the next lifted block within a slice (default). Off: every call, return or
     /// computed jump ends the slice, as before 2026-10-15 (finer CPU interleaving, much slower).
     pub chain: bool,
+    /// The most ARM9 instructions in one slice once the game's time is frame-event time (32, as before it).
+    /// Between slices the interrupts are looked at and the hardware
+    /// brought up to date, which costs more than a short slice's own code: a slow host may take longer slices
+    /// there ([`crate::machine::Machine::event_time`]): a slice then only decides
+    /// how soon an interrupt the code itself raised is taken, and 128 makes the game's busiest stretches (loading
+    /// between screens) a third shorter on a handheld. Much longer ones delay those interrupts enough to cost
+    /// drawn frames in a race.
+    pub slice: u32,
     overlay_windows: Vec<(u32, u64, &'static str)>,
     /// Native functions checked against their translations on every call ([`Session::enable_shadow`]).
     pub shadow: Option<crate::shadow::Shadow>,
@@ -130,6 +138,7 @@ impl<'a> Session<'a> {
             resident_overlays: Vec::new(),
             residency_rechecks: 0,
             chain: true,
+            slice: 32,
             overlay_windows: Vec::new(),
             shadow: None,
             fibers: std::env::var_os("MKDS_FIBERS").map(|_| fibered::Fibers::new(entry)),
@@ -226,10 +235,11 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// Advance at most 32 ARM9 instructions, keeping the boot-time PXI handshake interleaved.
+    /// Advance at most [`Session::slice`] ARM9 instructions, keeping the boot-time PXI handshake interleaved.
     pub fn step(&mut self, limit: u32) -> Result<u32, String> {
         if let Some(a) = &mut self.machine.arm7 { a.s.periph.backup.poll_save(); }
-        let limit = limit.min(32);
+        // Longer slices only once time no longer follows the instruction count (see `slice`).
+        let limit = limit.min(if self.machine.event_time() { self.slice } else { 32 });
         if limit == 0 {
             return Ok(0);
         }
@@ -513,6 +523,12 @@ impl<'a> Session<'a> {
     /// As [`Session::render_snapshot`], shared instead of copied where possible.
     pub fn render_snapshot_shared(&mut self) -> std::sync::Arc<crate::machine::RenderSnapshot> {
         self.machine.render_snapshot_shared()
+    }
+
+    /// As [`Session::render_snapshot_shared`], leaving the ordering of the polygon list to the caller's
+    /// renderer thread ([`crate::machine::FrameJob::finish`]).
+    pub fn render_job(&mut self) -> crate::machine::FrameJob {
+        self.machine.render_job()
     }
 
     /// Both physical screens, top then bottom, packed 0x00RRGGBB for the native window.

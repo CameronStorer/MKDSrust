@@ -129,6 +129,13 @@ fn run() -> Result<(), String> {
     for path in &files {
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         let snap = RenderSnapshot::decode(&std::fs::read(path).map_err(|e| e.to_string())?)?;
+        // MKDS_COMPARE_THREADED=n: the software renderer on n threads must draw what it draws on one.
+        if let Some(threads) = std::env::var("MKDS_COMPARE_THREADED").ok().and_then(|v| v.parse::<usize>().ok()) {
+            if snap.screens_threaded(threads).pixels != snap.screens() {
+                return Err(format!("{name}: the software renderer on {threads} threads differs"));
+            }
+            continue;
+        }
         if let (Some(out), true) = (&images, dump) {
             let mut screens = snap.screens();
             carry[0].apply(&snap, &mut screens);
@@ -154,7 +161,16 @@ fn run() -> Result<(), String> {
             c.render_raw(g, &snap, &texture);
             raw_2d += start.elapsed();
             uploaded += c.uploaded_2d();
-            let records = c.split_differences(g, &a, &b);
+            // MKDS_COMPARE_SPREAD: the records of a widescreen race's HUD split (the screens then differ: no margin)
+            let spread = std::env::var_os("MKDS_COMPARE_SPREAD").is_some();
+            let records = if spread {
+                c.force_hud_spread();
+                c.render_raw(g, &snap, &texture);
+                let (a, b) = snap.splits_spread(true, 3);
+                c.split_differences(g, &a, &b)
+            } else {
+                c.split_differences(g, &a, &b)
+            };
             let actual = g.read_rgba(c.output());
             let diff = Diff::of(&soft, &actual);
             let mut screens: Vec<_> = snap.screens().into_iter().map(|p| p << 8 | 255).collect();

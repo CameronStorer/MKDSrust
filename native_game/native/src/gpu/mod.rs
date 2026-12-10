@@ -7,7 +7,7 @@ pub mod three_d;
 pub mod two_d;
 
 pub use compose::Compositor;
-pub use three_d::Renderer3d;
+pub use three_d::{Geometry, Renderer3d};
 
 /// Packed `0xRRGGBBAA`, the software renderer's pixel format.
 pub type Rgba = u32;

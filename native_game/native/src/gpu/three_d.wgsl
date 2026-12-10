@@ -39,42 +39,47 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var stencil = false;
     var epoch = 0u;
     for (var index = bins[tile]; index < bins[tile + 1u]; index++) {
-        let tri = triangles[bins[index]];
-        let attr = tri.flags.x;
+        let ti = bins[index];
+        let flags = triangles[ti].flags;
+        let attr = flags.x;
         let shadow = ((attr >> 4u) & 3u) == 3u;
         let id = (attr >> 24u) & 63u;
-        if tri.flags.w != epoch { epoch = tri.flags.w; stencil = false; }
+        if flags.w != epoch { epoch = flags.w; stencil = false; }
         let basis = vec3<f32>(1.0, pixel);
-        if min(dot(tri.edges[0].xyz, basis), min(dot(tri.edges[1].xyz, basis), dot(tri.edges[2].xyz, basis))) < -1e-9 { continue; }
-        let z = tri.a.pos.z + pixel.x * tri.b.pos.z + pixel.y * tri.c.pos.z;
+        if min(dot(triangles[ti].edges[0].xyz, basis), min(dot(triangles[ti].edges[1].xyz, basis), dot(triangles[ti].edges[2].xyz, basis))) < -1e-9 { continue; }
+        let z = triangles[ti].a.pos.z + pixel.x * triangles[ti].b.pos.z + pixel.y * triangles[ti].c.pos.z;
         let depth_pass = z < depth || ((attr & (1u << 14u)) != 0u && abs(z - depth) <= 0.0001);
         if shadow && id == 0u { stencil = stencil || !depth_pass; continue; }
         if !depth_pass || (shadow && (!stencil || opaque_id == id)) { continue; }
-        let iw = tri.a.pos.w + pixel.x * tri.b.pos.w + pixel.y * tri.c.pos.w;
+        let iw = triangles[ti].a.pos.w + pixel.x * triangles[ti].b.pos.w + pixel.y * triangles[ti].c.pos.w;
         if iw <= 0.0 { continue; }
-        var rgb = (tri.a.color.xyz + pixel.x * tri.b.color.xyz + pixel.y * tri.c.color.xyz) / iw;
+        var rgb = (triangles[ti].a.color.xyz + pixel.x * triangles[ti].b.color.xyz + pixel.y * triangles[ti].c.color.xyz) / iw;
         var alpha = f32((attr >> 16u) & 31u) / 31.0;
-        let reg = tri.flags.y;
+        // Opaque is decided on the integers: a GPU may divide inexactly, and 31/31 or 255/255 just under 1 would
+        // send every opaque polygon down the translucent path (which draws one polygon per ID).
+        var opaque = ((attr >> 16u) & 31u) == 31u;
+        let reg = flags.y;
         if ((reg >> 26u) & 7u) != 0u {
-            let coord = (tri.a.uv.xy + pixel.x * tri.b.uv.xy + pixel.y * tri.c.uv.xy) / iw;
+            let coord = (triangles[ti].a.uv.xy + pixel.x * triangles[ti].b.uv.xy + pixel.y * triangles[ti].c.uv.xy) / iw;
             let uv = vec2<i32>(floor(coord));
             let width = 8u << ((reg >> 20u) & 7u); let height = 8u << ((reg >> 23u) & 7u);
             let x = wrap(uv.x, i32(width), (reg & (1u << 16u)) != 0u, (reg & (1u << 18u)) != 0u);
             let y = wrap(uv.y, i32(height), (reg & (1u << 17u)) != 0u, (reg & (1u << 19u)) != 0u);
-            let factor = u32(tri.a.uv.z);
-            var at = tri.flags.z + y * width + x;
+            let factor = u32(triangles[ti].a.uv.z);
+            var at = flags.z + y * width + x;
             if factor > 1u {
                 let sub = vec2<u32>(floor(fract(coord) * f32(factor)));
                 let sx = replacement_axis(uv.x, x, sub.x, width, factor, (reg & (1u << 16u)) != 0u, (reg & (1u << 18u)) != 0u);
                 let sy = replacement_axis(uv.y, y, sub.y, height, factor, (reg & (1u << 17u)) != 0u, (reg & (1u << 19u)) != 0u);
-                at = tri.flags.z + sy * width * factor + sx;
+                at = flags.z + sy * width * factor + sx;
             }
-            let t = unpack(textureLoad(texels, vec2<i32>(i32(at & 1023u), i32((at >> 10u) & 1023u)), i32(at >> 20u), 0).r);
-            if t.a == 0.0 { continue; }
+            let texel = textureLoad(texels, vec2<i32>(i32(at & 1023u), i32((at >> 10u) & 1023u)), i32(at >> 20u), 0).r;
+            if (texel & 255u) == 0u { continue; }
+            let t = unpack(texel);
             if ((attr >> 4u) & 3u) == 1u || shadow { rgb = t.rgb * t.a + rgb * (1.0 - t.a); }
-            else { rgb *= t.rgb; alpha *= t.a; }
+            else { rgb *= t.rgb; alpha *= t.a; opaque = opaque && (texel & 255u) == 255u; }
         }
-        if alpha < 1.0 {
+        if !opaque {
             if translucent_id == id { continue; }
             translucent_id = id;
             if color.a != 0.0 { rgb = rgb * alpha + color.rgb * (1.0 - alpha); }

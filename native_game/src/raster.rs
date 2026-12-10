@@ -126,32 +126,96 @@ pub fn hardware_order(polys: &mut [Polygon], viewport: [u8; 4], swap_param: u32)
     if order.iter().enumerate().all(|(n, &i)| n == i) {
         return;
     }
-    let sorted: Vec<Polygon> = order.iter().map(|&i| polys[i].clone()).collect();
-    polys.clone_from_slice(&sorted);
+    // In place (the list is large): place n takes the polygon `order[n]`, followed to where earlier swaps left it.
+    for n in 0..order.len() {
+        let mut from = order[n];
+        while from < n {
+            from = order[from];
+        }
+        polys.swap(n, from);
+    }
+}
+
+/// The decoded textures of a frame's polygons, by (TEXIMAGE_PARAM, palette base).
+pub type Textures = HashMap<(u32, u32), (TexParams, Vec<u32>)>;
+
+/// Decodes the textures the drawn polygons of `polys` use (wireframe and degenerate ones use none), on `threads`
+/// threads.
+pub fn decode_textures(polys: &[Polygon], tex: &[u8], pal: &[u8], threads: usize) -> Textures {
+    let mut keys: Vec<(u32, u32)> = polys
+        .iter()
+        .filter(|p| (p.attr >> 16) & 31 != 0 && p.verts.len() >= 3 && TexParams::from_reg(p.tex_param).format != 0)
+        .map(|p| (p.tex_param, p.pltt_base))
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let decoded = crate::gfx2d::in_bands(keys.len(), threads, |i| {
+        let tp = TexParams::from_reg(keys[i].0);
+        (tp, decode(&tp, keys[i].1, tex, pal))
+    });
+    keys.into_iter().zip(decoded).collect()
 }
 
 /// Renders `polys` into a frame cleared to `clear` (packed `0xRRGGBBAA`).
 pub fn render(polys: &[Polygon], viewport: [u8; 4], tex: &[u8], pal: &[u8], clear: u32) -> Frame {
-    let mut f = Frame { color: vec![clear; W * H], depth: vec![f64::INFINITY; W * H] };
-    let mut stencil = vec![false; W * H];
-    let mut opaque_id = vec![0u8; W * H];
-    // 0xff means no translucent fragment has been written since the last opaque one.
-    let mut translucent_id = vec![0xffu8; W * H];
+    render_rows(polys, viewport, &decode_textures(polys, tex, pal, 1), clear, 0..H)
+}
+
+/// A screen-space vertex: x right, y down, depth 0..1, and 1/w with the attributes already divided by w.
+struct S {
+    x: f64,
+    y: f64,
+    z: f64,
+    iw: f64,
+    r: f64,
+    g: f64,
+    b: f64,
+    s: f64,
+    t: f64,
+}
+
+/// One polygon ready to rasterize: everything [`render`] works out per polygon, done once for all bands of rows.
+pub struct Prepared<'a> {
+    /// This polygon starts a new group of shadow masks: the stencil is cleared before it.
+    clear_stencil: bool,
+    /// The clipped polygon on screen (a fan around the first vertex); empty when nothing of it is drawn.
+    scr: Vec<S>,
+    poly_alpha: f64,
+    shadow: bool,
+    mask: bool,
+    id: u8,
+    texels: Option<&'a (TexParams, Vec<u32>)>,
+    decal: bool,
+    write_trans_depth: bool,
+    depth_equal: bool,
+}
+
+/// The per-polygon work of [`render`] for a frame's polygons, in their order.
+pub fn prepare<'a>(polys: &[Polygon], viewport: [u8; 4], cache: &'a Textures) -> Vec<Prepared<'a>> {
+    let mut out = Vec::with_capacity(polys.len());
     let mut previous_mask = false;
-    let mut cache: HashMap<(u32, u32), (TexParams, Vec<u32>)> = HashMap::new();
     let (x1, y1, x2, y2) = (viewport[0] as f64, viewport[1] as f64, viewport[2] as f64, viewport[3] as f64);
     for p in polys {
         let alpha_field = (p.attr >> 16) & 31;
         if alpha_field == 0 || p.verts.len() < 3 {
             continue; // wireframe polygons are not drawn
         }
-        let poly_alpha = alpha_field as f64 / 31.0;
         let shadow = (p.attr >> 4) & 3 == 3;
         let id = ((p.attr >> 24) & 63) as u8;
         let mask = shadow && id == 0;
-        if mask && !previous_mask {
-            stencil.fill(false);
-        }
+        let tp = TexParams::from_reg(p.tex_param);
+        let mut prepared = Prepared {
+            clear_stencil: mask && !previous_mask,
+            scr: Vec::new(),
+            poly_alpha: alpha_field as f64 / 31.0,
+            shadow,
+            mask,
+            id,
+            texels: cache.get(&(p.tex_param, p.pltt_base)).filter(|_| tp.format != 0),
+            decal: (p.attr >> 4) & 3 == 1 || shadow,
+            write_trans_depth: p.attr & (1 << 11) != 0,
+            depth_equal: p.attr & (1 << 14) != 0,
+        };
         previous_mask = mask;
         let verts: Vec<V> = p
             .verts
@@ -169,63 +233,92 @@ pub fn render(polys: &[Polygon], viewport: [u8; 4], tex: &[u8], pal: &[u8], clea
             })
             .collect();
         let clipped = clip_near(&verts);
-        if clipped.len() < 3 {
-            continue;
+        if clipped.len() >= 3 {
+            // screen space: x right, y down; depth 0..1; keep 1/w for perspective correction
+            let scr: Vec<S> = clipped
+                .iter()
+                .map(|v| {
+                    let nx = v.x / v.w;
+                    let ny = v.y / v.w;
+                    let nz = v.z / v.w;
+                    let iw = 1.0 / v.w;
+                    S {
+                        x: x1 + (nx + 1.0) * 0.5 * (x2 - x1 + 1.0),
+                        y: 191.0 - (y1 + (ny + 1.0) * 0.5 * (y2 - y1 + 1.0)),
+                        z: (nz + 1.0) * 0.5,
+                        iw,
+                        r: v.r * iw,
+                        g: v.g * iw,
+                        b: v.b * iw,
+                        s: v.s * iw,
+                        t: v.t * iw,
+                    }
+                })
+                .collect();
+            // winding in console orientation (y up): positive = counter-clockwise = front face
+            let area: f64 = (0..scr.len()).map(|i| {
+                let (a, b) = (&scr[i], &scr[(i + 1) % scr.len()]);
+                a.x * b.y - b.x * a.y
+            }).sum::<f64>()
+                * -0.5; // y is flipped, so negate
+            let render_back = p.attr & (1 << 6) != 0;
+            let render_front = p.attr & (1 << 7) != 0;
+            if !((area > 0.0 && !render_front) || (area < 0.0 && !render_back) || area == 0.0) {
+                prepared.scr = scr;
+            }
         }
-        // screen space: x right, y down; depth 0..1; keep 1/w for perspective correction
-        struct S {
-            x: f64,
-            y: f64,
-            z: f64,
-            iw: f64,
-            r: f64,
-            g: f64,
-            b: f64,
-            s: f64,
-            t: f64,
+        if prepared.clear_stencil || !prepared.scr.is_empty() {
+            out.push(prepared);
         }
-        let scr: Vec<S> = clipped
-            .iter()
-            .map(|v| {
-                let nx = v.x / v.w;
-                let ny = v.y / v.w;
-                let nz = v.z / v.w;
-                let iw = 1.0 / v.w;
-                S {
-                    x: x1 + (nx + 1.0) * 0.5 * (x2 - x1 + 1.0),
-                    y: 191.0 - (y1 + (ny + 1.0) * 0.5 * (y2 - y1 + 1.0)),
-                    z: (nz + 1.0) * 0.5,
-                    iw,
-                    r: v.r * iw,
-                    g: v.g * iw,
-                    b: v.b * iw,
-                    s: v.s * iw,
-                    t: v.t * iw,
-                }
-            })
-            .collect();
-        // winding in console orientation (y up): positive = counter-clockwise = front face
-        let area: f64 = (0..scr.len()).map(|i| {
-            let (a, b) = (&scr[i], &scr[(i + 1) % scr.len()]);
-            a.x * b.y - b.x * a.y
-        }).sum::<f64>()
-            * -0.5; // y is flipped, so negate
-        let render_back = p.attr & (1 << 6) != 0;
-        let render_front = p.attr & (1 << 7) != 0;
-        if (area > 0.0 && !render_front) || (area < 0.0 && !render_back) || area == 0.0 {
-            continue;
+    }
+    out
+}
+
+/// Scanlines `rows` of [`render`]'s frame (`color` and `depth` hold those rows only). Every pixel's result depends on
+/// that pixel alone, so bands of rows can be rendered apart, on several threads, and joined.
+pub fn render_rows(polys: &[Polygon], viewport: [u8; 4], cache: &Textures, clear: u32, rows: std::ops::Range<usize>) -> Frame {
+    render_prepared(&prepare(polys, viewport, cache), clear, rows)
+}
+
+/// The columns of row `sy` (a pixel centre) that can pass the coverage test of a triangle whose barycentric weights
+/// at column centre `sx0` are `at` and change by `step` per column: `min_x..=max_x` narrowed to where no weight is
+/// clearly below the test's bound. Two columns of slack on each side cover the rounding of this estimate, so every
+/// pixel the exact test would accept is still visited (and tested exactly).
+fn span(at: [f64; 3], step: [f64; 3], min_x: usize, max_x: usize) -> (usize, usize) {
+    let (mut lo, mut hi) = (min_x as f64, max_x as f64);
+    for (l, d) in at.into_iter().zip(step) {
+        // Columns from min_x at which this weight reaches the bound.
+        let cross = (-1e-9 - l) / d;
+        if !cross.is_finite() || d.abs() < 1e-12 {
+            continue; // (nearly) constant along the row: the exact test decides
         }
-        let tp = TexParams::from_reg(p.tex_param);
-        let textured = tp.format != 0;
-        let key = (p.tex_param, p.pltt_base);
-        if textured && !cache.contains_key(&key) {
-            cache.insert(key, (tp, decode(&tp, p.pltt_base, tex, pal)));
+        if d > 0.0 {
+            lo = lo.max(min_x as f64 + cross.floor() - 2.0);
+        } else {
+            hi = hi.min(min_x as f64 + cross.ceil() + 2.0);
         }
-        let texels = cache.get(&key).filter(|_| textured);
-        let decal = (p.attr >> 4) & 3 == 1 || shadow;
-        let write_trans_depth = p.attr & (1 << 11) != 0;
-        let depth_equal = p.attr & (1 << 14) != 0;
-        for k in 1..scr.len() - 1 {
+    }
+    if lo > hi {
+        return (1, 0);
+    }
+    (lo.max(min_x as f64) as usize, hi.min(max_x as f64) as usize)
+}
+
+/// [`render_rows`] from [`prepare`]d polygons.
+pub fn render_prepared(polys: &[Prepared<'_>], clear: u32, rows: std::ops::Range<usize>) -> Frame {
+    let pixels = W * rows.len();
+    let mut f = Frame { color: vec![clear; pixels], depth: vec![f64::INFINITY; pixels] };
+    let mut stencil = vec![false; pixels];
+    let mut opaque_id = vec![0u8; pixels];
+    // 0xff means no translucent fragment has been written since the last opaque one.
+    let mut translucent_id = vec![0xffu8; pixels];
+    for p in polys {
+        if p.clear_stencil {
+            stencil.fill(false);
+        }
+        let Prepared { scr, poly_alpha, shadow, mask, id, texels, decal, write_trans_depth, depth_equal, .. } = p;
+        let (poly_alpha, shadow, mask, id, decal, write_trans_depth, depth_equal) = (*poly_alpha, *shadow, *mask, *id, *decal, *write_trans_depth, *depth_equal);
+        for k in 1..scr.len().max(1) - 1 {
             let (a, b, c) = (&scr[0], &scr[k], &scr[k + 1]);
             let det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
             if det.abs() < 1e-9 {
@@ -233,11 +326,20 @@ pub fn render(polys: &[Polygon], viewport: [u8; 4], tex: &[u8], pal: &[u8], clea
             }
             let min_x = a.x.min(b.x).min(c.x).floor().max(0.0) as usize;
             let max_x = (a.x.max(b.x).max(c.x).ceil().min(W as f64 - 1.0)).max(0.0) as usize;
-            let min_y = a.y.min(b.y).min(c.y).floor().max(0.0) as usize;
+            let min_y = (a.y.min(b.y).min(c.y).floor().max(0.0) as usize).max(rows.start);
             let max_y = (a.y.max(b.y).max(c.y).ceil().min(H as f64 - 1.0)).max(0.0) as usize;
-            for py in min_y..=max_y {
-                for px in min_x..=max_x {
-                    let (sx, sy) = (px as f64 + 0.5, py as f64 + 0.5);
+            // The weights' change per column (l0 = 1 - l1 - l2).
+            let (d1, d2) = ((c.y - a.y) / det, -(b.y - a.y) / det);
+            for py in min_y..(max_y + 1).min(rows.end) {
+                let sy = py as f64 + 0.5;
+                let (first, last) = {
+                    let sx = min_x as f64 + 0.5;
+                    let l1 = ((sx - a.x) * (c.y - a.y) - (c.x - a.x) * (sy - a.y)) / det;
+                    let l2 = ((b.x - a.x) * (sy - a.y) - (sx - a.x) * (b.y - a.y)) / det;
+                    span([1.0 - l1 - l2, l1, l2], [-d1 - d2, d1, d2], min_x, max_x)
+                };
+                for px in first..=last {
+                    let sx = px as f64 + 0.5;
                     let l1 = ((sx - a.x) * (c.y - a.y) - (c.x - a.x) * (sy - a.y)) / det;
                     let l2 = ((b.x - a.x) * (sy - a.y) - (sx - a.x) * (b.y - a.y)) / det;
                     let l0 = 1.0 - l1 - l2;
@@ -245,7 +347,7 @@ pub fn render(polys: &[Polygon], viewport: [u8; 4], tex: &[u8], pal: &[u8], clea
                         continue;
                     }
                     let z = l0 * a.z + l1 * b.z + l2 * c.z;
-                    let idx = py * W + px;
+                    let idx = (py - rows.start) * W + px;
                     let old = f.depth[idx];
                     let pass = if depth_equal { (z - old).abs() <= 0.0001 || z < old } else { z < old };
                     // Shadow ID 0 marks occluded fragments only. It never changes colour/depth.

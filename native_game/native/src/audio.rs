@@ -118,6 +118,8 @@ fn mix_couch(host: [i16; 2], guest: [i32; 2], gain: f32) -> [i16; 2] {
 pub struct Output {
     shared: Arc<Mutex<Queue>>,
     _stream: Option<cpal::Stream>,
+    #[cfg(feature = "sdl")]
+    _sdl: Option<sdl_audio::Device>,
     rate: u32,
     guest: Option<usize>,
 }
@@ -136,6 +138,15 @@ impl Drop for Output {
 
 impl Output {
     pub fn new() -> Result<Self, String> {
+        // With the SDL window, SDL plays the sound too: it knows the handhelds' ALSA set-ups (dmix behind softvol),
+        // on which a CPAL stream opens but is never asked for a sample.
+        #[cfg(feature = "sdl")]
+        match sdl_audio::Device::open() {
+            Ok((device, shared, rate)) => {
+                return Ok(Self { shared, _stream: None, _sdl: Some(device), rate, guest: None });
+            }
+            Err(e) => eprintln!("SDL audio: {e}; trying the system's default output"),
+        }
         let device = cpal::default_host()
             .default_output_device()
             .ok_or("No audio output device; use --mute for diagnostics")?;
@@ -166,6 +177,8 @@ impl Output {
         Ok(Self {
             shared,
             _stream: Some(stream),
+            #[cfg(feature = "sdl")]
+            _sdl: None,
             rate: config.sample_rate,
             guest: None,
         })
@@ -178,7 +191,14 @@ impl Output {
         let shared = Arc::new(Mutex::new(Queue::new(rate)));
         GUEST_QUEUE.lock().map_err(|_| "Guest audio queue lock failed")?[i] = Some(shared.clone());
         eprintln!("[couch-audio] J{} attached: race SFX only at {rate} Hz",slot+1);
-        Ok(Self { shared, _stream: None, rate, guest: Some(i) })
+        Ok(Self {
+            shared,
+            _stream: None,
+            #[cfg(feature = "sdl")]
+            _sdl: None,
+            rate,
+            guest: Some(i),
+        })
     }
 
     pub fn discard(&self)->Result<(),String>{
@@ -262,6 +282,135 @@ where
         },
         None,
     )
+}
+
+/// Sound through SDL2's audio device (the `sdl` window). SDL2 is loaded at run time, like the window's.
+#[cfg(feature = "sdl")]
+mod sdl_audio {
+    use super::Queue;
+    use std::ffi::{c_char, c_int, c_void, CStr};
+    use std::sync::{Arc, Mutex};
+
+    /// `SDL_AudioSpec` (SDL_audio.h).
+    #[repr(C)]
+    struct Spec {
+        freq: c_int,
+        format: u16,
+        channels: u8,
+        silence: u8,
+        samples: u16,
+        padding: u16,
+        size: u32,
+        callback: Option<unsafe extern "C" fn(*mut c_void, *mut u8, c_int)>,
+        userdata: *mut c_void,
+    }
+
+    const SDL_INIT_AUDIO: u32 = 0x10;
+    const AUDIO_S16SYS: u16 = if cfg!(target_endian = "big") { 0x9010 } else { 0x8010 };
+    const ALLOW_FREQUENCY_CHANGE: c_int = 1;
+
+    pub(super) struct Device {
+        id: u32,
+        close: unsafe extern "C" fn(u32),
+        /// The queue the callback reads: freed after the device is closed.
+        queue: *const Mutex<Queue>,
+        _lib: libloading::Library,
+    }
+
+    impl Device {
+        pub(super) fn open() -> Result<(Device, Arc<Mutex<Queue>>, u32), String> {
+            let names = ["libSDL2-2.0.so.0", "libSDL2-2.0.so", "libSDL2.so"];
+            // SAFETY: loading SDL2 runs only its (side-effect free) library constructors.
+            let lib = names.iter().find_map(|n| unsafe { libloading::Library::new(n) }.ok()).ok_or("SDL2 is not installed")?;
+            macro_rules! f {
+                ($name:literal, $ty:ty) => {
+                    // SAFETY: the type is SDL2's declaration of this function.
+                    *unsafe { lib.get::<$ty>(concat!($name, "\0").as_bytes()) }.map_err(|e| format!("SDL2 lacks {}: {e}", $name))?
+                };
+            }
+            let init: unsafe extern "C" fn(u32) -> c_int = f!("SDL_InitSubSystem", unsafe extern "C" fn(u32) -> c_int);
+            let get_error: unsafe extern "C" fn() -> *const c_char = f!("SDL_GetError", unsafe extern "C" fn() -> *const c_char);
+            let open: unsafe extern "C" fn(*const c_char, c_int, *const Spec, *mut Spec, c_int) -> u32 =
+                f!("SDL_OpenAudioDevice", unsafe extern "C" fn(*const c_char, c_int, *const Spec, *mut Spec, c_int) -> u32);
+            let pause: unsafe extern "C" fn(u32, c_int) = f!("SDL_PauseAudioDevice", unsafe extern "C" fn(u32, c_int));
+            let close: unsafe extern "C" fn(u32) = f!("SDL_CloseAudioDevice", unsafe extern "C" fn(u32));
+            // SAFETY: SDL_GetError returns a NUL-terminated string, never NULL.
+            let error = || unsafe { CStr::from_ptr(get_error()) }.to_string_lossy().into_owned();
+            // The window thread initialises SDL's video at about the same time.
+            let _guard = crate::SDL_INIT.lock();
+            // SAFETY: SDL's subsystems are reference counted; the lock above keeps this apart from the window's SDL_Init.
+            if unsafe { init(SDL_INIT_AUDIO) } != 0 {
+                return Err(format!("cannot start: {}", error()));
+            }
+            // The rate is filled in once the device says what it plays; the callback cannot run before `pause(.., 0)`.
+            let shared = Arc::new(Mutex::new(Queue::new(48000)));
+            let queue = Arc::into_raw(shared.clone());
+            let want = Spec {
+                freq: 48000,
+                format: AUDIO_S16SYS,
+                channels: 2,
+                silence: 0,
+                samples: 1024,
+                padding: 0,
+                size: 0,
+                callback: Some(fill),
+                userdata: queue as *mut c_void,
+            };
+            // SAFETY: `have` is plain data SDL overwrites.
+            let mut have: Spec = unsafe { std::mem::zeroed() };
+            // SAFETY: both specs are valid; `queue` outlives the device (freed in Drop after the close).
+            let id = unsafe { open(std::ptr::null(), 0, &want, &mut have, ALLOW_FREQUENCY_CHANGE) };
+            if id == 0 || have.freq <= 0 {
+                let e = error();
+                // SAFETY: the device is closed or was never opened, so nothing else holds this reference.
+                unsafe {
+                    if id != 0 {
+                        close(id);
+                    }
+                    drop(Arc::from_raw(queue));
+                }
+                return Err(format!("cannot open the output: {e}"));
+            }
+            let rate = have.freq as u32;
+            if let Ok(mut q) = shared.lock() {
+                q.rate = rate;
+            }
+            // SAFETY: `id` is the device just opened.
+            unsafe { pause(id, 0) };
+            Ok((Device { id, close, queue, _lib: lib }, shared, rate))
+        }
+    }
+
+    impl Drop for Device {
+        fn drop(&mut self) {
+            // SAFETY: closing waits for a running callback to return (and does nothing for a device SDL_Quit already
+            // closed); after it nothing reads `queue`.
+            unsafe {
+                (self.close)(self.id);
+                drop(Arc::from_raw(self.queue));
+            }
+        }
+    }
+
+    /// SDL's audio thread: `len` bytes of interleaved stereo i16.
+    unsafe extern "C" fn fill(userdata: *mut c_void, stream: *mut u8, len: c_int) {
+        // SAFETY: SDL passes the buffer it wants filled and the queue given to SDL_OpenAudioDevice.
+        let (queue, out) = unsafe { (&*(userdata as *const Mutex<Queue>), std::slice::from_raw_parts_mut(stream, len.max(0) as usize)) };
+        // SDL's own thread: off the game's core, once.
+        thread_local! { static PLACED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+        if !PLACED.replace(true) {
+            crate::keep_to_cores(crate::Role::Sound);
+        }
+        let Ok(mut q) = queue.lock() else {
+            out.fill(0);
+            return;
+        };
+        for frame in out.chunks_exact_mut(4) {
+            let [l, r] = q.next(1.0);
+            frame[..2].copy_from_slice(&l.to_ne_bytes());
+            frame[2..].copy_from_slice(&r.to_ne_bytes());
+        }
+    }
 }
 
 #[cfg(test)]

@@ -62,6 +62,29 @@ pub const TRACK_X0: u32 = 116;
 
 const PIXELS: usize = 256 * 192;
 
+/// What the compositor asks of the render worker, from its last frame: bit 0 = it draws from CPU-made split records
+/// ([`recomp::machine::RenderSnapshot::splits_spread`]), so the worker makes them ahead (the window thread then only
+/// uploads them); bit 1 = with the HUD spread.
+pub static CPU_SPLITS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The runs of scanlines (256 values each) where `new` differs from `old`, runs less than 8 rows apart joined;
+/// everything without an `old`.
+fn changed_rows<T: PartialEq>(new: &[T], old: Option<&[T]>) -> Vec<std::ops::Range<usize>> {
+    let rows = new.len() / 256;
+    let Some(old) = old.filter(|old| old.len() == new.len()) else { return vec![0..rows] };
+    let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
+    for row in 0..rows {
+        if new[row * 256..(row + 1) * 256] == old[row * 256..(row + 1) * 256] {
+            continue;
+        }
+        match runs.last_mut() {
+            Some(run) if row < run.end + 8 => run.end = row + 1,
+            _ => runs.push(row..row + 1),
+        }
+    }
+    runs
+}
+
 /// Track style: only the course outline and the racers' heads. The touch-screen layers it leaves out (bit n = layer
 /// code n + 1 in `top`: bits 0-3 BG0-BG3, 4 sprites, 5 sprites of the positions list, 6 sprites smaller than a head:
 /// labels like START, the start-line flag). The race clock at the top stays, whole. The positions list's bars are BG3 and, while they slide in,
@@ -87,6 +110,19 @@ pub struct Compositor {
     hud: wgpu::Buffer,
     /// Spread the HUD to the sides of the wide 3D screen (Widescreen mod, races).
     hud_spread: bool,
+    /// `render_raw` takes the split records from the CPU ([`recomp::gfx2d::Engine2d::render_split_spread`], made
+    /// by the render worker while the GPU draws the 3D layer) and uploads them, instead of running the `two_d.wgsl`
+    /// passes: the small mobile GPUs of the handhelds the SDL window is for take several frames' time for those
+    /// (a PowerVR GE8300: 400 ms a frame). `MKDS_CPU_2D=0`/`1` overrides.
+    cpu_2d: bool,
+    /// The `hud` buffer holds a frame's records (not zeros).
+    hud_uploaded: bool,
+    /// Engine B's screen is only shown small ([`Compositor::set_small_b`]).
+    small_b: bool,
+    /// The CPU-made records the buffers hold, per engine, and whether `top` holds them too: only the rows that
+    /// changed are uploaded.
+    sent: [Option<Split>; 2],
+    sent_top: bool,
     uniform: wgpu::Buffer,
     output: wgpu::Texture,
     staging: Vec<u32>,
@@ -115,12 +151,15 @@ impl Compositor {
         let device = &gpu.device;
         let width = 256 + 2 * margin;
         let storage = |label| {
-            device.create_buffer(&wgpu::BufferDescriptor {
+            // Created mapped, so they start as initialised zeros: see `buffer` in `three_d.rs`.
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size: (2 * PIXELS * 4) as u64,
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            })
+                mapped_at_creation: true,
+            });
+            buffer.unmap();
+            buffer
         };
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("compositor"),
@@ -174,6 +213,11 @@ impl Compositor {
             top: storage("compositor top"),
             hud: storage("compositor hud"),
             hud_spread: false,
+            cpu_2d: match std::env::var("MKDS_CPU_2D").as_deref() { Ok("0") => false, Ok(_) => true, Err(_) => cfg!(feature = "sdl") },
+            hud_uploaded: false,
+            small_b: false,
+            sent: [None, None],
+            sent_top: false,
             uniform: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("compositor frame"),
                 size: std::mem::size_of::<Frame>() as u64,
@@ -240,8 +284,19 @@ impl Compositor {
 
     /// Shows the other screen inside `rect` (x, y, width, height in output pixels of the 3D screen) at `alpha`.
     /// Widescreen races: moves the HUD's left and right parts against the edges of the wide 3D screen.
+    /// Comparison tools only: the HUD split of widescreen races without a widescreen margin.
+    pub fn force_hud_spread(&mut self) {
+        self.hud_spread = true;
+    }
+
     pub fn set_hud_spread(&mut self, on: bool) {
         self.hud_spread = on && self.margin > 0;
+    }
+
+    /// Engine B's screen is only shown small (the map over a race on one screen): the render worker may make its
+    /// records on alternate frames ([`CPU_SPLITS`] bit 2).
+    pub fn set_small_b(&mut self, on: bool) {
+        self.small_b = on;
     }
 
     pub fn set_overlay(&mut self, overlay: Option<([u32; 4], u32, OverlayStyle)>) {
@@ -295,11 +350,73 @@ impl Compositor {
 
     /// Build the split buffers on the GPU directly from the raw snapshot.
     pub fn render_raw(&mut self, gpu: &Gpu, snap: &recomp::machine::RenderSnapshot, layer3d: &wgpu::Texture) -> &wgpu::Texture {
+        self.render_raw_prepared(gpu, snap, None, layer3d)
+    }
+
+    /// [`Compositor::render_raw`]; `prepared`: the frame's split records where the render worker made them
+    /// ([`CPU_SPLITS`]: HUD spread, engine A, engine B).
+    pub fn render_raw_prepared(&mut self, gpu: &Gpu, snap: &recomp::machine::RenderSnapshot, prepared: Option<(bool, Split, Option<(usize, Split)>)>, layer3d: &wgpu::Texture) -> &wgpu::Texture {
         assert_eq!((layer3d.width(), layer3d.height()), ((256 + 2 * self.margin) * self.scale, 192 * self.scale), "3D layer scale");
-        let renderer = self.two_d.get_or_insert_with(|| super::two_d::Renderer2d::new(gpu));
-        renderer.render(gpu, snap, &self.base, &self.other, &self.info, &self.top, &self.hud, self.hud_spread);
-        if let Some(back) = &self.backdrop {
-            renderer.render_backdrop(gpu, back);
+        // The Combined layout's backdrop comes from the GPU passes only.
+        if self.cpu_2d && self.backdrop.is_none() {
+            CPU_SPLITS.store(1 | (self.hud_spread as u8) << 1 | (self.small_b as u8) << 2, std::sync::atomic::Ordering::Release);
+            let (a, b) = match prepared {
+                // Engine B's records come a few scanlines a frame while its screen is small (the first of them and
+                // the records): the last whole set is kept here, and those rows replaced in it.
+                Some((spread, a, b)) if spread == self.hud_spread && b.as_ref().is_none_or(|(_, part)| part.base.len() == PIXELS || self.sent[1].is_some()) && (b.is_some() || self.sent[1].is_some()) => (a, b),
+                // the first frames, and one when the HUD spread starts or stops
+                _ => {
+                    let (a, b) = snap.splits_spread(self.hud_spread, 2);
+                    (a, Some((0, b)))
+                }
+            };
+            // `top` is read by the Track map overlay only (and the Combined layout, which has no CPU records).
+            let top = matches!(self.overlay, Some((_, _, OverlayStyle::Track)));
+            let sent_top = std::mem::replace(&mut self.sent_top, top);
+            for (engine, split) in [Some((0, a)), b].into_iter().enumerate() {
+                let Some((first, split)) = split else { continue };
+                let old = self.sent[engine].as_ref();
+                let part = first * 256..first * 256 + split.base.len();
+                let at = |row: usize| ((engine * PIXELS + (first + row) * 256) * 4) as u64;
+                for rows in changed_rows(&split.base, old.and_then(|o| o.base.get(part.clone()))) {
+                    gpu.queue.write_buffer(&self.base, at(rows.start), bytemuck::cast_slice(&split.base[rows.start * 256..rows.end * 256]));
+                }
+                if top {
+                    for rows in changed_rows(&split.top, old.filter(|_| sent_top).and_then(|o| o.top.get(part.clone()))) {
+                        gpu.queue.write_buffer(&self.top, at(rows.start), bytemuck::cast_slice(&split.top[rows.start * 256..rows.end * 256]));
+                    }
+                }
+                // Only engine A has a 3D layer for `other` and `info` to combine with.
+                if engine == 0 {
+                    for rows in changed_rows(&split.other, old.map(|o| &o.other[..])) {
+                        gpu.queue.write_buffer(&self.other, at(rows.start), bytemuck::cast_slice(&split.other[rows.start * 256..rows.end * 256]));
+                    }
+                    for rows in changed_rows(&split.info, old.map(|o| &o.info[..])) {
+                        let staging = &mut self.staging[..rows.len() * 256];
+                        for (to, from) in staging.iter_mut().zip(&split.info[rows.start * 256..rows.end * 256]) {
+                            *to = *from as u32;
+                        }
+                        gpu.queue.write_buffer(&self.info, at(rows.start), bytemuck::cast_slice(staging));
+                    }
+                    // Only widescreen races have HUD records: otherwise the buffer stays zero.
+                    if self.hud_spread || self.hud_uploaded {
+                        gpu.queue.write_buffer(&self.hud, 0, bytemuck::cast_slice(&split.hud));
+                        self.hud_uploaded = self.hud_spread;
+                    }
+                }
+                match &mut self.sent[engine] {
+                    Some(whole) if split.base.len() < PIXELS => whole.replace_rows(first, split),
+                    sent => *sent = Some(split),
+                }
+            }
+        } else {
+            CPU_SPLITS.store(0, std::sync::atomic::Ordering::Release);
+            self.sent = [None, None];
+            let renderer = self.two_d.get_or_insert_with(|| super::two_d::Renderer2d::new(gpu));
+            renderer.render(gpu, snap, &self.base, &self.other, &self.info, &self.top, &self.hud, self.hud_spread);
+            if let Some(back) = &self.backdrop {
+                renderer.render_backdrop(gpu, back);
+            }
         }
         let engine = |offset: usize| {
             let r = |a: usize| u16::from_le_bytes([snap.io[offset + a], snap.io[offset + a + 1]]) as u32;
@@ -353,11 +470,11 @@ impl Compositor {
     pub fn split_differences(&self, gpu: &Gpu, a: &Split, b: &Split) -> usize {
         let size = (2 * PIXELS * 4) as u64;
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("2D comparison"), size: size * 3,
+            label: Some("2D comparison"), size: size * 5,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false,
         });
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        for (i, source) in [&self.base, &self.other, &self.info].into_iter().enumerate() {
+        for (i, source) in [&self.base, &self.other, &self.info, &self.top, &self.hud].into_iter().enumerate() {
             encoder.copy_buffer_to_buffer(source, 0, &buffer, i as u64 * size, size);
         }
         gpu.queue.submit([encoder.finish()]);
@@ -369,7 +486,8 @@ impl Compositor {
         for (engine, s) in [a,b].into_iter().enumerate() {
             for i in 0..PIXELS {
                 let at = engine * PIXELS + i;
-                differences += usize::from(words[at] != s.base[i] || words[2 * PIXELS + at] != s.other[i] || words[4 * PIXELS + at] != s.info[i] as u32);
+                differences += usize::from(words[at] != s.base[i] || words[2 * PIXELS + at] != s.other[i] || words[4 * PIXELS + at] != s.info[i] as u32
+                    || words[6 * PIXELS + at] != s.top[i] || words[8 * PIXELS + at] != s.hud[i]);
             }
         }
         differences
@@ -403,7 +521,10 @@ impl Compositor {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("compose"), timestamp_writes: None });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(((256 + 2 * self.margin) * self.scale).div_ceil(8), (384 * self.scale).div_ceil(8), 1);
+            // A race on one screen: the other screen's half of the output is not shown (the map over the race
+            // comes from its records).
+            let rows = if self.small_b { 192 } else { 384 };
+            pass.dispatch_workgroups(((256 + 2 * self.margin) * self.scale).div_ceil(8), (rows * self.scale).div_ceil(8), 1);
         }
         gpu.queue.submit([encoder.finish()]);
         &self.output

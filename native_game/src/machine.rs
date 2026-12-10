@@ -81,10 +81,13 @@ pub struct Machine<'a> {
     /// Presenters (the player): latch what the screens show at each display start, see
     /// [`Machine::render_snapshot`]. Off by default (acceptance and its proofs read the live state).
     pub display_latch: bool,
+    /// With `display_latch`: `false` while the presenter is not going to draw the frame that starts next, so that
+    /// frame is not latched (a copy of the video memory and the polygon list, on the emulation's time).
+    pub latch_wanted: bool,
     /// With `display_latch`: the polygons, viewport and swap parameter the 3D engine renders this frame
     /// (the SWAP_BUFFERS frame takes effect at the next V-blank), and the latched display.
     displayed: (Vec<crate::gx::Polygon>, [u8; 4], u32),
-    latched: Option<std::sync::Arc<RenderSnapshot>>,
+    latched: Option<std::sync::Arc<LatchedFrame>>,
     gx_trace: Option<BufWriter<std::fs::File>>,
     gx_trace_error: Option<String>,
     pub idle_poll: Option<Box<dyn FnMut() -> Option<IdleAction> + 'a>>,
@@ -154,6 +157,7 @@ impl<'a> Machine<'a> {
             frame_viewport: [0, 0, 255, 191],
             frame_swap_param: 0,
             display_latch: false,
+            latch_wanted: true,
             displayed: (Vec::new(), [0, 0, 255, 191], 0),
             latched: None,
             gx_trace: None,
@@ -458,12 +462,13 @@ impl Machine<'_> {
         let vblank = VISIBLE_LINES * CYCLES_PER_LINE;
         let after = self.hw.cycles;
         let vblanks = |c: u64| (c + frame - vblank) / frame;
-        if vblanks(after) != vblanks(before) {
+        if vblanks(after) != vblanks(before) && self.latch_wanted {
             self.displayed = (self.frame_polys.clone(), self.frame_viewport, self.frame_swap_param);
         }
-        if after / frame != before / frame {
-            let (polys, viewport, swap) = self.displayed.clone();
-            self.latched = Some(std::sync::Arc::new(self.snapshot_with(polys, viewport, swap)));
+        if after / frame != before / frame && self.latch_wanted {
+            // The list is handed over, not copied: the next V-blank fills it again before the next display start.
+            let (polys, viewport, swap) = (std::mem::take(&mut self.displayed.0), self.displayed.1, self.displayed.2);
+            self.latched = Some(std::sync::Arc::new(LatchedFrame { raw: self.snapshot_raw(polys, viewport), swap_param: swap, finished: std::sync::OnceLock::new() }));
         }
     }
 
@@ -842,7 +847,7 @@ pub struct RenderSnapshot {
     /// OAM: engine A, then engine B.
     pub oam: Vec<u8>,
     /// VRAM banks A-I.
-    pub vram: Vec<Vec<u8>>,
+    pub vram: Vec<crate::ds_mem::Bank>,
     /// The last completed 3D frame's polygons, in submission order.
     pub polys: Vec<crate::gx::Polygon>,
     /// VIEWPORT (x1, y1, x2, y2) of that frame.
@@ -912,7 +917,7 @@ impl RenderSnapshot {
         if banks > 16 {
             return Err("render snapshot has too many VRAM banks".into());
         }
-        let vram = (0..banks).map(|_| r.bytes()).collect::<Result<Vec<_>, _>>()?;
+        let vram = (0..banks).map(|_| r.bytes().map(crate::ds_mem::Bank::from)).collect::<Result<Vec<_>, _>>()?;
         let viewport: [u8; 4] = r.take(4)?.try_into().unwrap();
         let count = r.u32()? as usize;
         let mut polys = Vec::with_capacity(count.min(1 << 16));
@@ -957,6 +962,19 @@ impl RenderSnapshot {
         })
     }
 
+    /// [`RenderSnapshot::splits_parallel`] for the GPU compositor: `spread` as in
+    /// [`crate::gfx2d::Engine2d::render_split_spread`].
+    /// `threads` threads share the two screens.
+    pub fn splits_spread(&self, spread: bool, threads: usize) -> (crate::gfx2d::Split, crate::gfx2d::Split) {
+        crate::gfx2d::splits_memory(&self.io, &self.palette, &self.oam, &self.vram, spread, threads)
+    }
+
+    /// [`RenderSnapshot::splits_spread`], with only the bands `engine_b` (of [`crate::gfx2d::SPLIT_BANDS`]) of
+    /// engine B's records.
+    pub fn splits_spread_engines(&self, spread: bool, threads: usize, engine_b: std::ops::Range<usize>) -> (crate::gfx2d::Split, Option<crate::gfx2d::Split>) {
+        crate::gfx2d::splits_memory_engines(&self.io, &self.palette, &self.oam, &self.vram, spread, threads, engine_b)
+    }
+
     /// The software 3D layer alone (packed `0xRRGGBBAA`, alpha 0 = no 3D pixel): the GPU renderer's reference.
     pub fn layer3d(&self) -> Vec<u32> {
         render_3d(&self.io, &self.vram, &self.polys, self.viewport)
@@ -979,6 +997,30 @@ pub struct RenderedScreens {
 impl RenderSnapshot {
     pub fn screens(&self) -> Vec<u32> {
         self.screens_profiled().pixels
+    }
+
+    /// [`RenderSnapshot::screens_profiled`] on `threads` threads: the same pixels, with the 3D layer and then both
+    /// screens rendered in bands of scanlines. `parts` holds the 3D time and, as engine A's, both screens' 2D time.
+    pub fn screens_threaded(&self, threads: usize) -> RenderedScreens {
+        use std::time::{Duration, Instant};
+        const BAND: usize = 16;
+        let started = Instant::now();
+        let cnt: Vec<u8> = (0x240..0x247).map(|i| self.io[i]).collect();
+        let (tex, pal) = crate::texture::assemble(&self.vram[..7], &cnt);
+        let clear = clear_color(&self.io);
+        let textures = crate::raster::decode_textures(&self.polys, &tex, &pal, threads);
+        if std::env::var_os("MKDS_TIME_3D").is_some() { eprintln!("[3d] assemble+decode {:?} ({} textures, {} polys)", started.elapsed(), textures.len(), self.polys.len()); }
+        let layer = crate::gfx2d::in_bands(crate::raster::H / BAND, threads, |band| {
+            crate::raster::render_rows(&self.polys, self.viewport, &textures, clear, band * BAND..(band + 1) * BAND).color
+        })
+        .concat();
+        let three_d = started.elapsed();
+        if std::env::var_os("MKDS_TIME_3D").is_some() { eprintln!("[3d] total {:?}", three_d); }
+        let t = Instant::now();
+        let (a, b) = crate::gfx2d::screens_memory(&self.io, &self.palette, &self.oam, &self.vram, &layer, threads);
+        let (top, bottom) = if self.a_top() { (a, b) } else { (b, a) };
+        let pixels = top.into_iter().chain(bottom).map(|rgba| rgba >> 8).collect();
+        RenderedScreens { pixels, took: started.elapsed(), parts: [three_d, t.elapsed(), Duration::ZERO] }
     }
 
     /// Renders directly from borrowed snapshot memory, without another GPU-state copy.
@@ -1114,20 +1156,24 @@ mod capture_tests {
 
 fn render_3d(
     io: &[u8],
-    vram: &[Vec<u8>],
+    vram: &[crate::ds_mem::Bank],
     polys: &[crate::gx::Polygon],
     viewport: [u8; 4],
 ) -> Vec<u32> {
     let cnt: Vec<u8> = (0x240..0x247).map(|i| io[i]).collect();
     let (tex, pal) = crate::texture::assemble(&vram[..7], &cnt);
+    crate::raster::render(polys, viewport, &tex, &pal, clear_color(io)).color
+}
+
+/// CLEAR_COLOR as packed `0xRRGGBBAA`.
+fn clear_color(io: &[u8]) -> u32 {
     let cc = u32::from_le_bytes([io[0x350], io[0x351], io[0x352], io[0x353]]);
     let e = |v: u32| {
         let v = v & 31;
         (v << 3) | (v >> 2)
     };
     let alpha = ((cc >> 16) & 31) * 255 / 31;
-    let clear = (e(cc) << 24) | (e(cc >> 5) << 16) | (e(cc >> 10) << 8) | alpha;
-    crate::raster::render(polys, viewport, &tex, &pal, clear).color
+    (e(cc) << 24) | (e(cc >> 5) << 16) | (e(cc >> 10) << 8) | alpha
 }
 
 impl Machine<'_> {
@@ -1136,8 +1182,8 @@ impl Machine<'_> {
     /// `latch_display`); until the first one, and with the latch off, the live state.
     pub fn render_snapshot(&mut self) -> RenderSnapshot {
         if self.display_latch {
-            if let Some(snap) = &self.latched {
-                return RenderSnapshot::clone(snap);
+            if let Some(frame) = &self.latched {
+                return RenderSnapshot::clone(&frame.finish());
             }
         }
         self.sync_gx();
@@ -1147,20 +1193,31 @@ impl Machine<'_> {
     /// As [`Machine::render_snapshot`], shared rather than copied when the display latch holds the frame (the
     /// window's renderer reads it; a copy of all VRAM per frame was the second one).
     pub fn render_snapshot_shared(&mut self) -> std::sync::Arc<RenderSnapshot> {
-        if self.display_latch {
-            if let Some(snap) = &self.latched {
-                return std::sync::Arc::clone(snap);
-            }
-        }
-        std::sync::Arc::new(self.render_snapshot())
+        self.render_job().finish()
     }
 
-    fn snapshot_with(&self, mut polys: Vec<crate::gx::Polygon>, viewport: [u8; 4], swap_param: u32) -> RenderSnapshot {
+    /// As [`Machine::render_snapshot_shared`], with the latched frame's polygon list still to be put in order:
+    /// whoever draws it does that ([`FrameJob::finish`]), on its own thread's time.
+    pub fn render_job(&mut self) -> FrameJob {
+        if self.display_latch {
+            if let Some(frame) = &self.latched {
+                return FrameJob::Latched(std::sync::Arc::clone(frame));
+            }
+        }
+        FrameJob::Ready(std::sync::Arc::new(self.render_snapshot()))
+    }
+
+    fn snapshot_with(&self, polys: Vec<crate::gx::Polygon>, viewport: [u8; 4], swap_param: u32) -> RenderSnapshot {
+        let mut snap = self.snapshot_raw(polys, viewport);
+        snap.order_polygons(swap_param);
+        snap
+    }
+
+    /// The renderer's inputs with the polygons as submitted ([`RenderSnapshot::order_polygons`] finishes them).
+    fn snapshot_raw(&self, polys: Vec<crate::gx::Polygon>, viewport: [u8; 4]) -> RenderSnapshot {
         let mut io = self.hw.io.clone();
         // the capture of the frame being shown (the enable bit itself may already be cleared)
         io[0x64..0x68].copy_from_slice(&self.hw.capture_latch.to_le_bytes());
-        crate::gx::resolve_toon(&mut polys, &self.hw.io);
-        crate::raster::hardware_order(&mut polys, viewport, swap_param);
         RenderSnapshot {
             io,
             palette: self.hw.palette.clone(),
@@ -1168,6 +1225,59 @@ impl Machine<'_> {
             vram: self.hw.vram.to_vec(),
             polys,
             viewport,
+        }
+    }
+}
+
+impl RenderSnapshot {
+    /// Makes the polygon list as submitted the one the renderers draw: toon colours resolved, then the
+    /// console's drawing order (`swap_param`: SWAP_BUFFERS).
+    fn order_polygons(&mut self, swap_param: u32) {
+        crate::gx::resolve_toon(&mut self.polys, &self.io);
+        crate::raster::hardware_order(&mut self.polys, self.viewport, swap_param);
+    }
+}
+
+/// A frame as the display latch kept it at its display start: everything a renderer reads, the polygon list
+/// still as the game submitted it. Ordering it took a tenth of the emulation thread's time in a dense scene
+/// (a course intro on a handheld), so it is left to the thread that draws the frame.
+pub struct LatchedFrame {
+    raw: RenderSnapshot,
+    swap_param: u32,
+    finished: std::sync::OnceLock<std::sync::Arc<RenderSnapshot>>,
+}
+
+impl LatchedFrame {
+    /// The frame for the renderers (made once, by the first caller).
+    pub fn finish(&self) -> std::sync::Arc<RenderSnapshot> {
+        self.finished.get_or_init(|| {
+            let mut snap = self.raw.clone();
+            snap.order_polygons(self.swap_param);
+            std::sync::Arc::new(snap)
+        }).clone()
+    }
+}
+
+/// A frame to draw, from [`Machine::render_job`].
+pub enum FrameJob {
+    Latched(std::sync::Arc<LatchedFrame>),
+    Ready(std::sync::Arc<RenderSnapshot>),
+}
+
+impl FrameJob {
+    /// The frame's registers and memory (its polygons may not be in drawing order yet).
+    pub fn peek(&self) -> &RenderSnapshot {
+        match self {
+            FrameJob::Latched(frame) => &frame.raw,
+            FrameJob::Ready(snap) => snap,
+        }
+    }
+
+    /// The frame for the renderers; orders a latched frame's polygons if nobody has yet.
+    pub fn finish(self) -> std::sync::Arc<RenderSnapshot> {
+        match self {
+            FrameJob::Latched(frame) => frame.finish(),
+            FrameJob::Ready(snap) => snap,
         }
     }
 }

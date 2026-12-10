@@ -47,8 +47,9 @@ Copy the contents of `ports/` (`Mario Kart DS.sh` and the `mkdsrust` folder) int
 | Start / Select | DS Start / Select |
 | Menu (Guide) or right stick click | Pause menu: Resume, Settings, Quit |
 
-The game starts full screen on one screen: the top screen fills the display, and in races the map from the bottom
-screen is laid over it. Turn off Single screen in the pause menu's **Settings** to see both screens. Everything else is there too:
+The game starts full screen. Menus show both DS screens side by side (their buttons are on the bottom screen); a race
+fills the display with the top screen, with the map from the bottom screen laid over a corner. The pause menu's
+**Settings** change this (Single screen; the map is `MapOverlay` in `settings.txt`) and everything else:
 layout, scale, the built-in mods (Widescreen's Combined layout suits the 16:9 screen), controls.
 
 - Settings and controls: `mkdsrust/System/` (first start copies them from `mkdsrust/defaults/`).

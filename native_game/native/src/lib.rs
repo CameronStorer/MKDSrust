@@ -2,6 +2,9 @@
 // MKDS_COUCH_NATIVE_V08
 mod couch_native;
 mod audio;
+/// Serialises SDL_Init / SDL_InitSubSystem between the window thread and the audio output.
+#[cfg(feature = "sdl")]
+pub(crate) static SDL_INIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 mod guest_sfx;
 mod menu;
 pub mod saves;
@@ -254,7 +257,6 @@ fn avg_ms(total: Duration, n: u64) -> f64 {
 }
 
 // The core owns all rendering; the host only transports snapshots and presents pixels.
-use recomp::machine::RenderSnapshot;
 
 /// A finished render job: the frame for the window and its CPU cost (total; 3D, 2D-A, 2D-B).
 struct Done {
@@ -268,17 +270,85 @@ struct Done {
 fn spawn_renderer(
     busy: Arc<AtomicBool>,
     gpu: bool,
-) -> (mpsc::Sender<Arc<RenderSnapshot>>, mpsc::Receiver<Done>) {
-    let (job_tx, job_rx) = mpsc::channel::<Arc<RenderSnapshot>>();
+) -> (mpsc::Sender<recomp::machine::FrameJob>, mpsc::Receiver<Done>) {
+    let (job_tx, job_rx) = mpsc::channel::<recomp::machine::FrameJob>();
     let (done_tx, done_rx) = mpsc::channel();
     std::thread::spawn(move || {
+        keep_to_cores(Role::Worker);
         let mut capture = recomp::machine::CaptureCarry::default();
+        let mut background = false;
+        // Engine B's screen shown small: the quarter of its records made last, once the window has a whole set.
+        let (mut quarter, mut small_b) = (0, false);
+        let mut texture_banks = (Vec::new(), Vec::new());
+        let mut texture_memory = (0u64, Arc::new((Vec::new(), Vec::new())));
         for job in job_rx {
+            // The polygon list is put in drawing order here, not on the emulation thread.
+            let job = job.finish();
             let done = if gpu {
                 // Ownership transfer only: raw inputs are decoded and composed by the window's GPU.
-                Done { frame: window::Frame::Gpu(Box::new(window::GpuFrame { snap: job })), took: Duration::ZERO, parts: [Duration::ZERO; 3] }
+                // Where the compositor draws from CPU-made split records, they are made here, off the window thread
+                // and at a lower priority than the emulation (`took` and the engine A stage cost report it).
+                let request = gpu::compose::CPU_SPLITS.load(Ordering::Acquire);
+                let started = std::time::Instant::now();
+                small_b &= request & 5 == 5; // the window keeps no records while it does not ask for them
+                // The 3D layer's triangles, where the window's renderer asks for them: made beside the records.
+                let wanted = gpu::Geometry::wanted();
+                let (splits, geometry) = std::thread::scope(|scope| {
+                    let snap = &*job;
+                    let geometry = wanted.map(|(margin, zoom)| scope.spawn(move || gpu::Geometry::of(snap, margin, zoom)));
+                    let splits = (request & 1 != 0).then(|| {
+                        if !std::mem::replace(&mut background, true) {
+                            below_normal_priority();
+                        }
+                        // The emulation has a core to itself; the window thread's is shared (it is idle most of a frame,
+                        // and these threads give way to it).
+                        let threads = cores().saturating_sub(1).max(1);
+                        // Engine B's screen shown small (bit 2): a quarter of its records a frame, into the last whole set.
+                        use recomp::gfx2d::{SPLIT_BAND, SPLIT_BANDS};
+                        let small = request & 4 != 0 && small_b;
+                        let bands = if small {
+                            quarter = (quarter + 1) % 4;
+                            quarter * SPLIT_BANDS / 4..(quarter + 1) * SPLIT_BANDS / 4
+                        } else {
+                            0..SPLIT_BANDS
+                        };
+                        // The 3D renderer's texture memory, compared and assembled here instead of on the window thread
+                        // (banks nothing wrote to are the same shared bytes: nothing to compare).
+                        let cnt = &job.io[0x240..0x247];
+                        if texture_banks.0 != cnt || texture_banks.1[..] != job.vram[..7] {
+                            texture_banks = (cnt.to_vec(), job.vram[..7].to_vec());
+                            texture_memory = (texture_memory.0 + 1, Arc::new(job.texture_memory()));
+                        }
+                        let memory = texture_memory.clone();
+                        let (a, part) = job.splits_spread_engines(request & 2 != 0, threads, bands.clone());
+                        small_b = request & 4 != 0 && part.is_some();
+                        let b = part.map(|part| (bands.start * SPLIT_BAND, part));
+                        (request & 2 != 0, a, b, memory)
+                    });
+                    (splits, geometry.and_then(|made| made.join().ok()))
+                });
+                let took = started.elapsed();
+                let (splits, texture_memory) = match splits {
+                    Some((spread, a, b, memory)) => (Some((spread, a, b)), Some(memory)),
+                    None => (None, None),
+                };
+                Done { frame: window::Frame::Gpu(Box::new(window::GpuFrame { snap: job, splits, texture_memory, geometry })), took, parts: [Duration::ZERO, took, Duration::ZERO] }
             } else {
-                let mut done = job.screens_profiled();
+                // The SDL window's machines (handhelds: several small cores) draw the software frame on the cores the
+                // emulation leaves free; MKDS_SOFT_THREADS sets the number anywhere (1 = this thread alone).
+                let threads = *SOFT_THREADS.get_or_init(|| {
+                    std::env::var("MKDS_SOFT_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| {
+                        if cfg!(feature = "sdl") { std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1)) } else { 1 }
+                    }).max(1)
+                });
+                let mut done = if threads > 1 {
+                    if !std::mem::replace(&mut background, true) {
+                        below_normal_priority();
+                    }
+                    job.screens_threaded(threads)
+                } else {
+                    job.screens_profiled()
+                };
                 capture.apply(&job, &mut done.pixels);
                 drop(job);
                 Done { frame: window::Frame::Pixels(done.pixels), took: done.took, parts: done.parts }
@@ -288,6 +358,150 @@ fn spawn_renderer(
         }
     });
     (job_tx, done_rx)
+}
+
+/// Threads the software renderer draws a frame on.
+static SOFT_THREADS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+/// Lets the calling thread, and the threads it starts from now on, run only when the others leave a core free:
+/// drawing must never slow the emulation (on a handheld's four small cores it did, by a tenth).
+fn below_normal_priority() {
+    #[cfg(target_os = "linux")]
+    {
+        unsafe extern "C" {
+            fn setpriority(which: i32, who: u32, priority: i32) -> i32;
+        }
+        // SAFETY: a plain C library call; on Linux, PRIO_PROCESS (0) with id 0 sets the calling thread's nice value.
+        // 19: at 10 a drawing thread still took a tenth of the core it shared with the emulation.
+        unsafe { setpriority(0, 0, 19) };
+    }
+}
+
+/// Puts the calling thread (the emulation) ahead of the others where the system allows it (a handheld's firmware
+/// runs games as root): the window and drawing threads then share what it leaves, not the other way round.
+pub(crate) fn above_normal_priority() {
+    #[cfg(all(target_os = "linux", feature = "sdl"))]
+    {
+        unsafe extern "C" {
+            fn setpriority(which: i32, who: u32, priority: i32) -> i32;
+        }
+        // SAFETY: as in `below_normal_priority`; refused without the privilege, which changes nothing.
+        unsafe { setpriority(0, 0, -5) };
+    }
+}
+
+/// The cores of this machine, counted before any thread was kept to some of them ([`keep_to_cores`]).
+pub(crate) fn cores() -> usize {
+    static CORES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
+}
+
+/// The threads that share a handheld's cores.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(feature = "sdl"), allow(dead_code))]
+pub(crate) enum Role {
+    /// The emulation: the game itself.
+    Game,
+    /// The window thread: the GPU driver's work.
+    Window,
+    /// The render worker and its helpers: the 2D records.
+    Worker,
+    /// The sound device's thread, which SDL starts from the game's thread (and so on its core).
+    Sound,
+}
+
+/// On a handheld with four equal cores (the SDL window's machines), gives the calling thread cores of its own:
+/// the game the last one, the window thread the second, the render worker and its helpers every one but the
+/// game's (the first also takes the device's interrupts), the sound device's thread the first and third (it
+/// inherited the game's core, and took a twentieth of it in the scenes where the game needs all of it). Left to
+/// the scheduler, the three kept moving onto each other's cores and the game - the one that must keep its pace -
+/// lost a sixth of its time to that; kept off its core, a race draws 52-55 frames a second where it drew 30-45.
+/// `MKDS_PIN_GAME` / `MKDS_PIN_WINDOW` / `MKDS_PIN_WORKER` / `MKDS_PIN_SOUND` (a hexadecimal mask of cores,
+/// 0 = any) say otherwise. Threads the caller starts afterwards inherit its cores.
+pub(crate) fn keep_to_cores(role: Role) {
+    let cores = cores();
+    #[cfg(target_os = "linux")]
+    {
+        let (name, usual) = match role {
+            Role::Game => ("MKDS_PIN_GAME", 8u64),
+            Role::Window => ("MKDS_PIN_WINDOW", 2),
+            Role::Worker => ("MKDS_PIN_WORKER", 7),
+            Role::Sound => ("MKDS_PIN_SOUND", 5),
+        };
+        let asked = std::env::var(name).ok().and_then(|v| u64::from_str_radix(v.trim(), 16).ok());
+        let mask = asked.unwrap_or(if cfg!(feature = "sdl") && cores == 4 { usual } else { 0 });
+        if mask != 0 {
+            unsafe extern "C" {
+                fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
+            }
+            // SAFETY: a plain C library call with a mask of the size given; 0 = the calling thread.
+            if unsafe { sched_setaffinity(0, 8, &mask) } != 0 {
+                eprintln!("[cores] {name} = {mask:x} refused");
+            }
+        }
+    }
+    let _ = (role, cores);
+}
+
+/// 3D on both screens (course intros): the game draws the two screens in turn, and the one it is not drawing
+/// shows what display capture kept of the frame before. True for a frame whose top screen is that kept image:
+/// without the frame before it drawn, it would show an older picture or none (black).
+fn top_screen_is_captured(snap: &recomp::machine::RenderSnapshot) -> bool {
+    snap.capture_bank().is_some() && !snap.a_top() && (2..4).any(|bank| snap.engine_b_shows(bank))
+}
+
+/// How many of the game's frames are drawn while the game itself struggles to run at full speed (slow
+/// handhelds): every frame normally, every second one as soon as the game is late, and fewer still - down to
+/// one in `DrawPace::MOST` - for as long as it keeps falling further behind.
+#[derive(Default)]
+struct DrawPace {
+    /// One frame in `every + 1` is drawn while the game is late.
+    every: u64,
+    /// The newest frame counted, and how many were counted in this window.
+    frame: u64,
+    counted: u32,
+    /// How late the game was when the window began; `slipped` is the lateness the clock has forgiven.
+    began: Duration,
+    slipped: Duration,
+    calm: u32,
+}
+
+impl DrawPace {
+    const MOST: u64 = 6;
+    const WINDOW: u32 = 20;
+    /// Lateness gained in a window that makes fewer frames drawn, and lateness from which every other frame is
+    /// left out at once. Leaving a frame out saves the emulation only its own share of a drawn frame (the copy
+    /// the display latch takes), so it is for a game that really falls behind: the sound has a tenth of a second
+    /// queued and does not notice less. With 3 ms and 2 ms a handheld drew 30-45 frames a second of a course
+    /// intro and a race's start that it runs at full speed drawing 50-60.
+    const LOST: Duration = Duration::from_millis(8);
+    const LATE: Duration = Duration::from_millis(6);
+
+    /// Whether this frame is left undrawn. `since` is how many frames ago the last one was drawn.
+    fn skip(&mut self, frame: u64, lag: Duration, since: u64) -> bool {
+        let late = lag + self.slipped;
+        if frame != self.frame {
+            self.frame = frame;
+            self.counted += 1;
+            if self.counted >= Self::WINDOW {
+                // About a third of a second: losing `LOST` in it is under 98% speed.
+                if late > self.began + Self::LOST {
+                    self.every = (self.every + 1).min(Self::MOST - 1);
+                    self.calm = 0;
+                } else {
+                    self.calm += 1;
+                    if self.calm >= 3 && (late <= self.began || lag <= Duration::from_millis(2)) {
+                        self.every = self.every.saturating_sub(1);
+                        self.calm = 0;
+                    }
+                }
+                self.counted = 0;
+                self.began = late;
+            }
+        }
+        let every = if lag > Self::LATE { self.every.max(1) } else { self.every };
+        since <= every
+    }
 }
 
 fn positive(value: Option<String>, flag: &str) -> Result<u64, String> {
@@ -545,6 +759,10 @@ fn emulate(
             .configure_lifted(table7, options.diagnostic_arm7_interpreter);
     }
     session.configure_residency(signatures)?;
+    // Handhelds (the SDL window's machines) take longer slices once that changes no timing: see `Session::slice`.
+    if cfg!(feature = "sdl") {
+        session.slice = 128;
+    }
     // Block 4A.2: the ARM9 runs in fibers (nested calls; proven identical to the flat loop over a
     // full race). MKDS_FLAT=1 restores the flat loop.
     if std::env::var_os("MKDS_FLAT").is_none() {
@@ -660,6 +878,8 @@ fn emulate(
         }));
     }
     let mut last_frame = u64::MAX;
+    let mut draw_pace = DrawPace::default();
+    let (mut planned_at, mut skip_now, mut skip_next) = (u64::MAX, false, false);
     let mut last_snapshot = u64::MAX;
     let mut watch = watch::Watch::from_env();
     let mut poke = watch::Poke::from_env();
@@ -899,7 +1119,7 @@ fn emulate(
                 if let Some(w) = window.as_ref() {
                     let frame = session.frame_number();
                     let guest = Duration::from_secs_f64(session.machine.hw.cycles as f64 / recomp::ds_mem::BUS_HZ as f64);
-                    let (limited, speed, verbose) = w.preferences.lock().unwrap().as_ref().map_or((true,100,false), |(s,_)| (s.frame_limiter,s.speed,s.verbose));
+                    let (limited, speed, verbose, one_screen) = w.preferences.lock().unwrap().as_ref().map_or((true,100,false,false), |(s,_)| (s.frame_limiter,s.speed,s.verbose,s.single_screen));
                     if speed != pace_speed || limited != pace_limited {
                         pace_limited = limited;
                         pace_guest_anchor = guest;
@@ -914,6 +1134,7 @@ fn emulate(
                     let lag = start.elapsed().saturating_sub(skew).saturating_sub(emulated);
                     if lag > Duration::from_millis(100) {
                         skew += lag - Duration::from_millis(20);
+                        draw_pace.slipped += lag - Duration::from_millis(20);
                     }
                     // Frames drawn by the render worker arrive here; the newest is shown.
                     if let Some((_, done_rx)) = &renderer {
@@ -939,10 +1160,23 @@ fn emulate(
                     // which resets that timer, and gating submission on it starved the worker (8-34
                     // rendered frames/s at full game speed).
                     if let Some((job_tx, _)) = &renderer {
-                        if frame != last_frame && !busy.load(Ordering::Acquire) {
+                        // A frame handed over costs the emulation time too (it copies what it then changes of the
+                        // shared snapshot, and drawing competes for the same memory): when the game cannot keep
+                        // up with the clock, fewer frames are drawn, so its speed and sound come first.
+                        // Decided a frame ahead (below), so the emulation does not latch a frame nobody draws.
+                        if frame != planned_at {
+                            skip_now = skip_next;
+                        }
+                        let behind = skip_now;
+                        let job = (frame != last_frame && !behind && !busy.load(Ordering::Acquire)).then(|| session.render_job())
+                            // 3D on both screens: where frames are left out, the ones drawn are those with the top
+                            // screen drawn afresh (a black flash otherwise, in the course intro). With one screen
+                            // shown, the others only repeat a picture. (Asked of the snapshot: it may be of a
+                            // moment before the hardware's present state.)
+                            .filter(|job| !((one_screen || frame.wrapping_sub(last_frame) != 1) && top_screen_is_captured(job.peek())));
+                        if let Some(job) = job {
                             busy.store(true, Ordering::Release);
                             let snap_started = Instant::now();
-                            let job = session.render_snapshot_shared();
                             // Combined layout: which scene this frame shows (a plain RAM read).
                             let phase = pause_watch.phase(&session.machine.hw.main);
                             paused = phase & arrange::PAUSED != 0;
@@ -956,6 +1190,11 @@ fn emulate(
                                 return Err("Render worker stopped".into());
                             }
                             last_frame = frame;
+                        }
+                        if frame != planned_at {
+                            planned_at = frame;
+                            skip_next = limited && draw_pace.skip(frame + 1, lag, (frame + 1).wrapping_sub(last_frame));
+                            session.machine.latch_wanted = !skip_next;
                         }
                     }
                     if options.stats || verbose {

@@ -149,7 +149,7 @@ pub fn wrap(p: &TexParams, s: i32, t: i32) -> (usize, usize) {
 /// Build the texture image space (512 KB) and texture palette space (96 KB) from the VRAM banks
 /// A..G (`vram[0..7]`) and their VRAMCNT bytes (`cnt[0..7]`: bits 0-2 MST, 3-4 OFS, 7 enable).
 /// Banks A-D with MST 3 are texture slots OFS; E / F / G with MST 3 are texture palette slots.
-pub fn assemble(vram: &[Vec<u8>], cnt: &[u8]) -> (Vec<u8>, Vec<u8>) {
+pub fn assemble(vram: &[crate::ds_mem::Bank], cnt: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let mut tex = vec![0u8; 0x80000];
     let mut pal = vec![0u8; 0x18000];
     for i in 0..7usize {
@@ -244,7 +244,7 @@ mod tests {
 
     #[test]
     fn assembling_banks() {
-        let mut vram: Vec<Vec<u8>> = vec![vec![0; 0x20000], vec![0; 0x20000], vec![0; 0x20000], vec![0; 0x20000], vec![0; 0x10000], vec![0; 0x4000], vec![0; 0x4000]];
+        let mut vram: Vec<crate::ds_mem::Bank> = [vec![0u8; 0x20000], vec![0u8; 0x20000], vec![0u8; 0x20000], vec![0u8; 0x20000], vec![0u8; 0x10000], vec![0u8; 0x4000], vec![0u8; 0x4000]].map(crate::ds_mem::Bank::from).into();
         vram[1][0] = 7; // B -> texture slot 2
         vram[5][0] = 9; // F -> palette slot 4
         let cnt = [0, 0x80 | 3 | (2 << 3), 0, 0, 0, 0x80 | 3 | (2 << 3), 0];

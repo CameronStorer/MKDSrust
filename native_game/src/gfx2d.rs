@@ -12,7 +12,9 @@ pub struct Engine2d<'a> {
     /// The engine's register block (0x00..0x70: DISPCNT at 0, BGxCNT at 8, scroll at 0x10).
     pub regs: &'a [u8],
     /// Reads a byte of VRAM at a console address (0x06000000.. for A, 0x06200000.. for B).
-    pub vram: &'a dyn Fn(u32) -> u8,
+    pub vram: &'a (dyn Fn(u32) -> u8 + Sync),
+    /// The same bytes as a table of pages, where the caller has one (read without a call per byte).
+    pub pages: Option<&'a VramPages<'a>>,
     /// BG VRAM base for this engine (0x06000000 or 0x06200000) and OBJ VRAM base (0x06400000 / 0x06600000).
     pub bg_base: u32,
     pub obj_base: u32,
@@ -41,7 +43,39 @@ const OBJ_SIZES: [[(usize, usize); 4]; 3] = [
     [(8, 16), (8, 32), (16, 32), (32, 64)],
 ];
 
+/// VRAM pages: the smallest bank, and what every mapping is aligned to.
+const PAGE: usize = 0x4000;
+
+/// An engine's BG and OBJ VRAM as tables of [`PAGE`]-sized pages (unmapped ones all zero).
+pub struct VramPages<'a> {
+    bg: Vec<&'a [u8; PAGE]>,
+    obj: Vec<&'a [u8; PAGE]>,
+    bg_base: u32,
+    obj_base: u32,
+}
+
+impl VramPages<'_> {
+    #[inline(always)]
+    fn read(&self, a: u32) -> u8 {
+        let i = a.wrapping_sub(self.bg_base) as usize;
+        if let Some(page) = self.bg.get(i / PAGE) {
+            return page[i % PAGE];
+        }
+        let i = a.wrapping_sub(self.obj_base) as usize;
+        self.obj.get(i / PAGE).map_or(0, |page| page[i % PAGE])
+    }
+}
+
 impl Engine2d<'_> {
+    /// A byte of VRAM at a console address.
+    #[inline(always)]
+    fn v(&self, a: u32) -> u8 {
+        match self.pages {
+            Some(pages) => pages.read(a),
+            None => (self.vram)(a),
+        }
+    }
+
     fn r16(&self, off: usize) -> u32 {
         self.regs.get(off).copied().unwrap_or(0) as u32
             | (self.regs.get(off + 1).copied().unwrap_or(0) as u32) << 8
@@ -56,6 +90,80 @@ impl Engine2d<'_> {
     fn extended(palette: Option<&[u8]>, index: usize) -> u16 {
         let bytes = palette.and_then(|p| p.get(index * 2..index * 2 + 2));
         bytes.map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
+    }
+
+    /// The standard palettes (backgrounds 0-255, sprites 256-511) as packed colours.
+    fn colors(&self) -> [u32; 512] {
+        std::array::from_fn(|i| rgb(self.pal(i)))
+    }
+
+    /// `N` bytes of VRAM from address `a` on.
+    #[inline(always)]
+    fn v_row<const N: usize>(&self, a: u32) -> [u8; N] {
+        if let Some(pages) = self.pages {
+            let i = a.wrapping_sub(pages.bg_base) as usize;
+            if let Some(bytes) = pages.bg.get(i / PAGE).and_then(|page| page.get(i % PAGE..i % PAGE + N)) {
+                return bytes.try_into().expect("N bytes");
+            }
+        }
+        std::array::from_fn(|k| self.v(a + k as u32))
+    }
+
+    /// A whole scanline of text background `bg`: `out[x]` is `bg_pixel(bg, x, y)`, made tile by tile (the map
+    /// entry, the tile's row and the registers are read once a tile rather than once a pixel). `colors`:
+    /// [`Engine2d::colors`].
+    fn bg_line(&self, bg: usize, y: usize, out: &mut [Option<u32>; W], colors: &[u32; 512]) {
+        let d = self.dispcnt();
+        let cnt = self.r16(8 + 2 * bg);
+        let (hofs, vofs) = (self.r16(0x10 + 4 * bg) & 0x1FF, self.r16(0x12 + 4 * bg) & 0x1FF);
+        let char_base = self.bg_base + ((d >> 24) & 7) * 0x10000 + ((cnt >> 2) & 15) * 0x4000;
+        let screen_base = self.bg_base + ((d >> 27) & 7) * 0x10000 + ((cnt >> 8) & 31) * 0x800;
+        let size = (cnt >> 14) & 3;
+        let x_mask = if size & 1 != 0 { 511 } else { 255 };
+        let py = (y as u32 + vofs) & if size & 2 != 0 { 511 } else { 255 };
+        let ty = (py % 256) / 8;
+        let (eight_bit, extended) = (cnt & 0x80 != 0, d & (1 << 30) != 0);
+        let slot = if bg < 2 && cnt & 0x2000 != 0 { bg + 2 } else { bg };
+        let mut x = 0;
+        while x < W {
+            let px = (x as u32 + hofs) & x_mask;
+            let block = match size {
+                0 => 0,
+                1 => px / 256,
+                2 => py / 256,
+                _ => (py / 256) * 2 + px / 256,
+            };
+            let ea = screen_base + block * 0x800 + (ty * 32 + (px % 256) / 8) * 2;
+            let ent = u16::from_le_bytes(self.v_row(ea)) as u32;
+            let (tile, hf, vf, pal) = (ent & 0x3FF, ent & 0x400 != 0, ent & 0x800 != 0, (ent >> 12) as usize);
+            let iy = if vf { 7 - py % 8 } else { py % 8 };
+            // the rest of this tile's row (a map wraps on a tile boundary, so `px` only counts up in here)
+            let columns = (px % 8) as usize..8.min((px % 8) as usize + W - x);
+            let cells = &mut out[x..x + columns.len()];
+            x += columns.len();
+            if eight_bit {
+                let row = u64::from_le_bytes(self.v_row(char_base + tile * 64 + iy * 8));
+                for (cell, column) in cells.iter_mut().zip(columns) {
+                    let idx = (row >> (if hf { 7 - column } else { column } * 8)) as usize & 255;
+                    *cell = (idx != 0).then(|| if extended { rgb(Self::extended(self.ext_bg, slot * 4096 + pal * 256 + idx)) } else { colors[idx] });
+                }
+            } else {
+                let row = u32::from_le_bytes(self.v_row(char_base + tile * 32 + iy * 4));
+                if row == 0 {
+                    cells.fill(None);
+                    continue;
+                }
+                for (cell, column) in cells.iter_mut().zip(columns) {
+                    let idx = (row >> (if hf { 7 - column } else { column } * 4)) as usize & 15;
+                    *cell = (idx != 0).then(|| colors[(pal * 16 + idx) & 511]);
+                }
+            }
+        }
+    }
+
+    /// Whether background `bg` is a text background in this display mode (else affine, extended or none).
+    fn is_text(&self, bg: usize) -> bool {
+        matches!((self.dispcnt() & 7, bg), (0, _) | (1, 0 | 1 | 3) | (2..=5, 0 | 1) | (3, 2))
     }
 
     /// One text-background pixel: palette colour index (0 = transparent) and the resolved colour.
@@ -83,7 +191,7 @@ impl Engine2d<'_> {
         };
         let (tx, ty) = ((px % 256) / 8, (py % 256) / 8);
         let ea = screen_base + block * 0x800 + (ty * 32 + tx) * 2;
-        let ent = (self.vram)(ea) as u32 | (self.vram)(ea + 1) as u32 * 256;
+        let ent = self.v(ea) as u32 | self.v(ea + 1) as u32 * 256;
         let (tile, hf, vf, pal) = (
             ent & 0x3FF,
             ent & 0x400 != 0,
@@ -98,7 +206,7 @@ impl Engine2d<'_> {
             iy = 7 - iy;
         }
         if cnt & 0x80 != 0 {
-            let idx = (self.vram)(char_base + tile * 64 + iy * 8 + ix) as usize;
+            let idx = self.v(char_base + tile * 64 + iy * 8 + ix) as usize;
             (idx != 0).then(|| {
                 let slot = if bg < 2 && cnt & 0x2000 != 0 {
                     bg + 2
@@ -112,7 +220,7 @@ impl Engine2d<'_> {
                 })
             })
         } else {
-            let b = (self.vram)(char_base + tile * 32 + iy * 4 + ix / 2) as usize;
+            let b = self.v(char_base + tile * 32 + iy * 4 + ix / 2) as usize;
             let idx = if ix & 1 == 0 { b & 15 } else { b >> 4 };
             (idx != 0).then(|| rgb(self.pal(pal * 16 + idx)))
         }
@@ -146,7 +254,7 @@ impl Engine2d<'_> {
         } else {
             (sx, sy)
         };
-        let read16 = |a| (self.vram)(a) as u16 | ((self.vram)(a + 1) as u16) << 8;
+        let read16 = |a| self.v(a) as u16 | (self.v(a + 1) as u16) << 8;
         if bitmap {
             let base = self.bg_base + ((cnt >> 8) & 31) * 0x4000;
             let offset = (sy * width + sx) as u32;
@@ -154,7 +262,7 @@ impl Engine2d<'_> {
                 let color = read16(base + offset * 2);
                 (color & 0x8000 != 0).then(|| rgb(color))
             } else {
-                let index = (self.vram)(base + offset) as usize;
+                let index = self.v(base + offset) as usize;
                 (index != 0).then(|| rgb(self.pal(index)))
             };
         }
@@ -163,7 +271,7 @@ impl Engine2d<'_> {
         let entry = if extended {
             read16(base + map_index * 2)
         } else {
-            (self.vram)(base + map_index) as u16
+            self.v(base + map_index) as u16
         };
         let tile = if extended { entry & 1023 } else { entry };
         let (mut ix, mut iy) = ((sx % 8) as u32, (sy % 8) as u32);
@@ -174,7 +282,7 @@ impl Engine2d<'_> {
             iy = 7 - iy;
         }
         let chars = self.bg_base + ((d >> 24) & 7) * 0x10000 + ((cnt >> 2) & 15) * 0x4000;
-        let index = (self.vram)(chars + tile as u32 * 64 + iy * 8 + ix) as usize;
+        let index = self.v(chars + tile as u32 * 64 + iy * 8 + ix) as usize;
         (index != 0).then(|| {
             rgb(if extended && d & (1 << 30) != 0 {
                 Self::extended(
@@ -204,28 +312,44 @@ impl Engine2d<'_> {
 
     /// Sprites for one scanline: (priority, colour) per x, first sprite in OAM order wins.
     fn sprites_line(&self, y: usize, window: bool) -> [Option<(u8, u32, bool)>; W] {
+        self.sprites_line_tagged(y, window).map(|pixel| pixel.map(|(priority, color, semi, _)| (priority, color, semi)))
+    }
+
+    /// [`Engine2d::sprites_line`] with the sprite's tag for the GPU compositor (see `sprite` in `two_d.wgsl`): bits
+    /// 0-1 the side its middle is on (1 left, 2 centre, 3 right), bit 2 it starts left of the race map's half,
+    /// bit 3 it is smaller than 16 x 16.
+    fn sprites_line_tagged(&self, y: usize, window: bool) -> [Option<(u8, u32, bool, u8)>; W] {
+        let (objects, count) = self.objects(window);
+        self.sprites_line_of(&objects[..count], y)
+    }
+
+    /// The sprites that can show (`window`: those making the object window instead), in OAM order: their
+    /// attributes 0-2, and how many there are.
+    fn objects(&self, window: bool) -> ([(u32, u32, u32); 128], usize) {
+        let mut objects = [(0, 0, 0); 128];
+        let mut count = 0;
+        for i in 0..128usize {
+            let (a0, a1, a2) = (self.r_oam(i * 8), self.r_oam(i * 8 + 2), self.r_oam(i * 8 + 4));
+            let hidden = a0 & 0x300 == 0x200;
+            if hidden || ((a0 >> 10) & 3 == 2) != window || (a0 >> 14) & 3 == 3 {
+                continue;
+            }
+            objects[count] = (a0, a1, a2);
+            count += 1;
+        }
+        (objects, count)
+    }
+
+    /// [`Engine2d::sprites_line_tagged`] of the sprites `objects` ([`Engine2d::objects`]).
+    fn sprites_line_of(&self, objects: &[(u32, u32, u32)], y: usize) -> [Option<(u8, u32, bool, u8)>; W] {
         let mut line = [None; W];
         let d = self.dispcnt();
         let one_d = d & (1 << 4) != 0;
         let boundary = 32u32 << ((d >> 20) & 3);
-        for i in 0..128usize {
-            let (a0, a1, a2) = (
-                self.r_oam(i * 8),
-                self.r_oam(i * 8 + 2),
-                self.r_oam(i * 8 + 4),
-            );
+        for &(a0, a1, a2) in objects {
             let affine = a0 & 0x100 != 0;
-            if !affine && a0 & 0x200 != 0 {
-                continue;
-            }
             let mode = (a0 >> 10) & 3;
-            if (mode == 2) != window {
-                continue;
-            }
             let shape = ((a0 >> 14) & 3) as usize;
-            if shape == 3 {
-                continue;
-            }
             let (w, h) = OBJ_SIZES[shape][((a1 >> 14) & 3) as usize];
             let double = affine && a0 & 0x200 != 0;
             let (bw, bh) = if double { (w * 2, h * 2) } else { (w, h) };
@@ -235,6 +359,10 @@ impl Engine2d<'_> {
                 continue;
             }
             let ox = ((a1 & 0x1FF) as i32) << 23 >> 23;
+            let middle = ox + bw as i32 / 2;
+            let tag = if middle < 80 { 1 } else if middle > 176 { 3 } else { 2 }
+                | u8::from(ox < 116) << 2
+                | u8::from(bw < 16 || bh < 16) << 3;
             let (hf, vf) = (a1 & 0x1000 != 0, a1 & 0x2000 != 0);
             let c256 = a0 & 0x2000 != 0;
             let prio = ((a2 >> 10) & 3) as u8;
@@ -243,7 +371,7 @@ impl Engine2d<'_> {
             for sx in 0..bw {
                 let px = ox + sx as i32;
                 if !(0..W as i32).contains(&px)
-                    || line[px as usize].is_some_and(|(p, _, _)| p <= prio)
+                    || line[px as usize].is_some_and(|(p, _, _, _)| p <= prio)
                 {
                     continue;
                 }
@@ -288,10 +416,10 @@ impl Engine2d<'_> {
                             * 2
                     };
                     let color =
-                        (self.vram)(address) as u16 | ((self.vram)(address + 1) as u16) << 8;
+                        self.v(address) as u16 | (self.v(address + 1) as u16) << 8;
                     (color & 0x8000 != 0).then(|| rgb(color))
                 } else if c256 {
-                    let idx = (self.vram)(tile_addr + iy * 8 + ix) as usize;
+                    let idx = self.v(tile_addr + iy * 8 + ix) as usize;
                     (idx != 0).then(|| {
                         rgb(if d & (1 << 31) != 0 {
                             Self::extended(self.ext_obj, (a2 >> 12) as usize * 256 + idx)
@@ -300,12 +428,12 @@ impl Engine2d<'_> {
                         })
                     })
                 } else {
-                    let b = (self.vram)(tile_addr + iy * 4 + ix / 2) as usize;
+                    let b = self.v(tile_addr + iy * 4 + ix / 2) as usize;
                     let idx = if ix & 1 == 0 { b & 15 } else { b >> 4 };
                     (idx != 0).then(|| rgb(self.pal(256 + ((a2 >> 12) as usize) * 16 + idx)))
                 };
                 if let Some(c) = col {
-                    line[px as usize] = Some((prio, c, mode == 1));
+                    line[px as usize] = Some((prio, c, mode == 1, tag));
                 }
             }
         }
@@ -340,52 +468,16 @@ impl Engine2d<'_> {
         (self.r16(0x4a) >> if object { 8 } else { 0 }) & 0x3f
     }
 
-    /// Up to three layers at one pixel in `render`'s scan order, without its early stops: `(layer, colour, semi,
-    /// is_3d)` (layer 0-3 BG, 4 OBJ; the 3D layer as layer 0 with `is_3d`). Three is enough for both stacks
-    /// [`Engine2d::fold`] derives: two layers besides the (single) 3D one.
-    fn scan(&self, d: u32, x: usize, y: usize, sprites: &[Option<(u8, u32, bool)>; W], mask: u32) -> ([(usize, u32, bool, bool); 3], usize) {
-        let mut found = [(5usize, 0u32, false, false); 3];
-        let mut n = 0;
-        'p: for prio in 0..4u32 {
-            if let Some((sp, c, semi)) = sprites[x] {
-                if mask & 16 != 0 && sp as u32 == prio {
-                    found[n] = (4, c, semi, false);
-                    n += 1;
-                    if n == 3 {
-                        break 'p;
-                    }
-                }
-            }
-            for bg in 0..4usize {
-                if mask & (1 << bg) == 0 {
-                    continue;
-                }
-                if bg == 0 && d & 8 != 0 && d & 0x100 != 0 && self.r16(8) & 3 == prio {
-                    found[n] = (0, 0, true, true);
-                } else if d & (0x100 << bg) != 0 && self.r16(8 + 2 * bg) & 3 == prio {
-                    match self.background_pixel(bg, x, y) {
-                        Some(c) => found[n] = (bg, c, false, false),
-                        None => continue,
-                    }
-                } else {
-                    continue;
-                }
-                n += 1;
-                if n == 3 {
-                    break 'p;
-                }
-            }
-        }
-        (found, n)
-    }
-
-    /// The two-layer stack `render` builds from scanned layers: `three_d` = `None` (no 3D pixel here) or the alpha
-    /// of a 3D pixel; same early stops as `render`.
-    fn fold(&self, mask: u32, scanned: &[(usize, u32, bool, bool)], three_d: Option<u32>) -> [(usize, u32, bool); 2] {
-        let blend = self.r16(0x50);
-        let mut layers = [(5usize, rgb(self.pal(0)), false); 2];
+    /// The two-layer stack `render` builds from a pixel's layers `found` (those of `render`'s scan, in its order,
+    /// without its early stops: [`Px`]); `three_d` = `None` (no 3D pixel here) or the alpha of a 3D pixel; same
+    /// early stops as `render`.
+    #[inline(always)]
+    fn fold(found: &[(u8, u32, bool, bool)], effects: &Effects, mask: u32, three_d: Option<u32>) -> [(usize, u32, bool); 2] {
+        let blend = effects.blend;
+        let mut layers = [(5usize, effects.backdrop, false); 2];
         let mut count = 0;
-        for &(layer, color, semi, is_3d) in scanned {
+        for &(layer, color, semi, is_3d) in found {
+            let layer = layer as usize;
             let color = match (is_3d, three_d) {
                 (true, None) => continue,
                 (true, Some(alpha)) => alpha,
@@ -402,9 +494,12 @@ impl Engine2d<'_> {
     }
 
     /// `render`'s blend of a two-layer stack (before master brightness). `d`: DISPCNT; `mask`: window mask.
-    fn blend_stack(&self, d: u32, mask: u32, layers: [(usize, u32, bool); 2]) -> u32 {
-        let blend = self.r16(0x50);
-        let coefficients = self.r16(0x52);
+    #[inline(always)]
+    fn blend_stack(effects: &Effects, d: u32, mask: u32, layers: [(usize, u32, bool); 2]) -> u32 {
+        if mask & 32 == 0 {
+            return layers[0].1 | 255;
+        }
+        let (blend, coefficients) = (effects.blend, effects.coefficients);
         let ((first, color, semi), (second, behind, _)) = (layers[0], layers[1]);
         let mut best = color | 255;
         if mask & 32 != 0 {
@@ -419,7 +514,7 @@ impl Engine2d<'_> {
                 let channel = |shift: u32| ((((color >> shift) & 255u32) * ea + ((behind >> shift) & 255) * eb) / divisor).min(255);
                 best = channel(24) << 24 | channel(16) << 16 | channel(8) << 8 | 255;
             } else if target && matches!(mode, 2 | 3) {
-                best = brighten(color, mode, (self.r16(0x54) & 31).min(16));
+                best = brighten(color, mode, (effects.brightness & 31).min(16));
             }
         }
         best
@@ -429,14 +524,39 @@ impl Engine2d<'_> {
     /// combined afterwards by [`Split::compose`] or the GPU compositor. `Split::compose(layer3d)` equals `render()`
     /// with the same `layer3d`.
     pub fn render_split(&self) -> Split {
+        self.render_split_spread(false)
+    }
+
+    /// [`Engine2d::render_split`]; `spread`: engine A's HUD goes to [`Split::hud`] instead of its layers while its
+    /// 3D is on (widescreen races). Everything here equals the GPU `split` pass (`two_d.wgsl`), record for record.
+    pub fn render_split_spread(&self, spread: bool) -> Split {
+        self.render_split_rows(spread, 0..H)
+    }
+
+    /// The scanlines `rows` of [`Engine2d::render_split_spread`] (the records hold those rows only), so that
+    /// several threads can share a screen.
+    pub fn render_split_rows(&self, spread: bool, rows: std::ops::Range<usize>) -> Split {
+        let (mut split, drawn) = self.split_blank(rows.len());
+        if drawn {
+            self.render_split_into(spread, rows, split.rows_mut());
+        }
+        split
+    }
+
+    /// The records of `rows` scanlines before anything is drawn in them, and whether there is anything to draw
+    /// ([`Engine2d::render_split_into`]): not with the display off or in a mode not supported here.
+    fn split_blank(&self, rows: usize) -> (Split, bool) {
         let d = self.dispcnt();
+        let pixels = rows * W;
         let blend = self.r16(0x50);
         let coefficients = self.r16(0x52);
         let master = self.r16(0x6c);
         let mut split = Split {
-            base: vec![0xFFFF_FFFFu32; W * H],
-            info: vec![0u8; W * H],
-            other: vec![0u32; W * H],
+            base: vec![0xFFFF_FFFFu32; pixels],
+            info: vec![0u8; pixels],
+            other: vec![0u32; pixels],
+            top: vec![0u32; pixels],
+            hud: vec![0u32; pixels],
             eva: (coefficients & 31).min(16),
             evb: ((coefficients >> 8) & 31).min(16),
             bright: ((blend >> 6) & 3, (self.r16(0x54) & 31).min(16)),
@@ -445,38 +565,166 @@ impl Engine2d<'_> {
         let mode = (d >> 16) & 3;
         if mode == 0 || d & 0x80 != 0 {
             split.master = (0, 0);
-            return split; // display off / forced blank: white, no 3D
+            return (split, false); // display off / forced blank: white, no 3D
         }
         if mode != 1 {
             split.base.fill(0);
             split.master = (0, 0);
-            return split; // VRAM / main-memory display: not supported here
+            return (split, false); // VRAM / main-memory display: not supported here
         }
+        (split, true)
+    }
+
+    /// Draws the scanlines `rows` into `split`, their records as [`Engine2d::split_blank`] left them.
+    fn render_split_into(&self, spread: bool, rows: std::ops::Range<usize>, split: SplitRows) {
+        let d = self.dispcnt();
+        let first_row = rows.start;
+        let blend = self.r16(0x50);
         let three_d_on = d & 8 != 0 && d & 0x100 != 0;
         let blend_mode = (blend >> 6) & 3;
-        for y in 0..H {
-            let sprites = if d & 0x1000 != 0 { self.sprites_line(y, false) } else { [None; W] };
+        let spread = spread && self.bg_base == 0x0600_0000 && d & 8 != 0;
+        // The background layer: the enabled background drawn furthest back (5: none).
+        let (mut back, mut back_key) = (5usize, 0u32);
+        for bg in 0..4usize {
+            if d & (0x100 << bg) == 0 || (bg == 0 && d & 8 != 0) {
+                continue;
+            }
+            let key = (self.r16(8 + bg * 2) & 3) << 2 | bg as u32;
+            if back == 5 || key >= back_key {
+                (back, back_key) = (bg, key);
+            }
+        }
+        let mut order = Order { stages: [(0, 0); 20], count: 0 };
+        for priority in 0..4u8 {
+            let backgrounds = (0..4u8).filter(|&bg| d & (0x100 << bg) != 0 && self.r16(8 + 2 * bg as usize) & 3 == priority as u32);
+            for stage in (d & 0x1000 != 0).then_some((priority, 0)).into_iter().chain(backgrounds.map(|bg| (priority, bg + 1))) {
+                order.stages[order.count] = stage;
+                order.count += 1;
+            }
+        }
+        // With no background but the 3D layer (a race's 3D screen), a pixel without a sprite depends on its window
+        // mask alone: its records are made once per mask.
+        let plain = !spread && (0..4usize).all(|bg| d & (0x100 << bg) == 0 || (bg == 0 && d & 8 != 0));
+        let mut plain_records = [None::<(u32, u8, u32)>; 64];
+        let effects = Effects { blend, coefficients: self.r16(0x52), brightness: self.r16(0x54), backdrop: rgb(self.pal(0)) };
+        let backdrop = effects.backdrop;
+        let colors = self.colors();
+        // The text backgrounds are drawn a scanline at a time; the others pixel by pixel, where they show.
+        let text: [bool; 4] = std::array::from_fn(|bg| d & (0x100 << bg) != 0 && !(bg == 0 && d & 8 != 0) && self.is_text(bg));
+        // Nothing blends, so the first layer of a pixel is all of it.
+        let never = blend & 0x3f00 == 0;
+        let mut pixels = [Px { mask: 0, hole: false, state: 0, reached_3d: false, hud: 0, found: [(5, 0, false, false); 3] }; W];
+        let mut line = [None; W];
+        let (objects, count) = self.objects(false);
+        let objects = &objects[..count];
+        for y in rows {
+            let sprites = if d & 0x1000 != 0 { self.sprites_line_of(objects, y) } else { [None; W] };
             let object_window = if d & 0x9000 == 0x9000 { self.sprites_line(y, true) } else { [None; W] };
-            for x in 0..W {
-                let i = y * W + x;
-                let mask = self.window_mask(d, x, y, object_window[x].is_some());
-                // One scan per pixel; both stacks (without and with a 3D pixel) are folded from it.
-                let (scanned, n) = self.scan(d, x, y, &sprites, mask);
-                let scanned = &scanned[..n];
-                split.base[i] = self.blend_stack(d, mask, self.fold(mask, scanned, None));
-                if !three_d_on || mask & 1 == 0 {
+            let mut sprite_priorities = 0u8;
+            if d & 0x1000 != 0 {
+                for sprite in sprites.iter().flatten() {
+                    sprite_priorities |= 1 << sprite.0;
+                }
+            }
+            for (x, pixel) in pixels.iter_mut().enumerate() {
+                let mut mask = self.window_mask(d, x, y, object_window[x].is_some());
+                // A window that switches the 3D off here (the item box's inside) is HUD too: see `two_d.wgsl`.
+                let hole = spread && d & 0x100 != 0 && mask & 1 == 0;
+                if hole {
+                    mask |= 1;
+                }
+                (pixel.mask, pixel.hole, pixel.state, pixel.reached_3d, pixel.hud) = (mask as u8, hole, 0, false, 0);
+            }
+            // The layers, front to back, each across the scanline.
+            for &(priority, step) in &order.stages[..order.count] {
+                if step == 0 {
+                    // the sprites, in front of the backgrounds of their priority
+                    if sprite_priorities & (1 << priority) == 0 {
+                        continue;
+                    }
+                    let target = blend_mode == 1 && blend & 16 != 0;
+                    for (pixel, sprite) in pixels.iter_mut().zip(&sprites) {
+                        let Some((sprite_priority, color, semi, tag)) = *sprite else { continue };
+                        if sprite_priority != priority || pixel.state >= 3 || pixel.mask & 16 == 0 {
+                            continue;
+                        }
+                        if spread && !pixel.reached_3d {
+                            if pixel.hud == 0 {
+                                pixel.hud = color & 0xffff_ff00 | (tag & 3) as u32;
+                            }
+                            continue;
+                        }
+                        pixel.push((4, color, semi, false), never || !(semi || target));
+                    }
                     continue;
                 }
+                let bg = step as usize - 1;
+                let bit = 1u8 << bg;
+                if bg == 0 && d & 8 != 0 {
+                    for pixel in pixels.iter_mut() {
+                        if pixel.state < 3 && pixel.mask & 1 != 0 {
+                            pixel.found[pixel.state as usize] = (0, 0, true, true);
+                            pixel.state += 1;
+                            pixel.reached_3d = true;
+                        }
+                    }
+                    continue;
+                }
+                if text[bg] {
+                    self.bg_line(bg, y, &mut line, &colors);
+                }
+                let last = never || !(blend_mode == 1 && blend & (1 << bg) != 0);
+                for (x, pixel) in pixels.iter_mut().enumerate() {
+                    if pixel.state >= 3 || pixel.mask & bit == 0 {
+                        continue;
+                    }
+                    let color = if text[bg] { line[x] } else { self.background_pixel(bg, x, y) };
+                    let Some(color) = color else { continue };
+                    if spread && !pixel.reached_3d {
+                        if pixel.hud == 0 {
+                            pixel.hud = color & 0xffff_ff00 | side_of(x);
+                        }
+                        continue;
+                    }
+                    pixel.push((bg as u8, color, false, false), last);
+                }
+            }
+            for x in 0..W {
+                let i = (y - first_row) * W + x;
+                let pixel = &pixels[x];
+                let (mask, hole) = (pixel.mask as u32, pixel.hole);
+                let plain = plain && sprites[x].is_none();
+                if let Some((base, info, other)) = plain_records[mask as usize & 63].filter(|_| plain) {
+                    (split.base[i], split.info[i], split.other[i]) = (base, info, other);
+                    continue;
+                }
+                // Both stacks (without and with a 3D pixel) are folded from the pixel's layers.
+                let found = &pixel.found[..(pixel.state & 3) as usize];
+                let without = Self::fold(found, &effects, mask, None);
+                split.hud[i] = if pixel.hud == 0 && hole { backdrop & 0xffff_ff00 | side_of(x) } else { pixel.hud };
+                split.base[i] = Self::blend_stack(&effects, d, mask, without);
+                // The top layer's own colour, named in the alpha byte (1-4 BG0-BG3, 5 sprites, 6 sprites of the
+                // positions list, 7 small sprites); 0 where it is the backdrop or the background layer.
+                let (first, color, _) = without[0];
+                if first != 5 && first != back {
+                    let tag = sprites[x].map_or(0, |sprite| sprite.3);
+                    let layer = if first == 4 && tag & 4 != 0 { 6 } else if first == 4 && tag & 8 != 0 { 7 } else { first as u32 + 1 };
+                    split.top[i] = color & 0xffff_ff00 | layer;
+                }
+                'with_3d: {
+                if !three_d_on || mask & 1 == 0 {
+                    break 'with_3d;
+                }
                 // Where would a translucent 3D pixel sit, and what is next to it?
-                let with = self.fold(mask, scanned, Some(0x80));
-                let effects = mask & 32 != 0;
+                let with = Self::fold(found, &effects, mask, Some(0x80));
+                let effective = mask & 32 != 0;
                 if with[0].0 == 0 {
                     // 3D on top. Translucent: `render` collected the real layer behind it. Opaque: `render` stops at
                     // the 3D pixel, so "behind" is the backdrop and any blend returns the 3D colour itself.
                     let (second, behind) = (with[1].0, with[1].1);
-                    let translucent_blends = effects && blend & (0x100 << second) != 0;
-                    let opaque_blends = effects && blend & (0x100 << 5) != 0;
-                    let brightens = effects && blend & 1 != 0 && matches!(blend_mode, 2 | 3);
+                    let translucent_blends = effective && blend & (0x100 << second) != 0;
+                    let opaque_blends = effective && blend & (0x100 << 5) != 0;
+                    let brightens = effective && blend & 1 != 0 && matches!(blend_mode, 2 | 3);
                     split.info[i] = 1 | (translucent_blends as u8) << 2 | (opaque_blends as u8) << 3 | (brightens as u8) << 4;
                     split.other[i] = behind;
                 } else if with[1].0 == 0 {
@@ -484,23 +732,33 @@ impl Engine2d<'_> {
                     // may differ from `base` (whose second layer is what lies under the 3D).
                     let (first, color, semi) = with[0];
                     let target = blend & (1 << first) != 0;
-                    if effects && (semi || blend_mode == 1 && target) && blend & 0x100 != 0 {
+                    if effective && (semi || blend_mode == 1 && target) && blend & 0x100 != 0 {
                         split.info[i] = 2;
                         split.other[i] = color;
                     } else {
                         split.info[i] = 3;
-                        split.other[i] = self.blend_stack(d, mask, [with[0], (0, 0, true)]);
+                        split.other[i] = Self::blend_stack(&effects, d, mask, [with[0], (0, 0, true)]);
                     }
+                }
+                }
+                if plain {
+                    debug_assert!(split.top[i] == 0 && split.hud[i] == 0);
+                    plain_records[mask as usize & 63] = Some((split.base[i], split.info[i], split.other[i]));
                 }
             }
         }
-        split
     }
 
     /// Render the whole screen as packed `0xRRGGBBAA`.
     pub fn render(&self) -> Vec<u32> {
+        self.render_rows(0..H)
+    }
+
+    /// Scanlines `rows` of [`Engine2d::render`]: scanlines do not depend on each other, so bands of them can be
+    /// rendered on several threads.
+    pub fn render_rows(&self, rows: std::ops::Range<usize>) -> Vec<u32> {
         let d = self.dispcnt();
-        let mut out = vec![0xFFFF_FFFFu32; W * H];
+        let mut out = vec![0xFFFF_FFFFu32; W * rows.len()];
         let mode = (d >> 16) & 3;
         if mode == 0 {
             return out; // display off: white
@@ -509,12 +767,12 @@ impl Engine2d<'_> {
             return out;
         } // forced blank
         if mode != 1 {
-            return vec![0u32; W * H]; // VRAM / main-memory display: not supported here
+            return vec![0u32; W * rows.len()]; // VRAM / main-memory display: not supported here
         }
         let backdrop = rgb(self.pal(0));
         let blend = self.r16(0x50);
         let coefficients = self.r16(0x52);
-        for y in 0..H {
+        for y in rows.clone() {
             let sprites = if d & 0x1000 != 0 {
                 self.sprites_line(y, false)
             } else {
@@ -600,7 +858,7 @@ impl Engine2d<'_> {
                         best = channel(24) << 24 | channel(16) << 16 | channel(8) << 8 | 255;
                     }
                 }
-                out[y * W + x] = best;
+                out[(y - rows.start) * W + x] = best;
             }
         }
         let master = self.r16(0x6c);
@@ -633,7 +891,7 @@ fn brighten(color: u32, mode: u32, amount: u32) -> u32 {
 
 /// One engine's screen with the 3D layer left open (see [`Engine2d::render_split`]). Everything is at 256x192; the
 /// 3D layer may be sampled at any resolution, each 3D sample combining with the record of the DS pixel it lies in.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Split {
     /// The colour wherever no 3D pixel shows (packed `0xRRGGBBAA`, before master brightness).
     pub base: Vec<u32>,
@@ -643,6 +901,12 @@ pub struct Split {
     /// brightness), bit 4 = brightness (`bright`) applies when it does not blend.
     pub info: Vec<u8>,
     pub other: Vec<u32>,
+    /// Map overlay: the top layer's own colour with the layer named in the alpha byte (1-4 BG0-BG3, 5 sprites,
+    /// 6 sprites of the positions list, 7 small sprites), 0 where it is the backdrop or the background layer.
+    pub top: Vec<u32>,
+    /// Widescreen races ([`Engine2d::render_split_spread`]): the HUD pixel taken out of the layers, colour | side
+    /// (1 left, 2 centre, 3 right), 0 for none.
+    pub hud: Vec<u32>,
     pub eva: u32,
     pub evb: u32,
     /// BLDCNT mode (2 = up, 3 = down) and BLDY amount.
@@ -651,7 +915,36 @@ pub struct Split {
     pub master: (u32, u32),
 }
 
+/// Some scanlines of a [`Split`]'s records, to draw into.
+pub(crate) struct SplitRows<'a> {
+    base: &'a mut [u32],
+    info: &'a mut [u8],
+    other: &'a mut [u32],
+    top: &'a mut [u32],
+    hud: &'a mut [u32],
+}
+
 impl Split {
+    fn rows_mut(&mut self) -> SplitRows<'_> {
+        SplitRows { base: &mut self.base, info: &mut self.info, other: &mut self.other, top: &mut self.top, hud: &mut self.hud }
+    }
+
+    /// The records in bands of `rows` scanlines, top to bottom.
+    fn bands_mut(&mut self, rows: usize) -> impl Iterator<Item = SplitRows<'_>> {
+        let n = rows * W;
+        let rest = self.other.chunks_mut(n).zip(self.top.chunks_mut(n)).zip(self.hud.chunks_mut(n));
+        self.base.chunks_mut(n).zip(self.info.chunks_mut(n)).zip(rest).map(|((base, info), ((other, top), hud))| SplitRows { base, info, other, top, hud })
+    }
+
+    /// Puts the rows of `below` ([`Engine2d::render_split_rows`], same frame) under this one's.
+    pub fn append(&mut self, below: Split) {
+        self.base.extend(below.base);
+        self.info.extend(below.info);
+        self.other.extend(below.other);
+        self.top.extend(below.top);
+        self.hud.extend(below.hud);
+    }
+
     /// The colour of one sample: DS pixel `i` with the 3D sample `c3` (packed `0xRRGGBBAA`, alpha 0 = none).
     /// The GPU compositor's shader is this function; keep them in step.
     pub fn pixel(&self, i: usize, c3: u32) -> u32 {
@@ -707,20 +1000,173 @@ pub fn render_bus_with_3d(
 
 /// Render from borrowed GPU memory; shared by live-bus and immutable-snapshot callers.
 pub(crate) fn render_memory(
-    io: &[u8], palette: &[u8], oam_bytes: &[u8], vram: &[Vec<u8>],
+    io: &[u8], palette: &[u8], oam_bytes: &[u8], vram: &[crate::ds_mem::Bank],
     engine: usize, layer3d: Option<&[u32]>,
 ) -> Vec<u32> {
     with_engine(io, palette, oam_bytes, vram, engine, layer3d, |e| e.render())
 }
 
 /// As [`render_memory`], with the 3D layer left open ([`Engine2d::render_split`]).
-pub(crate) fn split_memory(io: &[u8], palette: &[u8], oam_bytes: &[u8], vram: &[Vec<u8>], engine: usize) -> Split {
+pub(crate) fn split_memory(io: &[u8], palette: &[u8], oam_bytes: &[u8], vram: &[crate::ds_mem::Bank], engine: usize) -> Split {
     with_engine(io, palette, oam_bytes, vram, engine, None, |e| e.render_split())
+}
+
+/// The frame's layers in `render`'s scan order: per priority the sprites (`(priority, 0)`), then each enabled
+/// background of that priority (`(priority, background + 1)`).
+struct Order {
+    stages: [(u8, u8); 20],
+    count: usize,
+}
+
+/// What a frame's blending needs: BLDCNT, BLDALPHA, BLDY and the backdrop colour.
+struct Effects {
+    blend: u32,
+    coefficients: u32,
+    brightness: u32,
+    backdrop: u32,
+}
+
+/// A pixel of the scanline being made ([`Engine2d::render_split_into`]).
+#[derive(Clone, Copy)]
+struct Px {
+    /// The window mask, bit 0 set in a `hole`.
+    mask: u8,
+    hole: bool,
+    /// How many layers are in `found` (bits 0-1); bit 7: neither stack needs another.
+    state: u8,
+    reached_3d: bool,
+    /// Widescreen races (see `split` in `two_d.wgsl`): every 2D pixel in front of the 3D layer is HUD; the topmost
+    /// one leaves the stack for here (colour | side, 0 for none).
+    hud: u32,
+    /// The layers here, front to back: `(layer, colour, semi, is_3d)` (layer 0-3 BG, 4 OBJ; the 3D layer as layer
+    /// 0 with `is_3d`). Three are enough for both stacks [`Engine2d::fold`] derives (two layers besides the single
+    /// 3D one).
+    found: [(u8, u32, bool, bool); 3],
+}
+
+impl Px {
+    /// Adds a layer. `last`: nothing shows behind it, so with only the 3D layer in front (or nothing), both
+    /// stacks end here.
+    #[inline(always)]
+    fn push(&mut self, layer: (u8, u32, bool, bool), last: bool) {
+        let n = self.state;
+        self.found[n as usize] = layer;
+        self.state = n + 1;
+        if (last || self.mask & 32 == 0) && (n == 0 || n == 1 && self.reached_3d) {
+            self.state |= 0x80;
+        }
+    }
+}
+
+impl Split {
+    /// Puts `part` (whole scanlines, as [`Engine2d::render_split_rows`] makes them) at scanline `first_row`; the
+    /// screen's blend and brightness settings become `part`'s.
+    pub fn replace_rows(&mut self, first_row: usize, part: Split) {
+        let at = first_row * W;
+        self.base[at..at + part.base.len()].copy_from_slice(&part.base);
+        self.info[at..at + part.info.len()].copy_from_slice(&part.info);
+        self.other[at..at + part.other.len()].copy_from_slice(&part.other);
+        self.top[at..at + part.top.len()].copy_from_slice(&part.top);
+        self.hud[at..at + part.hud.len()].copy_from_slice(&part.hud);
+        (self.eva, self.evb, self.bright, self.master) = (part.eva, part.evb, part.bright, part.master);
+    }
+}
+
+/// The side of the screen a HUD pixel in column `x` belongs to: 1 left, 2 centre, 3 right.
+fn side_of(x: usize) -> u32 {
+    if x < 80 { 1 } else if x >= 176 { 3 } else { 2 }
+}
+
+/// Both engines' [`Engine2d::render_split_spread`] (`spread`: engine A's) for the GPU compositor, on `threads`
+/// threads: they take the two screens in bands of scanlines, whichever is next, so any number of threads shares the
+/// work evenly however the two screens differ.
+pub(crate) fn splits_memory(io: &[u8], palette: &[u8], oam_bytes: &[u8], vram: &[crate::ds_mem::Bank], spread: bool, threads: usize) -> (Split, Split) {
+    let (a, b) = splits_memory_engines(io, palette, oam_bytes, vram, spread, threads, 0..SPLIT_BANDS);
+    (a, b.expect("engine B"))
+}
+
+/// Scanlines in one of the [`SPLIT_BANDS`] bands a screen's records are made in.
+pub const SPLIT_BAND: usize = 16;
+pub const SPLIT_BANDS: usize = H / SPLIT_BAND;
+
+/// [`splits_memory`]; of engine B's records only the bands `engine_b` (their rows alone, for
+/// [`Split::replace_rows`]; `None` for no band): a host that shows that screen small can make a few bands a frame.
+pub(crate) fn splits_memory_engines(io: &[u8], palette: &[u8], oam_bytes: &[u8], vram: &[crate::ds_mem::Bank], spread: bool, threads: usize, engine_b: std::ops::Range<usize>) -> (Split, Option<Split>) {
+    const BAND: usize = SPLIT_BAND;
+    const BANDS: usize = SPLIT_BANDS;
+    let engine_b = engine_b.start.min(BANDS)..engine_b.end.min(BANDS);
+    with_engine(io, palette, oam_bytes, vram, 0, None, |a| {
+        with_engine(io, palette, oam_bytes, vram, 1, None, |b| {
+            // Each screen's records are made in place, in bands that the threads take whichever is next.
+            let (mut screen_a, draw_a) = a.split_blank(H);
+            let (mut screen_b, draw_b) = b.split_blank(engine_b.len() * BAND);
+            let bands_a = screen_a.bands_mut(BAND).enumerate().filter(|_| draw_a).map(|(band, rows)| (true, band, rows));
+            let bands_b = screen_b.bands_mut(BAND).enumerate().filter(|_| draw_b).map(|(band, rows)| (false, band + engine_b.start, rows));
+            let bands = std::sync::Mutex::new(bands_a.chain(bands_b));
+            let work = || loop {
+                let next = bands.lock().expect("2D bands").next();
+                let Some((is_a, band, rows)) = next else { return };
+                let lines = band * BAND..(band + 1) * BAND;
+                if is_a { a.render_split_into(spread, lines, rows) } else { b.render_split_into(false, lines, rows) }
+            };
+            std::thread::scope(|s| {
+                for _ in 1..threads {
+                    s.spawn(work);
+                }
+                work();
+            });
+            drop(bands);
+            (screen_a, (!engine_b.is_empty()).then_some(screen_b))
+        })
+    })
+}
+
+/// Both screens as [`render_memory`] draws them (engine A with `layer3d`, then engine B), on `threads` threads that
+/// take bands of scanlines, whichever is next.
+pub(crate) fn screens_memory(io: &[u8], palette: &[u8], oam_bytes: &[u8], vram: &[crate::ds_mem::Bank], layer3d: &[u32], threads: usize) -> (Vec<u32>, Vec<u32>) {
+    const BAND: usize = 16;
+    const BANDS: usize = H / BAND;
+    with_engine(io, palette, oam_bytes, vram, 0, Some(layer3d), |a| {
+        with_engine(io, palette, oam_bytes, vram, 1, None, |b| {
+            let bands = in_bands(2 * BANDS, threads, |band| {
+                let rows = band % BANDS * BAND..(band % BANDS + 1) * BAND;
+                if band < BANDS { a.render_rows(rows) } else { b.render_rows(rows) }
+            });
+            let mut screens = bands.chunks(BANDS).map(|screen| screen.concat());
+            (screens.next().expect("engine A"), screens.next().expect("engine B"))
+        })
+    })
+}
+
+/// `work(0..count)` on `threads` threads (this one included), each taking whichever item is next; the results in
+/// item order.
+pub(crate) fn in_bands<T: Send>(count: usize, threads: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let run = || {
+        let mut done = Vec::new();
+        loop {
+            let item = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if item >= count {
+                return done;
+            }
+            done.push((item, work(item)));
+        }
+    };
+    let mut all = std::thread::scope(|s| {
+        let others: Vec<_> = (1..threads.min(count)).map(|_| s.spawn(run)).collect();
+        let mut all = run();
+        for other in others {
+            all.extend(other.join().expect("render band"));
+        }
+        all
+    });
+    all.sort_by_key(|(item, _)| *item);
+    all.into_iter().map(|(_, result)| result).collect()
 }
 
 /// Builds engine `engine` over borrowed GPU memory and hands it to `f`.
 fn with_engine<R>(
-    io: &[u8], palette: &[u8], oam_bytes: &[u8], vram: &[Vec<u8>],
+    io: &[u8], palette: &[u8], oam_bytes: &[u8], vram: &[crate::ds_mem::Bank],
     engine: usize, layer3d: Option<&[u32]>, f: impl FnOnce(&Engine2d) -> R,
 ) -> R {
     let io_off = if engine == 0 { 0 } else { 0x1000 };
@@ -733,42 +1179,60 @@ fn with_engine<R>(
     } else {
         (0x0620_0000, 0x0660_0000)
     };
-    // Resolve bank mappings once per frame, rather than doing a CPU bus lookup
-    // (and scanning all nine banks) for every tile/palette sample of every pixel.
-    let mut bg_bytes = vec![0u8; if engine == 0 { 0x80000 } else { 0x20000 }];
-    let mut obj_bytes = vec![0u8; if engine == 0 { 0x40000 } else { 0x20000 }];
+    // Resolve bank mappings once per frame, rather than doing a CPU bus lookup (and scanning all nine banks) for
+    // every tile/palette sample of every pixel: a table of 16 KiB pages (the smallest bank, and every mapping's
+    // alignment) that point into the banks themselves.
+    static NO_PAGE: [u8; PAGE] = [0; PAGE];
+    let sizes = if engine == 0 { [0x80000, 0x40000] } else { [0x20000, 0x20000] };
+    let mut pages: [Vec<&[u8; PAGE]>; 2] = sizes.map(|size| vec![&NO_PAGE; size / PAGE]);
+    let mut shared = false; // two banks at one address: their bytes are ORed
     for bank in 0..9 {
-        let cnt = io[if bank < 7 {
-            0x240 + bank
-        } else {
-            0x248 + bank - 7
-        }];
+        let cnt = io[if bank < 7 { 0x240 + bank } else { 0x248 + bank - 7 }];
         if cnt & 0x80 == 0 {
             continue;
         }
         let Some(base) = crate::ds_mem::vram_place(bank, cnt & 7, (cnt >> 3) & 3) else {
             continue;
         };
-        for (start, bytes) in [(bg, &mut bg_bytes), (obj, &mut obj_bytes)] {
-            if base < start || base as u64 >= start as u64 + bytes.len() as u64 {
+        for (start, pages) in [bg, obj].into_iter().zip(&mut pages) {
+            if base < start || (base - start) as usize % PAGE != 0 {
+                shared |= base >= start && ((base - start) as usize) < pages.len() * PAGE;
                 continue;
             }
-            let offset = (base - start) as usize;
-            for (to, from) in bytes[offset..].iter_mut().zip(&vram[bank]) {
-                *to |= *from;
+            for (page, bytes) in pages.iter_mut().skip((base - start) as usize / PAGE).zip(vram[bank].chunks_exact(PAGE)) {
+                shared |= !std::ptr::eq(*page, &NO_PAGE);
+                *page = bytes.try_into().expect("page");
             }
         }
     }
-    let read = |a: u32| {
-        a.checked_sub(bg)
-            .and_then(|i| bg_bytes.get(i as usize))
-            .or_else(|| a.checked_sub(obj).and_then(|i| obj_bytes.get(i as usize)))
-            .copied()
-            .unwrap_or(0)
-    };
+    let mut merged = [Vec::new(), Vec::new()];
+    if shared {
+        for ((start, size), bytes) in [bg, obj].into_iter().zip(sizes).zip(&mut merged) {
+            bytes.resize(size, 0u8);
+            for bank in 0..9 {
+                let cnt = io[if bank < 7 { 0x240 + bank } else { 0x248 + bank - 7 }];
+                let Some(base) = (cnt & 0x80 != 0).then(|| crate::ds_mem::vram_place(bank, cnt & 7, (cnt >> 3) & 3)).flatten() else {
+                    continue;
+                };
+                if base < start || base as u64 >= start as u64 + size as u64 {
+                    continue;
+                }
+                for (to, from) in bytes[(base - start) as usize..].iter_mut().zip(vram[bank].iter()) {
+                    *to |= *from;
+                }
+            }
+        }
+        for (pages, bytes) in pages.iter_mut().zip(&merged) {
+            *pages = bytes.chunks_exact(PAGE).map(|page| page.try_into().expect("page")).collect();
+        }
+    }
+    let [bg_pages, obj_pages] = pages;
+    let pages = VramPages { bg: bg_pages, obj: obj_pages, bg_base: bg, obj_base: obj };
+    let read = |a: u32| pages.read(a);
     f(&Engine2d {
         regs: &regs,
         vram: &read,
+        pages: Some(&pages),
         bg_base: bg,
         obj_base: obj,
         pal: &pal,
@@ -780,7 +1244,7 @@ fn with_engine<R>(
 }
 
 /// Extended palettes are GPU mappings, not CPU BG/OBJ VRAM windows.
-fn extended_palettes(io: &[u8], vram: &[Vec<u8>], engine: usize) -> (Vec<u8>, Vec<u8>) {
+fn extended_palettes(io: &[u8], vram: &[crate::ds_mem::Bank], engine: usize) -> (Vec<u8>, Vec<u8>) {
     let mut bg = vec![0; 0x8000];
     let mut obj = vec![0; 0x2000];
     for (bank, reg) in [
@@ -830,6 +1294,40 @@ pub fn to_ppm(frame: &[u32]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The engines' view of VRAM is the banks' own bytes at the addresses VRAMCNT gives them, ORed where two
+    /// banks share an address.
+    #[test]
+    fn engine_memory_follows_the_bank_mappings() {
+        let banks: Vec<crate::ds_mem::Bank> =
+            crate::ds_mem::VRAM_BANK_SIZE.iter().enumerate().map(|(k, &n)| (0..n).map(|i| (i * 7 + k * 31 + i / 253) as u8 | 1 << (k % 8)).collect()).collect();
+        // VRAMCNT A..I: plain mappings; banks sharing an address; banks off and elsewhere.
+        for cnts in [
+            [0x81, 0x89, 0x82, 0x84, 0x81, 0x82, 0x8a, 0x81, 0x82],
+            [0x81, 0x81, 0x82, 0x82, 0x81, 0x81, 0x89, 0x81, 0x81],
+            [0x83, 0x00, 0x91, 0x99, 0x82, 0x91, 0x99, 0x82, 0x83],
+        ] {
+            let mut io = vec![0u8; 0x1070];
+            io[0x240..0x247].copy_from_slice(&cnts[..7]);
+            io[0x248..0x24a].copy_from_slice(&cnts[7..]);
+            let expected = |a: u32| {
+                (0..9).fold(0u8, |byte, bank| match crate::ds_mem::vram_place(bank, cnts[bank] & 7, (cnts[bank] >> 3) & 3) {
+                    Some(base) if cnts[bank] & 0x80 != 0 && a >= base && ((a - base) as usize) < banks[bank].len() => byte | banks[bank][(a - base) as usize],
+                    _ => byte,
+                })
+            };
+            for (engine, ranges) in [(0, [0x0600_0000..0x0608_0000u32, 0x0640_0000..0x0644_0000]), (1, [0x0620_0000..0x0622_0000, 0x0660_0000..0x0662_0000])] {
+                with_engine(&io, &[0; 0x800], &[0; 0x800], &banks, engine, None, |e| {
+                    for a in ranges.iter().cloned().flatten() {
+                        assert_eq!((e.vram)(a), expected(a), "engine {engine} {a:08x} {cnts:02x?}");
+                    }
+                    for a in [0x05ff_ffff, ranges[0].end, ranges[1].start - 1, ranges[1].end, 0x06ff_ffff] {
+                        assert_eq!((e.vram)(a), 0, "outside: {a:08x}");
+                    }
+                });
+            }
+        }
+    }
     use std::collections::HashMap;
 
     #[test]
@@ -952,6 +1450,7 @@ mod tests {
             let engine = |layer3d| Engine2d {
                 regs: &r,
                 vram: &read,
+                pages: None,
                 bg_base: 0x0600_0000,
                 obj_base: 0x0640_0000,
                 pal: &pal,
@@ -993,6 +1492,7 @@ mod tests {
         let e = Engine2d {
             regs: &r,
             vram: &read,
+            pages: None,
             bg_base: 0x0600_0000,
             obj_base: 0x0640_0000,
             pal: &pal,
@@ -1015,6 +1515,7 @@ mod tests {
         let e2 = Engine2d {
             regs: &r2,
             vram: &read,
+            pages: None,
             bg_base: 0x0600_0000,
             obj_base: 0x0640_0000,
             pal: &pal,
@@ -1024,6 +1525,39 @@ mod tests {
             ext_obj: None,
         };
         assert_eq!(e2.render()[7], 0x0000_FFFF);
+    }
+
+    /// A scanline of a text background made at once is, pixel for pixel, what the per-pixel lookup gives: every map
+    /// size, both colour depths, flips, palettes (extended ones too) and scroll positions that wrap the map.
+    #[test]
+    fn a_text_background_line_equals_its_pixels() {
+        // arbitrary but fixed memory: map entries with flips and palettes, tile data, colours
+        let read = |a: u32| (a.wrapping_mul(0x9E37_79B1) >> 13) as u8 ^ (a >> 3) as u8;
+        let pal: Vec<u8> = (0..1024u32).map(|i| (i * 37 + 11) as u8).collect();
+        let ext: Vec<u8> = (0..0x8000u32).map(|i| (i * 29 + i / 7) as u8).collect();
+        for (bg, size, eight_bit, extended) in [(0, 0, false, false), (1, 1, true, false), (2, 2, false, false), (3, 3, true, true), (0, 3, true, true), (1, 2, true, true)] {
+            for (hofs, vofs) in [(0u32, 0u32), (3, 5), (250, 190), (509, 511), (263, 77)] {
+                let mut r = regs(1 << 16 | 0x0f00 | (extended as u32) << 30 | 2 << 24 | 1 << 27);
+                set16(&mut r, 8 + 2 * bg, (size << 14 | (eight_bit as u32) << 7 | 0x2000 | 3 << 8 | 1 << 2) as u16);
+                set16(&mut r, 0x10 + 4 * bg, hofs as u16);
+                set16(&mut r, 0x12 + 4 * bg, vofs as u16);
+                let e = Engine2d {
+                    regs: &r, vram: &read, pages: None, bg_base: 0x0600_0000, obj_base: 0x0640_0000, pal: &pal, oam: &[0; 1024],
+                    layer3d: None, ext_bg: Some(&ext), ext_obj: None,
+                };
+                assert!(e.is_text(bg));
+                let mut seen = [false; 2];
+                for y in 0..H {
+                    let mut line = [None; W];
+                    e.bg_line(bg, y, &mut line, &e.colors());
+                    for x in 0..W {
+                        assert_eq!(line[x], e.bg_pixel(bg, x, y), "bg {bg} size {size} at ({x}, {y}), scroll ({hofs}, {vofs})");
+                        seen[line[x].is_some() as usize] = true;
+                    }
+                }
+                assert_eq!(seen, [true, true], "transparent and drawn pixels both occur");
+            }
+        }
     }
 
     #[test]
@@ -1054,6 +1588,7 @@ mod tests {
             Engine2d {
                 regs: r,
                 vram: &read,
+                pages: None,
                 bg_base: 0x0600_0000,
                 obj_base: 0x0640_0000,
                 pal: &pal,
@@ -1099,6 +1634,7 @@ mod tests {
             Engine2d {
                 regs: &r,
                 vram: &read,
+                pages: None,
                 bg_base: 0x0600_0000,
                 obj_base: 0x0640_0000,
                 pal: &pal,
@@ -1148,6 +1684,7 @@ mod tests {
         let image = Engine2d {
             regs: &r,
             vram: &read,
+            pages: None,
             bg_base: 0x0600_0000,
             obj_base: 0x0640_0000,
             pal: &pal,
@@ -1187,6 +1724,7 @@ mod tests {
         let e = Engine2d {
             regs: &r,
             vram: &read,
+            pages: None,
             bg_base: 0x0600_0000,
             obj_base: 0x0640_0000,
             pal: &pal,
@@ -1229,6 +1767,7 @@ mod tests {
         let e = Engine2d {
             regs: &r,
             vram: &read,
+            pages: None,
             bg_base: 0,
             obj_base: 0,
             pal: &[0; 1024],

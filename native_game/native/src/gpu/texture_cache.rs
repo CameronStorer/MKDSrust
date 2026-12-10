@@ -15,6 +15,8 @@ pub(super) struct TextureCache {
     /// Texture memory of the previous frame and the slots its textures resolved to: while the bytes are unchanged
     /// (most frames), a texture's slot is reused without hashing its memory again.
     last_memory: (Vec<u8>, Vec<u8>),
+    /// The texture memory's number at the last [`TextureCache::begin_frame_numbered`].
+    numbered: Option<u64>,
     memo: HashMap<(u32, u32), (u32, u32)>,
 }
 const CAPACITY: usize = 16 * 1024 * 1024;
@@ -61,6 +63,7 @@ impl TextureCache {
             dump: None,
             pack: Pack::default(),
             last_memory: (Vec::new(), Vec::new()),
+            numbered: None,
             memo: HashMap::new(),
         }
     }
@@ -89,9 +92,19 @@ impl TextureCache {
         if self.pixels.len() > CAPACITY / 2 {
             self.clear();
         }
-        if self.last_memory.0 != tex || self.last_memory.1 != pal {
+        if self.numbered.take().is_some() || self.last_memory.0 != tex || self.last_memory.1 != pal {
             self.memo.clear();
             self.last_memory = (tex.to_vec(), pal.to_vec());
+        }
+    }
+    /// [`TextureCache::begin_frame`] where the caller knows when texture memory changed: `number` is different then.
+    pub fn begin_frame_numbered(&mut self, number: u64) {
+        if self.pixels.len() > CAPACITY / 2 {
+            self.clear();
+        }
+        if self.numbered != Some(number) {
+            self.memo.clear();
+            self.numbered = Some(number);
         }
     }
     pub fn get(&mut self, reg: u32, base: u32, tex: &[u8], pal: &[u8]) -> (u32, u32) {

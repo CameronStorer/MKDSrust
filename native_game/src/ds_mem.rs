@@ -246,6 +246,58 @@ pub struct Timer {
 
 /// One VRAM bank's size and where the CPU sees it for a given MST/offset, or `None` (not CPU-addressable,
 /// e.g. texture / extended palette / ARM7 mappings: the GPU reads those straight from [`Bus::vram_bank`]).
+/// One VRAM bank's bytes. A frame snapshot ([`crate::machine::RenderSnapshot`]) shares the bank with the bus rather
+/// than copying it; the first write after a snapshot was taken copies that one bank, and only while the snapshot
+/// is still in use.
+#[derive(Clone, Debug, Default)]
+pub struct Bank(std::sync::Arc<Vec<u8>>);
+
+impl Bank {
+    /// Whether both are the same shared bytes (so equal, without comparing them).
+    pub fn same(&self, other: &Bank) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl From<Vec<u8>> for Bank {
+    fn from(bytes: Vec<u8>) -> Self {
+        Bank(std::sync::Arc::new(bytes))
+    }
+}
+
+impl FromIterator<u8> for Bank {
+    fn from_iter<I: IntoIterator<Item = u8>>(bytes: I) -> Self {
+        Bank::from(bytes.into_iter().collect::<Vec<u8>>())
+    }
+}
+
+impl AsRef<[u8]> for Bank {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl std::ops::Deref for Bank {
+    type Target = Vec<u8>;
+    fn deref(&self) -> &Vec<u8> {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Bank {
+    fn deref_mut(&mut self) -> &mut Vec<u8> {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
+}
+
+impl PartialEq for Bank {
+    fn eq(&self, other: &Bank) -> bool {
+        self.same(other) || self.0 == other.0
+    }
+}
+
+impl Eq for Bank {}
+
 pub fn vram_place(bank: usize, mst: u8, off: u8) -> Option<u32> {
     let o = off as u32;
     Some(match (bank, mst) {
@@ -289,7 +341,7 @@ pub struct Bus {
     pub io: Vec<u8>,
     pub palette: Vec<u8>,
     pub oam: Vec<u8>,
-    pub vram: [Vec<u8>; 9],
+    pub vram: [Bank; 9],
     pub dma: [Dma; 4],
     pub timers: [Timer; 4],
     /// Every write to the geometry command ports / FIFO, in order: (I/O offset, value, bytes).
@@ -501,7 +553,7 @@ impl Bus {
             io: vec![0; IO_SIZE],
             palette: vec![0; 0x800],
             oam: vec![0; 0x800],
-            vram: VRAM_BANK_SIZE.map(|n| vec![0; n]),
+            vram: VRAM_BANK_SIZE.map(|n| Bank::from(vec![0; n])),
             dma: [Dma::default(); 4],
             timers: [Timer::default(); 4],
             gx: Vec::new(),
@@ -828,6 +880,13 @@ impl Bus {
         }
         if a >> 13 == IO_BASE >> 13 {
             return self.read_io((a - IO_BASE) as usize, n);
+        }
+        if a >> 24 == 0x06 {
+            // read in place: `locate` hands out a writable bank, which copies one a frame snapshot still shares
+            return match self.vram_find(a & 0xFF_FFFF | 0x0600_0000) {
+                Some((bank, off)) => rd(&self.vram[bank], off, n),
+                None => 0,
+            };
         }
         match self.locate(a) {
             Some((buf, off)) => rd(buf, off, n),
