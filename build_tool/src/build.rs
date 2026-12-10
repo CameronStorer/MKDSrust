@@ -245,6 +245,8 @@ pub fn install_cache_dir() -> PathBuf {
 /// What the build cache keeps that is a download rather than build output: the Android NDK and Cargo's own files.
 /// `tmp` may be in use by a running program and holds nothing large.
 const CACHE_KEEP: &[&str] = &["cargo", "tmp", "build.lock"];
+/// About how much generated Rust goes in each crate of the game's functions (see `--split-direct`).
+const DIRECT_CRATE_BYTES: usize = 3_000_000;
 
 /// The size in bytes of what [`clear_build_cache`] would remove.
 pub fn build_cache_size(dir: &Path) -> u64 {
@@ -1000,6 +1002,13 @@ pub fn recompile_with_toolchain(
         .arg("--no-game") // the builder writes the game crate: it must link the native host
         .arg("--allow-incomplete") // coverage is judged below so rejects can be reported
         .current_dir(&opts.source);
+    // A build compiles the game's functions as several smaller crates: as one crate they need about 6 GB of compiler
+    // memory and one core for minutes (issue #6). The readable source keeps them in one crate, laid out like the
+    // original source. `MKDS_SPLIT_DIRECT=<bytes>` sets the crate size (0: one crate).
+    let split = std::env::var("MKDS_SPLIT_DIRECT").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(DIRECT_CRATE_BYTES);
+    if !opts.source_only && split > 0 {
+        gen_cmd.arg("--split-direct").arg(split.to_string());
+    }
     // comments only: readable function names, signatures and notes in source/ from the function
     // dictionary (`dictionary/functions.csv`, then the hand-made tables that refine it)
     for names in dictionary_tables(&dict_source) {

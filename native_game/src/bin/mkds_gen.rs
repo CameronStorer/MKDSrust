@@ -54,6 +54,9 @@ struct Args {
     recomp: PathBuf,
     lockfile: Option<PathBuf>,
     part_bytes: usize,
+    /// `--split-direct <bytes>`: the direct functions compile as several crates of about this size (0: one crate,
+    /// laid out like the original source; what `--readable-source` writes).
+    split_direct: usize,
     game: bool,
     allow_incomplete: bool,
     /// Optional function names/meanings (the project's own analysis: the function dictionary
@@ -68,7 +71,7 @@ struct Args {
 fn parse_args() -> Result<Args, String> {
     let (mut rom, mut metadata, mut out, mut lockfile, mut names, mut signatures) = (None, None, None, None, Vec::new(), None);
     let mut recomp = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let (mut part_bytes, mut game, mut allow_incomplete) = (DEFAULT_PART_BYTES, true, false);
+    let (mut part_bytes, mut game, mut allow_incomplete, mut split_direct) = (DEFAULT_PART_BYTES, true, false, 0usize);
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         let mut value = |name: &str| it.next().ok_or(format!("{name} needs a value"));
@@ -86,6 +89,7 @@ fn parse_args() -> Result<Args, String> {
                     return Err("--part-bytes is too small".into());
                 }
             }
+            "--split-direct" => split_direct = value("--split-direct")?.parse().map_err(|_| "--split-direct must be a number of bytes")?,
             "--no-game" => game = false,
             "--allow-incomplete" => allow_incomplete = true,
             // Block 5.4: `native` emits ARM9 code without the per-block budget (see `recomp::lift::timing_native`)
@@ -104,6 +108,7 @@ fn parse_args() -> Result<Args, String> {
         recomp,
         lockfile,
         part_bytes,
+        split_direct,
         game,
         allow_incomplete,
         names,
@@ -546,7 +551,175 @@ fn source_tree(funcs: &[Lifted], csv: &str) -> HashMap<usize, String> {
 /// The `direct` crate as a module tree: `src/lib.rs` declares the top folders and re-exports every
 /// function at the crate root (generated code calls `direct::name`), each folder has a `mod.rs`, and
 /// each original source file is one `.rs` file. Functions with no original file go to `src/other.rs`.
-fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(String, String)>>, layout_names: &HashSet<String>) -> Result<(), String> {
+/// The names of the `pub fn`s in generated code.
+fn pub_fn_names(code: &str) -> Vec<String> {
+    code.lines().filter_map(|l| l.strip_prefix("pub fn ")).map(|r| r.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect()).collect()
+}
+
+/// The words of generated code, without comments and macro names (`exit!` is each function's own macro).
+fn code_words(text: &str) -> BTreeSet<&str> {
+    let mut idents: BTreeSet<&str> = BTreeSet::new();
+    for line in text.lines() {
+        let line = line.split_once("//").map_or(line, |(code, _)| code);
+        let mut rest = line;
+        while let Some(start) = rest.find(|c: char| c.is_ascii_alphabetic() || c == '_') {
+            let tail = &rest[start..];
+            let len = tail.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(tail.len());
+            let preceded = start > 0 && rest.as_bytes()[start - 1].is_ascii_digit() || rest[..start].ends_with("macro_rules! ");
+            if !preceded && !tail[len..].starts_with('!') {
+                idents.insert(&tail[..len]);
+            }
+            rest = &tail[len..];
+        }
+    }
+    idents
+}
+
+/// The direct functions split into crates for compiling (`--split-direct <bytes>`): one crate holding the whole
+/// game peaks at about 6 GB of compiler memory and keeps one core busy for minutes. The functions are ordered by
+/// call depth (a function only calls deeper levels: the call graph is almost free of cycles, and a cycle stays in
+/// one crate), consecutive levels fill a crate up to `target` bytes, and a large level is cut into several crates
+/// that compile side by side. Each crate keeps the original file layout for its functions. Returns each crate's
+/// files and the crates (by index) it calls.
+fn split_direct(files: &BTreeMap<String, Vec<(String, String)>>, target: usize) -> Vec<(BTreeMap<String, Vec<(String, String)>>, BTreeSet<usize>)> {
+    // one item per function: (module, position in its file)
+    let items: Vec<(&String, usize)> = files.iter().flat_map(|(m, fns)| (0..fns.len()).map(move |k| (m, k))).collect();
+    let code = |i: usize| -> &str { &files[items[i].0][items[i].1].1 };
+    let mut by_name: HashMap<String, usize> = HashMap::new();
+    for i in 0..items.len() {
+        for n in pub_fn_names(code(i)) {
+            by_name.insert(n, i);
+        }
+    }
+    let edges: Vec<Vec<usize>> = (0..items.len())
+        .map(|i| code_words(code(i)).into_iter().filter_map(|w| by_name.get(w).copied()).filter(|&j| j != i).collect())
+        .collect();
+    // strongly connected components (Tarjan, iterative): emitted callees first
+    let n = items.len();
+    let (mut index, mut low, mut on) = (vec![usize::MAX; n], vec![0usize; n], vec![false; n]);
+    let (mut stack, mut comps, mut counter): (Vec<usize>, Vec<Vec<usize>>, usize) = (Vec::new(), Vec::new(), 0);
+    for s in 0..n {
+        if index[s] != usize::MAX {
+            continue;
+        }
+        let mut work: Vec<(usize, usize)> = vec![(s, 0)];
+        index[s] = counter;
+        low[s] = counter;
+        counter += 1;
+        stack.push(s);
+        on[s] = true;
+        while let Some(&mut (v, ref mut k)) = work.last_mut() {
+            if let Some(&w) = edges[v].get(*k) {
+                *k += 1;
+                if index[w] == usize::MAX {
+                    index[w] = counter;
+                    low[w] = counter;
+                    counter += 1;
+                    stack.push(w);
+                    on[w] = true;
+                    work.push((w, 0));
+                } else if on[w] {
+                    low[v] = low[v].min(index[w]);
+                }
+            } else {
+                work.pop();
+                if let Some(&(u, _)) = work.last() {
+                    low[u] = low[u].min(low[v]);
+                }
+                if low[v] == index[v] {
+                    let mut c = Vec::new();
+                    loop {
+                        let w = stack.pop().unwrap();
+                        on[w] = false;
+                        c.push(w);
+                        if w == v {
+                            break;
+                        }
+                    }
+                    comps.push(c);
+                }
+            }
+        }
+    }
+    let mut comp_of = vec![0usize; n];
+    for (c, members) in comps.iter().enumerate() {
+        for &i in members {
+            comp_of[i] = c;
+        }
+    }
+    // call depth: 0 for a component that calls no other, else one more than its deepest callee
+    let mut level = vec![0usize; comps.len()];
+    for c in 0..comps.len() {
+        level[c] = comps[c].iter().flat_map(|&i| edges[i].iter()).map(|&j| comp_of[j]).filter(|&d| d != c).map(|d| level[d] + 1).max().unwrap_or(0);
+    }
+    let bytes = |c: usize| -> usize { comps[c].iter().map(|&i| code(i).len()).sum() };
+    let max_level = level.iter().copied().max().unwrap_or(0);
+    let mut by_level: Vec<Vec<usize>> = vec![Vec::new(); max_level + 1];
+    for c in 0..comps.len() {
+        by_level[level[c]].push(c);
+    }
+    // crates, in dependency order
+    let mut crate_of = vec![0usize; comps.len()];
+    let mut count = 0usize;
+    let mut open: Vec<usize> = Vec::new();
+    let mut open_bytes = 0usize;
+    let flush = |open: &mut Vec<usize>, open_bytes: &mut usize, count: &mut usize, crate_of: &mut Vec<usize>| {
+        if !open.is_empty() {
+            for &c in open.iter() {
+                crate_of[c] = *count;
+            }
+            *count += 1;
+            open.clear();
+            *open_bytes = 0;
+        }
+    };
+    for comps_here in by_level.iter_mut() {
+        // (in file order, so a crate holds whole stretches of files)
+        comps_here.sort_by_key(|&c| comps[c].iter().map(|&i| items[i]).min());
+        let comps_here = &*comps_here;
+        let here: usize = comps_here.iter().map(|&c| bytes(c)).sum();
+        if here >= target {
+            flush(&mut open, &mut open_bytes, &mut count, &mut crate_of);
+            // functions of one level never call each other: cut it into crates of about `target` bytes
+            let pieces = here.div_ceil(target);
+            let share = here.div_ceil(pieces);
+            let mut filled = 0usize;
+            for &c in comps_here {
+                if filled >= share {
+                    count += 1;
+                    filled = 0;
+                }
+                crate_of[c] = count;
+                filled += bytes(c);
+            }
+            count += 1;
+        } else {
+            open.extend(comps_here.iter().copied());
+            open_bytes += here;
+            if open_bytes >= target {
+                flush(&mut open, &mut open_bytes, &mut count, &mut crate_of);
+            }
+        }
+    }
+    flush(&mut open, &mut open_bytes, &mut count, &mut crate_of);
+    let mut out: Vec<(BTreeMap<String, Vec<(String, String)>>, BTreeSet<usize>)> = (0..count).map(|_| (BTreeMap::new(), BTreeSet::new())).collect();
+    for i in 0..n {
+        let k = crate_of[comp_of[i]];
+        let (m, pos) = items[i];
+        out[k].0.entry(m.clone()).or_default().push(files[m][pos].clone());
+        for &j in &edges[i] {
+            let d = crate_of[comp_of[j]];
+            if d != k {
+                out[k].1.insert(d);
+            }
+        }
+    }
+    out
+}
+
+/// Writes one crate of direct functions. `extern_names`: the functions of the crates it calls, which `prelude` (at
+/// the crate root) imports.
+fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(String, String)>>, layout_names: &HashSet<String>, extern_names: &HashSet<String>, prelude: &str) -> Result<(), String> {
     let src = dir.join("src");
     let mut written: HashSet<PathBuf> = HashSet::new();
     let mut write = |path: PathBuf, text: &str| -> Result<(), String> {
@@ -558,10 +731,8 @@ fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(Str
     let mut children: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     // Each file imports the names it uses, not `crate::*` and `layout::*`: with 1,500 files each seeing every
     // name, the crate's metadata grew to 600 MB and its compilation to 9 GB of memory.
-    let fn_names = |code: &str| -> Vec<String> {
-        code.lines().filter_map(|l| l.strip_prefix("pub fn ")).map(|r| r.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect()).collect()
-    };
-    let all_fns: HashSet<String> = files.values().flatten().flat_map(|(_, code)| fn_names(code)).collect();
+    let mut all_fns: HashSet<String> = files.values().flatten().flat_map(|(_, code)| pub_fn_names(code)).collect();
+    all_fns.extend(extern_names.iter().cloned());
     // a `use` line wrapped the way rustfmt would
     let use_line = |path: &str, names: &BTreeSet<&str>| -> String {
         if names.is_empty() {
@@ -586,7 +757,7 @@ fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(Str
         s
     };
     // `budget!` marks where the dispatcher would count instructions; direct code does not
-    let mut lib = format!("{header}macro_rules! budget {{ ($($x:tt)*) => {{}} }}\n");
+    let mut lib = format!("{header}macro_rules! budget {{ ($($x:tt)*) => {{}} }}\n{prelude}");
     for (module, fns) in files {
         let parts: Vec<&str> = module.split('/').collect();
         for k in 0..parts.len() {
@@ -599,22 +770,8 @@ fn write_direct_tree(dir: &Path, header: &str, files: &BTreeMap<String, Vec<(Str
             code_text.push('\n');
             code_text.push_str(code);
         }
-        let own: HashSet<String> = fns.iter().flat_map(|(_, code)| fn_names(code)).collect();
-        // the words of the code, without comments and macro names (`exit!` is the function's own macro)
-        let mut idents: BTreeSet<&str> = BTreeSet::new();
-        for line in code_text.lines() {
-            let line = line.split_once("//").map_or(line, |(code, _)| code);
-            let mut rest = line;
-            while let Some(start) = rest.find(|c: char| c.is_ascii_alphabetic() || c == '_') {
-                let tail = &rest[start..];
-                let len = tail.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(tail.len());
-                let preceded = start > 0 && rest.as_bytes()[start - 1].is_ascii_digit() || rest[..start].ends_with("macro_rules! ");
-                if !preceded && !tail[len..].starts_with('!') {
-                    idents.insert(&tail[..len]);
-                }
-                rest = &tail[len..];
-            }
-        }
+        let own: HashSet<String> = fns.iter().flat_map(|(_, code)| pub_fn_names(code)).collect();
+        let idents = code_words(&code_text);
         let from_crate: BTreeSet<&str> = idents.iter().copied().filter(|w| all_fns.contains(*w) && !own.contains(*w)).collect();
         // (a name both crates have comes through the crate root, which sees `layout::*`)
         let from_layout: BTreeSet<&str> = idents.iter().copied().filter(|w| layout_names.contains(*w) && !from_crate.contains(w) && !own.contains(*w)).collect();
@@ -2734,7 +2891,7 @@ fn run() -> Result<ExitCode, String> {
     if let Ok(dir) = std::fs::read_dir(&args.out) {
         for e in dir.flatten() {
             let n = e.file_name().to_string_lossy().into_owned();
-            if n.starts_with("part_") || n.starts_with("code_") || n == "lifted" || n == "game" || n == "layout" || n == "direct" {
+            if n.starts_with("part_") || n.starts_with("code_") || n == "lifted" || n == "game" || n == "layout" || n == "direct" || n.starts_with("direct_") {
                 let _ = std::fs::remove_dir_all(e.path());
             }
         }
@@ -2864,8 +3021,33 @@ fn run() -> Result<ExitCode, String> {
                 }
             }
             let layout_names = root_names(&layout_crate(&funcs.iter().flat_map(|f| f.fields.iter().cloned()).collect()));
-            write_direct_tree(&dir, header, &files, &layout_names)?;
-            eprintln!("mkds_gen: direct code in {} source files", files.len());
+            if args.split_direct > 0 {
+                let crates = split_direct(&files, args.split_direct);
+                let names: Vec<String> = (0..crates.len()).map(|k| format!("direct_{:02}", k + 1)).collect();
+                let fns_of: Vec<HashSet<String>> = crates.iter().map(|(f, _)| f.values().flatten().flat_map(|(_, c)| pub_fn_names(c)).collect()).collect();
+                let mut facade = format!("{header}");
+                let mut facade_deps = String::new();
+                for (k, (crate_files, deps)) in crates.iter().enumerate() {
+                    let kdir = args.out.join(&names[k]);
+                    std::fs::create_dir_all(kdir.join("src")).map_err(|e| e.to_string())?;
+                    let dep_lines: String = deps.iter().map(|&d| format!("{} = {{ path = \"../{}\" }}\n", names[d], names[d])).collect();
+                    put(kdir.join("Cargo.toml"), &format!("[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{recomp_dep}\nlayout = {{ path = \"../layout\" }}\n{dep_lines}", names[k]))?;
+                    let externs: HashSet<String> = deps.iter().flat_map(|&d| fns_of[d].iter().cloned()).collect();
+                    let prelude: String = deps.iter().map(|&d| format!("#[allow(unused_imports)]\nuse {}::*;\n", names[d])).collect();
+                    let khead = header.replacen("//! Generated from the user's ROM: the game's functions", &format!("//! Generated from the user's ROM, part {} of {}: the game's functions", k + 1, crates.len()), 1);
+                    write_direct_tree(&kdir, &khead, crate_files, &layout_names, &externs, &prelude)?;
+                    let _ = writeln!(facade, "pub use {}::*;", names[k]);
+                    let _ = writeln!(facade_deps, "{} = {{ path = \"../{}\" }}", names[k], names[k]);
+                    members.push(names[k].clone());
+                }
+                put(dir.join("Cargo.toml"), &format!("[package]\nname = \"direct\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{recomp_dep}\nlayout = {{ path = \"../layout\" }}\n{facade_deps}"))?;
+                put(dir.join("src/lib.rs"), &facade)?;
+                let biggest = crates.iter().map(|(f, _)| f.values().flatten().map(|(_, c)| c.len()).sum::<usize>()).max().unwrap_or(0);
+                eprintln!("mkds_gen: direct code in {} source files, compiled as {} crates (largest {:.1} MB)", files.len(), crates.len(), biggest as f64 / 1e6);
+            } else {
+                write_direct_tree(&dir, header, &files, &layout_names, &HashSet::new(), "")?;
+                eprintln!("mkds_gen: direct code in {} source files", files.len());
+            }
         } else {
             let mut src = header.to_string();
             for d in &direct_src {
@@ -2992,7 +3174,8 @@ edition = \"2024\"
     let list: Vec<String> = members.iter().map(|m| format!("\"{m}\"")).collect();
     // the direct crate is one codegen unit, as when it was one file: rustc never splits a module across
     // units, so the source tree would otherwise spread it over 16 and inline less (about 9% slower races)
-    let direct_profile = if members.iter().any(|m| m == "direct") { "\n[profile.release.package.direct]\ncodegen-units = 1\n" } else { "" };
+    // (and so is each crate of a split direct crate)
+    let direct_profile: String = members.iter().filter(|m| *m == "direct" || m.starts_with("direct_")).map(|m| format!("\n[profile.release.package.{m}]\ncodegen-units = 1\n")).collect();
     put(args.out.join("Cargo.toml"), &format!("[workspace]\nmembers = [{}]\nresolver = \"3\"\n\n[profile.release]\ncodegen-units = 16\ndebug = false\n{direct_profile}", list.join(", ")))?;
     if args.lockfile.is_some() {
         // Add the generated member crates to the copied lock without changing any pinned version,
@@ -3088,7 +3271,7 @@ edition = \"2024\"
     println!(
         "{status}: {lifted_n}/{} entries lifted in {} part crates ({:.1} MB), {fallback_sites} undecoded sites left to the interpreter -> {}",
         rows.len(),
-        members.len() - 2 - args.game as usize - members.iter().any(|m| m == "direct") as usize,
+        members.len() - 2 - args.game as usize - members.iter().filter(|m| *m == "direct" || m.starts_with("direct_")).count(),
         bytes as f64 / 1e6,
         args.out.display()
     );
@@ -3245,5 +3428,28 @@ mod self_assign_tests {
     fn drops_only_plain_self_assignments() {
         let src = "    r0 = r0;\n    r1 = r0;\n    c.r[0] = c.r[0];\n    sp = sp;\n";
         assert_eq!(super::drop_self_assignments(src), "    r1 = r0;\n    c.r[0] = c.r[0];\n");
+    }
+
+    #[test]
+    fn split_direct_puts_callees_first_and_keeps_cycles_together() {
+        use std::collections::BTreeMap;
+        let f = |name: &str, calls: &str| (String::new(), format!("pub fn {name}() {{\n    {calls}\n}}\n"));
+        let mut files: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+        // top -> mid -> leaf; ping <-> pong (a cycle) -> leaf; a comment does not make a call
+        files.insert("a".into(), vec![f("top", "mid();"), f("ping", "pong(); leaf();")]);
+        files.insert("b".into(), vec![f("mid", "leaf(); // top()"), f("pong", "ping();"), f("leaf", "")]);
+        let crates = super::split_direct(&files, 1);
+        let crate_of = |name: &str| crates.iter().position(|(fs, _)| fs.values().flatten().any(|(_, c)| c.contains(&format!("pub fn {name}(")))).unwrap();
+        assert!(crate_of("leaf") < crate_of("mid") && crate_of("mid") < crate_of("top"));
+        assert_eq!(crate_of("ping"), crate_of("pong"));
+        assert!(crate_of("leaf") < crate_of("ping"));
+        // each crate depends only on earlier crates, and on every crate it calls into
+        for (k, (_, deps)) in crates.iter().enumerate() {
+            assert!(deps.iter().all(|&d| d < k), "crate {k} depends on a later crate: {deps:?}");
+        }
+        assert!(crates[crate_of("top")].1.contains(&crate_of("mid")));
+        assert!(!crates[crate_of("mid")].1.contains(&crate_of("top")));
+        // one large target keeps everything in one crate
+        assert_eq!(super::split_direct(&files, usize::MAX).len(), 1);
     }
 }
