@@ -300,6 +300,8 @@ pub struct Net {
     ip_id: u16,
     /// The largest frame the DS can take (its DCF receive half, less the header).
     pub max_frame: usize,
+    /// When the sockets were last asked for data (see [`Net::poll`]).
+    polled: Option<Instant>,
 }
 
 /// This PC's address on its local network (the interface toward the internet), if private.
@@ -315,6 +317,9 @@ fn lan_ipv4() -> Option<Ipv4Addr> {
         _ => None,
     }
 }
+
+/// How often [`Net::poll`] asks the sockets for data.
+const POLL_EVERY: Duration = Duration::from_micros(500);
 
 impl Net {
     pub fn new() -> Net {
@@ -335,6 +340,7 @@ impl Net {
             tcp: HashMap::new(),
             ip_id: 1,
             max_frame: 1500,
+            polled: None,
         }
     }
 
@@ -656,7 +662,13 @@ impl Net {
     }
 
     /// Network work due now: answers from the internet become frames for the DS.
+    /// The sockets are asked at most every [`POLL_EVERY`]: the WM service calls this every few game instructions,
+    /// and a system call per socket each time slowed the game to a few frames a second while online, so the game
+    /// answered the server's TLS handshake after the server had given up (WiiLink closes it after 10 seconds).
     pub fn poll(&mut self) {
+        let now = Instant::now();
+        if self.polled.is_some_and(|t| now.duration_since(t) < POLL_EVERY) { return; }
+        self.polled = Some(now);
         self.udp_poll();
         self.tcp_poll();
     }
