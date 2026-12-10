@@ -6,8 +6,7 @@
 #
 # The game folder comes from your own ROM:  ./build.sh /path/to/game.nds  (or, without compiling a PC game,
 # build_tool's `mkds_builder <rom> --build --source-only --out <game folder>`). The output gets ports/, to copy to the
-# handheld's ports folder. DOCKER_ARGS adds `docker run` options (e.g. "--memory 8g --cpus 4"); JOBS sets Cargo's jobs;
-# MKDS_DIRECT_CODEGEN_UNITS=1 compiles the largest crate in one piece as the PC build does (needs well over 8 GB).
+# handheld's ports folder. DOCKER_ARGS adds `docker run` options (e.g. "--memory 8g --cpus 4"); JOBS sets Cargo's jobs.
 set -eu
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
@@ -29,7 +28,7 @@ docker build -t "$IMAGE" "$ROOT/portmaster/docker"
 docker run --rm ${DOCKER_ARGS:-} \
     --user "$(id -u):$(id -g)" \
     -v "$ROOT:$ROOT" -v "$GAME:$GAME" -v "$OUT:$OUT" -v "$CACHE:$CACHE" \
-    -e HOME="$CACHE/home" -e CARGO_HOME="$CACHE/cargo" -e MKDS_DIRECT_CODEGEN_UNITS \
+    -e HOME="$CACHE/home" -e CARGO_HOME="$CACHE/cargo" \
     -w "$ROOT" "$IMAGE" sh -euc '
         cargo build --release --locked --manifest-path build_tool/Cargo.toml --target-dir "$0/builder-target"
         exec "$0/builder-target/release/mkds_builder" portmaster "$1" --out "$2" --source "$3" ${4:+--jobs "$4"}

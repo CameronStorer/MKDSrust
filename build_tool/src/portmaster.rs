@@ -177,10 +177,6 @@ pub fn package(opts: &Options, log: &mut dyn FnMut(String)) -> Result<PathBuf, B
         .env("CXX_aarch64_unknown_linux_gnu", &gxx)
         .env("PKG_CONFIG_ALLOW_CROSS", "1")
         .current_dir(&work);
-    // The generated `direct` crate (about 700,000 lines) is one codegen unit in the PC build, which takes more than
-    // 8 GB to compile; split, it needs under 6 GB. MKDS_DIRECT_CODEGEN_UNITS=1 restores the PC build's setting.
-    let units = std::env::var("MKDS_DIRECT_CODEGEN_UNITS").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(16).max(1);
-    cmd.arg("--config").arg(format!("profile.release.package.direct.codegen-units={units}"));
     if opts.offline {
         cmd.arg("--offline");
     }

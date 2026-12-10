@@ -21,8 +21,8 @@ build_tool/target/release/mkds_builder /path/to/game.nds --build --source-only -
 portmaster/build.sh builds/mkds-source
 ```
 
-Step 2 writes `builds/mkds-source/portmaster/ports/`. Compiling needs about 6 GB of memory for its largest crate
-(split into 16 parts; `MKDS_DIRECT_CODEGEN_UNITS=1` keeps it whole as the PC build does, which needs well over 8 GB).
+Step 2 writes `builds/mkds-source/portmaster/ports/`. The game's code compiles as small crates, so 8 GB of memory is
+enough.
 To limit Docker, pass e.g. `DOCKER_ARGS="--memory 8g --memory-swap 8g --cpus 2" JOBS=2`.
 A game folder from a normal `./build.sh <rom>` works as well (it keeps its source). Without Docker, on Debian or Ubuntu: install `gcc-aarch64-linux-gnu g++-aarch64-linux-gnu`
 and `libasound2-dev:arm64 libudev-dev:arm64`, `rustup target add aarch64-unknown-linux-gnu`, then run
