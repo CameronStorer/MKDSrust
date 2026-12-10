@@ -8,6 +8,7 @@
 //! - `MKDSrust --readable-source <folder> [--rom=<file>]`: the readable Rust source and the game's assets, for
 //!   reading and modding the code. Separate from the game's build.
 //! - `MKDSrust --export-runtime <folder>`: the precompiled runtime (release CI).
+//! - `--jobs=<n>` (or `"build_jobs": n` in launcher.json): compile n crates at once; default: by free memory.
 //! - `MKDSrust --android [--rom=<file>]`: the game as an APK for your own Android phone, made on this computer from
 //!   your ROM (in a terminal: `build-android.bat` / `build-android.sh` open one), then installed over USB or Wi-Fi.
 mod portable;
@@ -27,8 +28,20 @@ struct State {
     fingerprint: String,
     setup_done: bool,
     last_build: String,
+    /// How many crates the build compiles at once, when the player chose it (`"build_jobs": 2`, or `--jobs=2`).
+    /// Unset: chosen from the memory free when the build starts (see `build::default_jobs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    build_jobs: Option<usize>,
     #[serde(flatten)]
     other: serde_json::Map<String, serde_json::Value>,
+}
+
+/// The player's choice of compile parallelism: `--jobs=<n>`, else `build_jobs` in launcher.json.
+fn chosen_jobs(dir: &Path) -> Option<usize> {
+    std::env::args()
+        .find_map(|a| a.strip_prefix("--jobs=").and_then(|n| n.parse().ok()))
+        .or(State::load(dir).build_jobs)
+        .filter(|&n: &usize| n > 0)
 }
 
 impl State {
@@ -209,7 +222,7 @@ pub fn build_game(
         keep_source: false,
         mods: Vec::new(),
         with_acceptance: false,
-        jobs: None,
+        jobs: chosen_jobs(dir),
         cache_dir: Some(build::default_cache_dir()),
         with_interpreter: false,
         generator,
@@ -409,7 +422,7 @@ fn android() -> i32 {
             game_out: Some(dir.join("android")),
             out: Some(here.join("MKDSrust-android.apk")),
             source,
-            jobs: None,
+            jobs: chosen_jobs(&dir),
             offline: false,
             install: false,
             no_install: false,

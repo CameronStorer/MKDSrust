@@ -419,18 +419,36 @@ fn lock_cache(dir: &Path) -> Result<CacheLock, BuildError> {
     }
 }
 
-/// Default compile parallelism: each generated part crate needs ~0.5-1.5 GB while compiling, so one job per 2 GB of
-/// physical memory, at most one per hardware thread (at least 2). Unknown memory: half the threads, at most 8.
+/// Default compile parallelism. `MKDS_JOBS=<n>` chooses it. Otherwise each generated crate needs up to ~2 GB while
+/// compiling, so one job per 2 GB of the memory that is free when the build starts (what Windows and open programs
+/// use is not available to the compiler), at most one per 2 GB installed and one per hardware thread, at least one.
+/// Unknown memory: half the threads, from 2 to 8.
 pub fn default_jobs() -> usize {
+    if let Some(n) = std::env::var("MKDS_JOBS").ok().and_then(|v| v.trim().parse::<usize>().ok()).filter(|&n| n > 0) {
+        return n;
+    }
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
-    match total_memory_gb() {
-        Some(gb) => (gb / 2).clamp(2, threads.max(2)),
+    match memory_mb() {
+        Some((total, free)) => (free / 2048).min(total / 2048).clamp(1, threads.max(1)),
         None => (threads / 2).clamp(2, 8),
     }
 }
 
-/// Installed physical memory in whole GB.
-fn total_memory_gb() -> Option<usize> {
+/// The line a build logs about its parallelism: how many compilers run at once, and why.
+pub fn jobs_note(jobs: usize, chosen: bool) -> String {
+    let why = if chosen || std::env::var_os("MKDS_JOBS").is_some() {
+        "as chosen".to_string()
+    } else {
+        match memory_mb() {
+            Some((total, free)) => format!("{:.1} of {:.1} GB of memory free", free as f64 / 1024.0, total as f64 / 1024.0),
+            None => "memory unknown".to_string(),
+        }
+    };
+    format!("Compiling up to {jobs} crate{} at once ({why}; set MKDS_JOBS=<n> to choose).", if jobs == 1 { "" } else { "s" })
+}
+
+/// Installed and currently free physical memory, in MB.
+fn memory_mb() -> Option<(usize, usize)> {
     #[cfg(windows)]
     {
         #[repr(C)]
@@ -450,13 +468,14 @@ fn total_memory_gb() -> Option<usize> {
         }
         let mut s = MemoryStatusEx { length: std::mem::size_of::<MemoryStatusEx>() as u32, load: 0, total_phys: 0,
             avail_phys: 0, total_page: 0, avail_page: 0, total_virtual: 0, avail_virtual: 0, avail_extended: 0 };
-        (unsafe { GlobalMemoryStatusEx(&mut s) } != 0).then(|| (s.total_phys >> 30) as usize)
+        (unsafe { GlobalMemoryStatusEx(&mut s) } != 0).then(|| ((s.total_phys >> 20) as usize, (s.avail_phys >> 20) as usize))
     }
     #[cfg(not(windows))]
     {
         let info = std::fs::read_to_string("/proc/meminfo").ok()?;
-        let kb: u64 = info.lines().find(|l| l.starts_with("MemTotal:"))?.split_whitespace().nth(1)?.parse().ok()?;
-        Some((kb >> 20) as usize)
+        let kb = |key: &str| -> Option<u64> { info.lines().find(|l| l.starts_with(key))?.split_whitespace().nth(1)?.parse().ok() };
+        let total = kb("MemTotal:")?;
+        Some(((total >> 10) as usize, (kb("MemAvailable:").unwrap_or(total) >> 10) as usize))
     }
 }
 
@@ -1214,7 +1233,9 @@ pub fn recompile_with_toolchain(
             Some(c) => c.join("pack-target"),
             None => stage.path().join("pack-target"),
         };
-        let mut bins = mkds_builder::runtime_pack::compile(&pack, &manifest, &ws, &target_dir, toolchain, opts.jobs.unwrap_or_else(default_jobs), log)?;
+        let jobs = opts.jobs.unwrap_or_else(default_jobs).max(1);
+        log(jobs_note(jobs, opts.jobs.is_some()));
+        let mut bins = mkds_builder::runtime_pack::compile(&pack, &manifest, &ws, &target_dir, toolchain, jobs, log)?;
         let exe = bins.remove("game").ok_or_else(|| BuildError("the game executable was not built".into()))?;
         let acceptance = if opts.with_acceptance {
             Some(bins.remove("acceptance").ok_or_else(|| BuildError("the acceptance executable was not built".into()))?)
@@ -1245,10 +1266,12 @@ pub fn recompile_with_toolchain(
         };
 
         log("[4/5] Compiling the generated workspace (this takes a while).".into());
+        let jobs = opts.jobs.unwrap_or_else(default_jobs).max(1);
+        log(jobs_note(jobs, opts.jobs.is_some()));
         let mut build_cmd = Command::new(&cargo);
         build_cmd
             .args(["build", "--release", "--locked", "-j"])
-            .arg(opts.jobs.unwrap_or_else(default_jobs).max(1).to_string())
+            .arg(jobs.to_string())
             .arg("--manifest-path")
             .arg(ws.join("Cargo.toml"))
             .arg("--target-dir")

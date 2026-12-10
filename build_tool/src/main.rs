@@ -79,7 +79,7 @@ struct Args {
     /// Verification only: also build the acceptance executable (adaptive race driver on generated code)
     #[arg(long)]
     with_acceptance: bool,
-    /// Parallel compile jobs for the generated code (default: one per 2 GB of memory, at most one per CPU thread)
+    /// Parallel compile jobs for the generated code (default: MKDS_JOBS, else one per 2 GB of free memory, at most one per CPU thread)
     #[arg(long, value_name = "N")]
     jobs: Option<usize>,
     /// Fresh build in a temporary directory instead of the persistent build cache
