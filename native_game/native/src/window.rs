@@ -1148,15 +1148,16 @@ const PRESENT_WGSL: &str = r#"
 @group(0) @binding(1) var nearest: sampler;
 struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) @interpolate(flat) soft: u32 };
 // Instance 0: the whole texture (stacked screens); 1: its top half; 2: its bottom half (side by side).
-// Instances 3-5: the same with the Smooth filter.
+// Instances 3-5: the same with the Smooth filter. Instances 6-11: all of these upside down, for a target whose
+// rows run bottom to top (an OpenGL ES window's own framebuffer).
 @vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) instance: u32) -> Out {
     let part = instance % 3u;
     let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
     var o: Out;
     o.pos = vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
-    let v = 1.0 - p.y;
+    let v = select(1.0 - p.y, p.y, instance >= 6u);
     o.uv = vec2<f32>(p.x, select(select(0.5 + v * 0.5, v * 0.5, part == 1u), v, part == 0u));
-    o.soft = instance / 3u;
+    o.soft = (instance / 3u) % 2u;
     return o;
 }
 // Sharp (default): sharp bilinear. Every texel covers the same width on screen at any window size, crisp inside and
@@ -1208,7 +1209,7 @@ struct Presenter {
     split: Option<Vec<SplitView>>,
     /// `sdl`: the texture drawn last, for the host loop to put on the screen.
     #[cfg(feature = "sdl")]
-    shown_texture: Option<wgpu::Texture>,
+    shown_texture: Option<sdl::Shown>,
 }
 
 /// Where [`Presenter`] draws: the window's wgpu surface, or (`sdl`) a texture the SDL window copies to the screen.
@@ -1225,6 +1226,9 @@ enum Acquired {
     Surface(wgpu::SurfaceTexture),
     #[cfg(feature = "sdl")]
     Sdl(wgpu::Texture),
+    /// The window's own framebuffer ([`sdl::Screen::framebuffer`]): its rows run bottom to top.
+    #[cfg(feature = "sdl")]
+    SdlFramebuffer(wgpu::Texture),
 }
 
 impl Acquired {
@@ -1233,7 +1237,16 @@ impl Acquired {
             #[cfg(not(feature = "sdl"))]
             Acquired::Surface(t) => &t.texture,
             #[cfg(feature = "sdl")]
-            Acquired::Sdl(t) => t,
+            Acquired::Sdl(t) | Acquired::SdlFramebuffer(t) => t,
+        }
+    }
+
+    /// The target's rows run bottom to top: what is drawn into it is drawn upside down.
+    fn bottom_up(&self) -> bool {
+        match self {
+            #[cfg(feature = "sdl")]
+            Acquired::SdlFramebuffer(_) => true,
+            _ => false,
         }
     }
 }
@@ -1252,8 +1265,16 @@ impl Target {
 impl Presenter {
     /// The texture to draw this frame into; `None` when there is none to draw into this time (the window is asked to
     /// draw again). `what` names the display in an error.
-    #[cfg_attr(feature = "sdl", allow(unused_variables))]
     fn acquire(&mut self, what: &str) -> Result<Option<Acquired>, String> {
+        self.acquire_for(what, false)
+    }
+
+    /// [`Presenter::acquire`]; `plain`: only the screens are drawn this frame, by the present pipeline, which can
+    /// draw upside down - so (`sdl`) straight into the window's framebuffer, sparing the copy of a whole screen.
+    #[cfg_attr(feature = "sdl", allow(unused_variables))]
+    fn acquire_for(&mut self, what: &str, plain: bool) -> Result<Option<Acquired>, String> {
+        #[cfg(not(feature = "sdl"))]
+        let _ = plain;
         let acquired = match &mut self.surface {
             #[cfg(not(feature = "sdl"))]
             Target::Surface(surface) => match surface.get_current_texture() {
@@ -1266,6 +1287,8 @@ impl Presenter {
                 }
                 other => return Err(format!("{what} failed: {other:?}")),
             },
+            #[cfg(feature = "sdl")]
+            Target::Sdl(screen) if plain => Acquired::SdlFramebuffer(screen.framebuffer(&self.gpu.device, &self.config)),
             #[cfg(feature = "sdl")]
             Target::Sdl(screen) => Acquired::Sdl(screen.texture(&self.gpu.device, &self.config)),
         };
@@ -1286,7 +1309,9 @@ impl Presenter {
             #[cfg(not(feature = "sdl"))]
             Acquired::Surface(t) => self.gpu.queue.present(t),
             #[cfg(feature = "sdl")]
-            Acquired::Sdl(t) => self.shown_texture = Some(t),
+            Acquired::Sdl(t) => self.shown_texture = Some(sdl::Shown::Texture(t)),
+            #[cfg(feature = "sdl")]
+            Acquired::SdlFramebuffer(_) => self.shown_texture = Some(sdl::Shown::Framebuffer),
         }
     }
 
@@ -1576,8 +1601,12 @@ impl Presenter {
                 self.screens.size(),
             );
         }
-        let Some(surface_texture) = self.acquire("Display")? else { return Ok(()) };
+        let plain = !self.combined_active() && self.menu.paints_nothing();
+        let Some(surface_texture) = self.acquire_for("Display", plain)? else { return Ok(()) };
         let target_size=[surface_texture.texture().width(),surface_texture.texture().height()];
+        // Upside down in a bottom-up target: the rows of the picture, and where each screen goes.
+        let (upside_down, height) = (6 * surface_texture.bottom_up() as u32, target_size[1] as f64);
+        let place = |r: Rect| if upside_down != 0 { Rect { y: height - r.y - r.h, ..r } } else { r };
         let view = surface_texture.texture().create_view(&Default::default());
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         {
@@ -1603,8 +1632,9 @@ impl Presenter {
                 pass.set_bind_group(0, bind, &[]);
                 for (part, r) in [(1u32, l.top), (2, l.bottom)] {
                     if r.w < 1.0 || r.h < 1.0 { continue; }
+                    let r = place(r);
                     pass.set_viewport(r.x as f32, r.y as f32, r.w as f32, r.h as f32, 0.0, 1.0);
-                    let instance = part + 3 * self.display.smooth as u32;
+                    let instance = part + 3 * self.display.smooth as u32 + upside_down;
                     pass.draw(0..3, instance..instance + 1);
                 }
             }
