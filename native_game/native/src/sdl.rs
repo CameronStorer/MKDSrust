@@ -272,6 +272,7 @@ fn key_code(scancode: u32) -> Option<KeyCode> {
 
 /// The SDL window: opens it, then shows frames until the game ends or the player quits. Runs on the main thread.
 pub(super) fn run_window(link: &Arc<HostLink>, guest: &Arc<Mutex<Vec<Arc<HostLink>>>>, title: &str, display: Display) -> Result<(), String> {
+    crate::keep_to_cores(crate::Role::Window);
     let sdl = Sdl::load()?;
     // SAFETY (this block and the SDL calls below): SDL is used from this thread only (apart from SDL_PushEvent,
     // which is thread-safe), with the window and context it returned, and shut down after both are gone.

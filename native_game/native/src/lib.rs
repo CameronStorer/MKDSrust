@@ -272,6 +272,7 @@ fn spawn_renderer(
     let (job_tx, job_rx) = mpsc::channel::<Arc<RenderSnapshot>>();
     let (done_tx, done_rx) = mpsc::channel();
     std::thread::spawn(move || {
+        keep_to_cores(Role::Worker);
         let mut capture = recomp::machine::CaptureCarry::default();
         for job in job_rx {
             let done = if gpu {
@@ -288,6 +289,62 @@ fn spawn_renderer(
         }
     });
     (job_tx, done_rx)
+}
+
+/// Puts the calling thread (the emulation) ahead of the others where the system allows it (a handheld's firmware
+/// runs games as root): the window and drawing threads then share what it leaves, not the other way round.
+pub(crate) fn above_normal_priority() {
+    #[cfg(all(target_os = "linux", feature = "sdl"))]
+    {
+        unsafe extern "C" {
+            fn setpriority(which: i32, who: u32, priority: i32) -> i32;
+        }
+        // SAFETY: a plain C library call; on Linux, PRIO_PROCESS (0) with id 0 sets the calling thread's nice value.
+        // Refused without the privilege, which changes nothing.
+        unsafe { setpriority(0, 0, -5) };
+    }
+}
+
+/// The threads that share a handheld's cores.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(feature = "sdl"), allow(dead_code))]
+pub(crate) enum Role {
+    /// The emulation: the game itself.
+    Game,
+    /// The window thread: the GPU driver's work.
+    Window,
+    /// The render worker.
+    Worker,
+}
+
+/// On a handheld with four equal cores (the SDL window's machines), gives the calling thread cores of its own:
+/// the game the last one, the window thread the second, the render worker every one but the game's (the first
+/// also takes the device's interrupts). Left to the scheduler, the three kept moving onto each other's cores and
+/// the game - the one that must keep its pace - lost a sixth of its time to that. `MKDS_PIN_GAME` /
+/// `MKDS_PIN_WINDOW` / `MKDS_PIN_WORKER` (a hexadecimal mask of cores, 0 = any) say otherwise, on any machine.
+/// Threads the caller starts afterwards inherit its cores.
+pub(crate) fn keep_to_cores(role: Role) {
+    #[cfg(target_os = "linux")]
+    {
+        let (name, usual) = match role {
+            Role::Game => ("MKDS_PIN_GAME", 8u64),
+            Role::Window => ("MKDS_PIN_WINDOW", 2),
+            Role::Worker => ("MKDS_PIN_WORKER", 7),
+        };
+        let four_cores = std::thread::available_parallelism().is_ok_and(|n| n.get() == 4);
+        let asked = std::env::var(name).ok().and_then(|v| u64::from_str_radix(v.trim(), 16).ok());
+        let mask = asked.unwrap_or(if cfg!(feature = "sdl") && four_cores { usual } else { 0 });
+        if mask != 0 {
+            unsafe extern "C" {
+                fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
+            }
+            // SAFETY: a plain C library call with a mask of the size given; 0 = the calling thread.
+            if unsafe { sched_setaffinity(0, 8, &mask) } != 0 {
+                eprintln!("[cores] {name} = {mask:x} refused");
+            }
+        }
+    }
+    let _ = role;
 }
 
 fn positive(value: Option<String>, flag: &str) -> Result<u64, String> {

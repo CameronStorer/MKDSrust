@@ -455,6 +455,8 @@ pub fn run<T: Send + std::fmt::Debug>(title: &str, display: Display, emulation: 
         let worker = std::thread::Builder::new()
             .name("emulation".into())
             .spawn_scoped(scope, move || {
+                crate::above_normal_priority();
+                crate::keep_to_cores(crate::Role::Game);
                 // Close the window however the emulation ends, panics included.
                 struct Done(Arc<HostLink>);
                 impl Drop for Done {
