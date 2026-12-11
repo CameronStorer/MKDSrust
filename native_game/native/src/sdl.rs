@@ -276,6 +276,8 @@ pub(super) fn run_window(link: &Arc<HostLink>, guest: &Arc<Mutex<Vec<Arc<HostLin
     // SAFETY (this block and the SDL calls below): SDL is used from this thread only (apart from SDL_PushEvent,
     // which is thread-safe), with the window and context it returned, and shut down after both are gone.
     unsafe {
+        // The game thread opens SDL's audio at about the same time (audio.rs).
+        let _guard = crate::SDL_INIT.lock();
         // Only video and events: the handheld's controller is read through gilrs, so SDL leaves it alone.
         if (sdl.init)(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0 {
             return Err(format!("Cannot start SDL: {}", sdl.error()));
