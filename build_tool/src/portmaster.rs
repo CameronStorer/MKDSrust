@@ -79,13 +79,21 @@ fn cross_gcc() -> Result<PathBuf, BuildError> {
 }
 
 /// First-start settings for a handheld (copied to `System/` by the launch script only when there are none yet):
-/// full screen with both DS screens side by side, as on a Steam Deck.
+/// full screen on one screen, with the race map over it, at the DS's own resolution.
 pub fn handheld_settings() -> Settings {
     let mut s = Settings::first_time();
     s.fullscreen = true;
     // One screen: the top screen fills the display, and in races the bottom screen's map is laid over it.
     s.single_screen = true;
+    // The DS's own resolution: handheld graphics chips draw far fewer frames at the sharper scales Auto picks for
+    // their 720p and larger displays.
+    s.scale = Some(1);
     s.map_overlay = true;
+    s.map_overlay_size = 30; // clear of the kart
+    // The map overlay is part of the Widescreen mod (graphics only), which also fills the handhelds' 16:9 or near
+    // displays in races.
+    s.mods = Some(vec!["widescreen".into()]);
+    s.widescreen = mkds_builder::settings::Widescreen::W16x9;
     s
 }
 
@@ -177,6 +185,13 @@ pub fn package(opts: &Options, log: &mut dyn FnMut(String)) -> Result<PathBuf, B
         .env("CXX_aarch64_unknown_linux_gnu", &gxx)
         .env("PKG_CONFIG_ALLOW_CROSS", "1")
         .current_dir(&work);
+    // The hardware side (`recomp`) and the host (`mkds_native`) are small next to the game code and hold the hottest
+    // loops: one codegen unit each lets their own functions inline into one another. Tuned for the Cortex-A53/A55
+    // class of core every PortMaster handheld has.
+    for package in ["recomp", "mkds_native"] {
+        cmd.arg("--config").arg(format!("profile.release.package.{package}.codegen-units=1"));
+    }
+    cmd.env("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS", "-Ctarget-cpu=cortex-a53");
     if opts.offline {
         cmd.arg("--offline");
     }
@@ -236,6 +251,8 @@ mod tests {
     fn handheld_defaults_start_full_screen_on_one_screen_with_the_pause_menu_on_guide() {
         let s = Settings::parse(&handheld_settings().to_text()).unwrap();
         assert!(s.fullscreen && s.single_screen && s.map_overlay);
+        assert_eq!(s.scale, Some(1));
+        assert_eq!(s.mods.as_deref(), Some(&["widescreen".to_string()][..]));
         let c = Controls::parse(&handheld_controls().to_text()).unwrap();
         assert!(c.pad[controls::QUIT].contains(&controls::pad_index("Guide").unwrap()));
         assert!(c.pad[controls::QUIT].contains(&controls::pad_index("RightStick").unwrap()));
