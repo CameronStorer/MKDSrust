@@ -2,6 +2,9 @@
 // MKDS_COUCH_NATIVE_V08
 mod couch_native;
 mod audio;
+/// Serialises SDL_Init / SDL_InitSubSystem between the window thread and the audio output.
+#[cfg(feature = "sdl")]
+pub(crate) static SDL_INIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 mod guest_sfx;
 mod menu;
 pub mod saves;
