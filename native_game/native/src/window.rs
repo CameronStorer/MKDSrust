@@ -1826,6 +1826,15 @@ mod tests {
 }
 
 /// Per-player GPU state. Each player owns renderer, compositor and uniforms; neither owns a window.
+/// A split-screen view's scene: a player who has finished (not paused) while `hold_race` keeps the race view.
+fn split_scene(phase:u32,hold_race:bool)->crate::arrange::Scene {
+    use crate::arrange::{Scene,FINISHED,PAUSED};
+    match Scene::of(phase) {
+        Scene::Results if hold_race && phase&FINISHED!=0 && phase&PAUSED==0 => Scene::Race,
+        s => s,
+    }
+}
+
 struct SplitView {
     renderer: Renderer3d,
     compositor: Compositor,
@@ -1834,6 +1843,8 @@ struct SplitView {
     map_pieces: crate::gpu::pieces::PiecesPass,
     shown: Vec<crate::arrange::Piece>,
     scene:crate::arrange::Scene,
+    /// The player is still racing (not finished): their touch screen shows the live map.
+    racing:bool,
     rect:[u32;4],
     a_top:bool,
     ready:bool,
@@ -1843,15 +1854,19 @@ impl SplitView {
         let renderer=Renderer3d::new_wide(gpu,scale,margin);
         let mut compositor=Compositor::new_wide(gpu,scale,margin);
         compositor.set_combined(gpu,true);
-        Self { renderer,compositor,pieces:crate::gpu::pieces::PiecesPass::new(gpu,format),map_pieces:crate::gpu::pieces::PiecesPass::new(gpu,format),shown:Vec::new(),scene:crate::arrange::Scene::Other,rect:[0;4],a_top:true,ready:false }
+        Self { renderer,compositor,pieces:crate::gpu::pieces::PiecesPass::new(gpu,format),map_pieces:crate::gpu::pieces::PiecesPass::new(gpu,format),shown:Vec::new(),scene:crate::arrange::Scene::Other,racing:false,rect:[0;4],a_top:true,ready:false }
     }
-    fn prepare(&mut self,gpu:&Gpu,display:&Display,frame:Option<Frame>,link:&HostLink,rect:[u32;4]) {
+    /// `hold_race`: another player still races, so a player who has finished keeps the race view (no results
+    /// layout, which would halve their screen) until everyone is done.
+    fn prepare(&mut self,gpu:&Gpu,display:&Display,frame:Option<Frame>,link:&HostLink,rect:[u32;4],hold_race:bool) {
         self.rect=rect;
         let [x,y,w,h]=rect;
-        let scene=crate::arrange::Scene::of(link.phase.load(Ordering::Acquire));
+        let phase=link.phase.load(Ordering::Acquire);
+        let scene=split_scene(phase,hold_race);
         if let Some(Frame::Gpu(f))=frame {
             self.a_top=f.snap.a_top();
             self.scene=scene;
+            self.racing=crate::arrange::Scene::of(phase)==crate::arrange::Scene::Race;
             let margin=self.compositor.margin();
             let mut overlay=if scene==crate::arrange::Scene::Race && !crate::couch_native::shared_map() { map_overlay(display,margin,true,self.compositor.scale()) } else { None };
             // Keep the map inside the exact visible width, not the padded GPU texture.
@@ -1966,8 +1981,11 @@ impl Presenter {
             let x=w*col/cols;let y=h*row/2;
             [x,y,w*(col+1)/cols-x,h*(row+1)/2-y]
         };
-        views[0].prepare(&self.gpu,&display,frame,link,rect(0));
-        for (i,(child,f)) in guests.into_iter().enumerate(){views[i+1].prepare(&self.gpu,&display,f,child,rect(i+1));}
+        // Someone still racing: everyone keeps the wide race view until the race is over for all.
+        let racing=|l:&HostLink| crate::arrange::Scene::of(l.phase.load(Ordering::Acquire))==crate::arrange::Scene::Race;
+        let hold_race=racing(link) || guests.iter().any(|(l,_)|racing(l));
+        views[0].prepare(&self.gpu,&display,frame,link,rect(0),hold_race);
+        for (i,(child,f)) in guests.into_iter().enumerate(){views[i+1].prepare(&self.gpu,&display,f,child,rect(i+1),hold_race);}
         let Some(texture)=self.acquire("Couch display")? else {return Ok(())};
         let views=self.split.as_ref().unwrap();
         let view=texture.texture().create_view(&Default::default());
@@ -1981,7 +1999,7 @@ impl Presenter {
             for v in views.iter() {v.draw(&self.gpu,&mut pass,format,w,h);}
             if crate::couch_native::shared_map() {
                 // Prefer J1; if J1 has finished, use the next racing player's live map.
-                if let Some(v)=views.iter().find(|v|v.ready && v.scene==crate::arrange::Scene::Race) {
+                if let Some(v)=views.iter().find(|v|v.ready && v.racing) {
                     v.draw_shared_map(&self.gpu,&mut pass,format,w,h,count,&display.settings);
                 }
             }
