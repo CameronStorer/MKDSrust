@@ -19,6 +19,7 @@ pub mod arrange;
 mod script;
 mod mods;
 mod watch;
+pub mod pace;
 pub mod race;
 mod scripting;
 use mkds_builder::controls::{self, Controls};
@@ -754,6 +755,7 @@ fn emulate(
     // Wall-clock time spent re-anchoring the schedule after a slow stretch (no catch-up sprint).
     let mut skew = Duration::ZERO;
     let mut pace_speed = 100;
+    let mut pace_factor = 1.0f64;
     let mut pace_limited = true;
     let mut pace_guest_anchor = Duration::ZERO;
     let mut pace_wall_anchor = Duration::ZERO;
@@ -960,14 +962,16 @@ fn emulate(
                     let frame = session.frame_number();
                     let guest = Duration::from_secs_f64(session.machine.hw.cycles as f64 / recomp::ds_mem::BUS_HZ as f64);
                     let (limited, speed, verbose) = w.preferences.lock().unwrap().as_ref().map_or((true,100,false), |(s,_)| (s.frame_limiter,s.speed,s.verbose));
-                    if speed != pace_speed || limited != pace_limited {
+                    let factor = pace::factor();
+                    if speed != pace_speed || limited != pace_limited || factor != pace_factor {
+                        pace_factor = factor;
                         pace_limited = limited;
                         pace_guest_anchor = guest;
                         pace_wall_anchor = start.elapsed().saturating_sub(skew);
                         pace_speed = speed;
                     }
-                    let emulated = if pace_speed == 100 && pace_guest_anchor.is_zero() { guest } else {
-                        pace_wall_anchor + guest.saturating_sub(pace_guest_anchor).mul_f64(100.0 / pace_speed as f64)
+                    let emulated = if pace_speed == 100 && pace_factor == 1.0 && pace_guest_anchor.is_zero() { guest } else {
+                        pace_wall_anchor + guest.saturating_sub(pace_guest_anchor).mul_f64(100.0 / pace_speed as f64 / pace_factor)
                     };
                     // A slow stretch must not turn into a catch-up sprint (that overflows audio
                     // and starves video): past 100 ms behind, move the schedule instead.

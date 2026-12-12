@@ -24,6 +24,9 @@ pub enum Layout {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub vsync: bool,
+    /// Pace the game at the display's refresh rate when it is within 1% of the DS's (60 Hz, 120 Hz ...), so every
+    /// frame stays up equally long: no periodic hitch. Needs Vsync and the frame limiter at 100% speed.
+    pub display_sync: bool,
     pub single_screen: bool,
     pub swap_screens: bool,
     pub gap: u32,
@@ -90,7 +93,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            vsync: true, single_screen: false, swap_screens: false, gap: 0,
+            vsync: true, display_sync: true, single_screen: false, swap_screens: false, gap: 0,
             window_size: 2, fps: false, fps_position: 0, frame_limiter: true,
             speed: 100, volume: 100, mute: false, deadzone: 50, touch_mouse: true, verbose: false,
             touch_controls: TouchControls::Auto, touch_size: 100, touch_opacity: 45, orientation: Orientation::Auto,
@@ -232,6 +235,7 @@ impl Settings {
             let bad = |what: &str| format!("line {n}: {what}, not `{value}`");
             match key.as_str() {
                 "vsync" => s.vsync = yes_no(value).ok_or_else(|| bad("Vsync must be Yes or No"))?,
+                "displaysync" => s.display_sync = yes_no(value).ok_or_else(|| bad("DisplaySync must be Yes or No"))?,
                 "singlescreen" => s.single_screen = yes_no(value).ok_or_else(|| bad("SingleScreen must be Yes or No"))?,
                 "swapscreens" => s.swap_screens = yes_no(value).ok_or_else(|| bad("SwapScreens must be Yes or No"))?,
                 "fps" => s.fps = yes_no(value).ok_or_else(|| bad("FPS must be Yes or No"))?,
@@ -389,6 +393,8 @@ impl Settings {
         );
         let yn = |v| if v { "Yes" } else { "No" };
         text += &format!("\nVsync = {}\nSingleScreen = {}\nSwapScreens = {}\nGap = {}\nWindowSize = {}\nFPS = {}\nFPSPosition = {}\nFrameLimiter = {}\nSpeed = {}\nVolume = {}\nMute = {}\nDeadzone = {}\nTouchMouse = {}\nVerbose = {}\n\
+             # DisplaySync = Yes paces the game at a 60/120/240 Hz display's own rate (up to 1% faster), so motion is even.\n\
+             DisplaySync = {}\n\
              \n# TestSave = Yes plays a separate copy of your save with everything unlocked (F10 > System); No: your save.\n\
              TestSave = {}\n\
              # AchievementPopups = No hides the notice when an achievement is earned (F10 > Achievements).\n\
@@ -398,7 +404,7 @@ impl Settings {
              # Online play: the DNS address of another Nintendo WFC replacement server; empty = WiiLink WFC.\n\
              WfcDns = {}\n",
             yn(self.vsync), yn(self.single_screen), yn(self.swap_screens), self.gap, self.window_size,
-            yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose), yn(self.test_save), yn(self.achievement_popups), yn(self.accuracy),
+            yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose), yn(self.display_sync), yn(self.test_save), yn(self.achievement_popups), yn(self.accuracy),
             self.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default());
         text += &format!(
             "# On-screen DS buttons for touch screens: Auto (Android always, elsewhere after the first touch), On or Off.

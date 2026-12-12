@@ -1207,6 +1207,9 @@ struct Presenter {
     since: std::time::Instant,
     a_top: bool,
     split: Option<Vec<SplitView>>,
+    /// When display sync last looked at the display's refresh rate.
+    #[cfg(not(feature = "sdl"))]
+    since_sync: std::time::Instant,
     /// `sdl`: the texture drawn last, for the host loop to put on the screen.
     #[cfg(feature = "sdl")]
     shown_texture: Option<sdl::Shown>,
@@ -1441,6 +1444,8 @@ impl Presenter {
             window, gpu, surface, config, screens, bind, bind_layout, sampler, pipeline, layout,
             rgba: vec![0; (W * H * 4) as usize], gpu_path: None, gpu_path_stale: false, scale, display, showing_gpu: false, compute_ok, menu,
             pieces: None, shown: Vec::new(), from: Vec::new(), scene: None, since: std::time::Instant::now(), a_top: true, split: None,
+            #[cfg(not(feature = "sdl"))]
+            since_sync: std::time::Instant::now() - std::time::Duration::from_secs(2),
             #[cfg(feature = "sdl")]
             shown_texture: None,
         })
@@ -1529,6 +1534,14 @@ impl Presenter {
     fn draw(&mut self, frame: Option<Frame>, link: &HostLink, guests: Vec<(&HostLink,Option<Frame>)>) -> Result<(), String> {
         self.menu.prepare(&self.window, link, frame.is_some());
         self.apply_settings();
+        // Display sync: the refresh rate of the display the window is on (it can be dragged to another).
+        #[cfg(not(feature = "sdl"))]
+        if self.since_sync.elapsed() >= std::time::Duration::from_secs(1) {
+            self.since_sync = std::time::Instant::now();
+            let s = &self.display.settings;
+            let on = s.display_sync && s.vsync && s.frame_limiter && s.speed == 100;
+            crate::pace::set_display(self.window.current_monitor().and_then(|m| m.refresh_rate_millihertz()), on);
+        }
         let size=self.window.inner_size();
         if size.width==0 || size.height==0 { return Ok(()); }
         if (size.width,size.height)!=(self.config.width,self.config.height) { self.resize(size); }

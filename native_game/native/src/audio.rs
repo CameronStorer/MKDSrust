@@ -239,7 +239,7 @@ where
 {
     let errors = shared.clone();
     let channels = config.channels as usize;
-    let step = 1.0; // The host configures the SPU to Output::rate().
+    // The host configures the SPU to Output::rate(); display sync (`pace`) plays it up to 1% faster.
     let couch = crate::couch_native::enabled();
     if couch { eprintln!("[couch-audio] single music source; guest SFX queue"); }
     device.build_output_stream(
@@ -255,6 +255,7 @@ where
             // Never make host audio wait for a guest producer. Limit once after summing.
             let mut queues:Vec<_>=guests.iter().flatten().filter_map(|g|g.try_lock().ok()).collect();
             let gain = f32::from_bits(MASTER_GAIN.load(Ordering::Relaxed));
+            let step = crate::pace::factor();
             for output in data.chunks_mut(channels) {
                 let host = q.next(step);
                 let mut other=[0i32;2];

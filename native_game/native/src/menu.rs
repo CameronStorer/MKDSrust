@@ -949,6 +949,8 @@ impl Menu {
                     "Linear filtering (off = nearest)",
                 );
                 ui.checkbox(&mut self.settings.vsync, "Vsync");
+                ui.checkbox(&mut self.settings.display_sync, "Match the display's refresh rate (smoother motion)")
+                    .on_hover_text("On a 60, 120 or 240 Hz display the game runs up to 1% faster so every frame stays up equally long.");
                 // Android: the game always fills the screen, so there is no window to size.
                 if !cfg!(target_os = "android") {
                     ui.checkbox(&mut self.settings.fullscreen, "Fullscreen / borderless");
