@@ -164,10 +164,42 @@ static START: OnceLock<std::time::Instant> = OnceLock::new();
 /// OpenGL ES context's own framebuffer.
 pub(super) struct Screen {
     texture: Option<wgpu::Texture>,
+    framebuffer: Option<wgpu::Texture>,
+}
+
+/// What the host loop puts on the screen after a frame is drawn.
+pub(super) enum Shown {
+    /// [`Screen::texture`], to copy to the window ([`show`]).
+    Texture(wgpu::Texture),
+    /// The frame was drawn into the window's framebuffer itself ([`Screen::framebuffer`]).
+    Framebuffer,
 }
 
 impl Screen {
-    pub fn new() -> Screen { Screen { texture: None } }
+    pub fn new() -> Screen { Screen { texture: None, framebuffer: None } }
+
+    /// The OpenGL ES context's own framebuffer as a texture to draw into, for frames that need no copy ([`show`]):
+    /// its rows run bottom to top, so the picture has to be drawn upside down.
+    pub fn framebuffer(&mut self, device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::Texture {
+        let fits = self.framebuffer.as_ref().is_some_and(|t| (t.width(), t.height()) == (config.width, config.height));
+        if !fits {
+            let framebuffer = wgpu::hal::gles::Texture::default_framebuffer(config.format);
+            let descriptor = wgpu::TextureDescriptor {
+                label: Some("sdl framebuffer"),
+                size: wgpu::Extent3d { width: config.width, height: config.height, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: config.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            };
+            // SAFETY: the device is wgpu's OpenGL ES one (the SDL window only makes that backend), and the
+            // framebuffer it names is the context's own, there for as long as the device.
+            self.framebuffer = Some(unsafe { device.create_texture_from_hal::<wgpu::hal::api::Gles>(framebuffer, &descriptor, wgpu::TextureUses::UNINITIALIZED) });
+        }
+        self.framebuffer.clone().unwrap()
+    }
 
     /// The configuration [`Presenter`] would get from a surface: plain RGBA8 (OpenGL ES's default framebuffer is
     /// not sRGB, so the DS colours reach the screen unchanged).
@@ -216,15 +248,25 @@ pub(super) fn show(gpu: &Gpu, texture: &wgpu::Texture) {
         let Some(hal) = texture.as_hal::<Gles>() else { return };
         let TextureInner::Texture { raw, .. } = hal.inner else { return };
         let gl = device.context().lock();
-        let Ok(fbo) = gl.create_framebuffer() else { return };
-        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(fbo));
-        gl.framebuffer_texture_2d(glow::READ_FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(raw), 0);
+        // The framebuffer is kept while the same texture is shown: attaching a texture is slow on some mobile
+        // drivers (PowerVR: over a millisecond).
+        static KEPT: std::sync::Mutex<Option<(glow::Texture, glow::Framebuffer)>> = std::sync::Mutex::new(None);
+        let mut kept = KEPT.lock().unwrap();
+        match *kept {
+            Some((texture, fbo)) if texture == raw => gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(fbo)),
+            _ => {
+                if let Some((_, old)) = kept.take() { gl.delete_framebuffer(old); }
+                let Ok(fbo) = gl.create_framebuffer() else { return };
+                gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(fbo));
+                gl.framebuffer_texture_2d(glow::READ_FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(raw), 0);
+                *kept = Some((raw, fbo));
+            }
+        }
         gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
         gl.disable(glow::SCISSOR_TEST);
         gl.color_mask(true, true, true, true);
         gl.blit_framebuffer(0, 0, w, h, 0, h, w, 0, glow::COLOR_BUFFER_BIT, glow::NEAREST);
         gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
-        gl.delete_framebuffer(fbo);
     }
 }
 
@@ -236,7 +278,15 @@ fn adapter(sdl: &Sdl) -> Result<wgpu::Adapter, String> {
     let exposed = unsafe {
         wgpu::hal::gles::Adapter::new_external(
             |name| match CString::new(name) {
-                Ok(c) => (sdl.gl_get_proc_address)(c.as_ptr()),
+                Ok(c) => {
+                    let real = (sdl.gl_get_proc_address)(c.as_ptr());
+                    if name == "glGetStringi" && !real.is_null() && std::env::var_os("MKDS_GL_BUFFER_STORAGE").is_none() {
+                        REAL_GET_STRING_I.store(real as *mut c_void, Ordering::Release);
+                        get_string_i as *const c_void
+                    } else {
+                        real
+                    }
+                }
                 Err(_) => std::ptr::null(),
             },
             wgpu::GlBackendOptions::from_env_or_default(),
@@ -245,6 +295,22 @@ fn adapter(sdl: &Sdl) -> Result<wgpu::Adapter, String> {
     .ok_or("This OpenGL ES driver is too old to draw the game (OpenGL ES 3.0 or newer is needed)")?;
     // SAFETY: as above.
     Ok(unsafe { instance.create_adapter_from_hal::<wgpu::hal::api::Gles>(exposed) })
+}
+
+static REAL_GET_STRING_I: std::sync::atomic::AtomicPtr<c_void> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+/// The driver's `glGetStringi`, without `GL_EXT_buffer_storage` in its extension list. With that extension wgpu
+/// makes a new, mapped OpenGL buffer for every `Queue::write_buffer`/`write_texture` and copies from it; a handheld's
+/// driver takes about a millisecond for each (a PowerVR GE8300: 15 writes a frame, half the frame's time). Without
+/// it wgpu keeps the data in memory and hands it over with one `glBufferSubData`/`glTexSubImage2D`.
+unsafe extern "system" fn get_string_i(name: u32, index: u32) -> *const u8 {
+    // SAFETY: stored from the driver's own entry before wgpu could call this.
+    let real: unsafe extern "system" fn(u32, u32) -> *const u8 = unsafe { std::mem::transmute(REAL_GET_STRING_I.load(Ordering::Acquire)) };
+    let text = unsafe { real(name, index) };
+    if name == glow::EXTENSIONS && !text.is_null() && unsafe { std::ffi::CStr::from_ptr(text.cast()) }.to_bytes() == b"GL_EXT_buffer_storage" {
+        return c"GL_EXT_buffer_storage_unused".as_ptr().cast();
+    }
+    text
 }
 
 /// The SDL keyboard's scancode (USB HID usage, SDL_scancode.h) as winit's key code, so `controls.txt` key names
@@ -402,8 +468,10 @@ fn host_loop(
         }
         let guests = guest.lock().unwrap().clone();
         let again = draw_queued(link, &guests, gfx)?;
-        if let Some(texture) = gfx.shown_texture.take() {
-            show(&gfx.gpu, &texture);
+        if let Some(shown) = gfx.shown_texture.take() {
+            if let Shown::Texture(texture) = &shown {
+                show(&gfx.gpu, texture);
+            }
             unsafe { (sdl.gl_swap_window)(sdl_window) };
         }
         if again {
