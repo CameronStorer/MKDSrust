@@ -1567,9 +1567,9 @@ impl Presenter {
             compositor.set_combined(&self.gpu, combined);
             let overlay = map_overlay(&self.display, self.layout.margin, self.layout.force_overlay, compositor.scale());
             compositor.set_overlay(if combined && scene != crate::arrange::Scene::Race { None } else { overlay });
-            // Widescreen races: the HUD's left and right parts move against the edges of the wider screen.
-            // Only while the race clock runs: the course flyover's name banner and the like stay whole.
-            let racing = link.phase.load(Ordering::Acquire) & crate::arrange::RACING != 0;
+            // Widescreen races: the HUD's left and right parts move against the edges of the wider screen, from the
+            // countdown on (the HUD is up); the course flyover's name banner before it stays whole.
+            let racing = link.phase.load(Ordering::Acquire) & (crate::arrange::RACING | crate::arrange::HUD) != 0;
             compositor.set_hud_spread(scene == crate::arrange::Scene::Race && racing && self.display.settings.hud_to_edges);
             // MKDS_COUCH_V12_ZOOM: solo race only; leave menus/results unchanged.
             let zoom=if scene==crate::arrange::Scene::Race {

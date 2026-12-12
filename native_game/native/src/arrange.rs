@@ -18,6 +18,9 @@ pub const FINISHED: u32 = 1 << 16;
 pub const RACING: u32 = 1 << 17;
 /// [`Phase`] bit, set by the game thread (see [`PauseWatch`]): the race is paused (START), its menu on the touch screen.
 pub const PAUSED: u32 = 1 << 18;
+/// [`Phase`] bit: the race's HUD is up (item box, place, lap): from the countdown on, not during the course flyover,
+/// which shows only the course's name. Its sign is the race's 2D screen object ([`RACE_SCREEN_PTR`]).
+pub const HUD: u32 = 1 << 19;
 
 /// The race clock in frames (0 until GO), or `None` outside a race.
 pub fn race_clock(main: &[u8]) -> Option<u32> {
@@ -60,7 +63,8 @@ pub fn phase(main: &[u8]) -> u32 {
     let finished = valid && r32(race as usize - 0x0200_0000 + 0x14) != 0;
     // +0x18: the race clock in frames, 0 until GO.
     let racing = valid && !finished && r32(race as usize - 0x0200_0000 + 0x18) != 0;
-    scene | if finished { FINISHED } else { 0 } | if racing { RACING } else { 0 }
+    let hud = valid && !finished && (0x0200_0000..0x0240_0000 - 0x1000).contains(&r32(at(RACE_SCREEN_PTR)));
+    scene | if finished { FINISHED } else { 0 } | if racing { RACING } else { 0 } | if hud { HUD } else { 0 }
 }
 
 /// Pointer to the race's 2D screen object; its +0x828 is the touch-screen map's view (1 close-up with the
@@ -71,7 +75,7 @@ const MAP_VIEW: u32 = 0x828;
 /// The touch-screen map shows its close-up view (`Some(false)`), the whole course (`Some(true)`), or no race map.
 pub fn whole_course_map(main: &[u8]) -> Option<bool> {
     let r32 = |a: usize| main.get(a..a + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    if phase(main) & !RACING != 2 {
+    if phase(main) & !(RACING | HUD) != 2 {
         return None; // not racing, or finished (results)
     }
     let p = r32(at(RACE_SCREEN_PTR))?;
@@ -403,6 +407,22 @@ mod tests {
         assert_eq!(Scene::of(phase(&ram)), Scene::Results);
         assert_eq!(Scene::of(UNKNOWN), Scene::Other);
         assert_eq!(Scene::of(phase(&[])), Scene::Other);
+    }
+
+    #[test]
+    fn the_hud_is_up_from_the_countdown_not_during_the_flyover() {
+        let mut ram = vec![0u8; 0x40_0000];
+        ram[SCENE_HISTORY + 2] = 2;
+        ram[RACE_MANAGER_PTR..RACE_MANAGER_PTR + 4].copy_from_slice(&0x0210_0000u32.to_le_bytes());
+        assert_eq!(phase(&ram) & (HUD | RACING), 0, "flyover: no race screen yet, clock at 0");
+        ram[RACE_SCREEN_PTR..RACE_SCREEN_PTR + 4].copy_from_slice(&0x0220_0000u32.to_le_bytes());
+        assert_eq!(phase(&ram) & (HUD | RACING), HUD, "countdown");
+        assert_eq!(Scene::of(phase(&ram)), Scene::Race);
+        assert!(whole_course_map(&ram).is_some());
+        ram[0x10_0018] = 1;
+        assert_eq!(phase(&ram) & (HUD | RACING), HUD | RACING, "after GO");
+        ram[0x10_0014] = 1;
+        assert_eq!(phase(&ram) & (HUD | RACING), 0, "finished");
     }
 
     #[test]
