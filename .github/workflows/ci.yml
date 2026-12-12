@@ -1,4 +1,4 @@
-# Tests on Windows and Linux for every push and pull request. No ROM is involved: these are the tests that run
+# Tests on Windows, Linux and macOS for every push and pull request. No ROM is involved: these are the tests that run
 # without game data (ROM-based checks such as the acceptance race stay local).
 name: CI
 
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

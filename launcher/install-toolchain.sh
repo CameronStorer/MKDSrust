@@ -3,16 +3,32 @@
 # rust-std) into DESTINATION, each checked against the SHA-256 static.rust-lang.org publishes. No rustup, no PATH or
 # profile edits. The game's build also needs a few system packages (a C compiler, pkg-config, ALSA and udev
 # headers); they are checked first so a missing one is reported before several hundred MB are downloaded.
-# Usage: install-toolchain.sh DESTINATION VERSION
+# On macOS (untested) the same, for the Mac's own target; Apple's command line tools are the C compiler and linker.
+# Usage: install-toolchain.sh DESTINATION VERSION [TARGET]
 set -eu
 DEST=$1
 VERSION=$2
-TARGET=x86_64-unknown-linux-gnu
+TARGET=${3:-x86_64-unknown-linux-gnu}
+OS=$(uname -s)
+sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
 
 missing=""
+if [ "$OS" = Darwin ]; then
+    # Apple's command line tools: the C compiler and the linker every Mac build needs.
+    if ! xcrun --find cc >/dev/null 2>&1; then
+        echo "Missing Apple's command line tools (the C compiler and linker)."
+        echo "Install them with:  xcode-select --install"
+        echo "Then press Install / Retry again."
+        exit 3
+    fi
+    for tool in curl tar shasum; do
+        command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+    done
 # With the precompiled runtime (MKDS_PRECOMPILED_RUNTIME=1) the game links with Rust's own lld and the runtime's link
 # kit: no C compiler, pkg-config or headers needed (SteamOS has none of them).
-if [ "${MKDS_PRECOMPILED_RUNTIME:-}" != 1 ]; then
+elif [ "${MKDS_PRECOMPILED_RUNTIME:-}" != 1 ]; then
     command -v cc >/dev/null 2>&1 || missing="$missing C-compiler"
     if command -v pkg-config >/dev/null 2>&1; then
         pkg-config --exists alsa || missing="$missing ALSA-headers"
@@ -21,9 +37,11 @@ if [ "${MKDS_PRECOMPILED_RUNTIME:-}" != 1 ]; then
         missing="$missing pkg-config"
     fi
 fi
-for tool in curl tar xz sha256sum; do
-    command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
-done
+if [ "$OS" != Darwin ]; then
+    for tool in curl tar xz sha256sum; do
+        command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+    done
+fi
 if [ -n "$missing" ]; then
     echo "Missing system packages:$missing"
     if command -v apt-get >/dev/null 2>&1; then
@@ -53,14 +71,14 @@ for component in rustc cargo rust-std; do
         [0-9a-f]*) [ ${#expected} -eq 64 ] || { echo "Invalid SHA-256 for $name"; exit 1; } ;;
         *) echo "Could not read the SHA-256 for $name. Check your internet connection and retry."; exit 1 ;;
     esac
-    if [ ! -f "$archive" ] || [ "$(sha256sum "$archive" | cut -d' ' -f1)" != "$expected" ]; then
+    if [ ! -f "$archive" ] || [ "$(sha256 "$archive")" != "$expected" ]; then
         echo "Downloading $component $VERSION. Progress below: transferred bytes / total bytes. Retry resumes partial files."
         if ! curl --fail --location --retry 3 --connect-timeout 30 --continue-at - --output "$archive" "$url"; then
             echo "Resume failed; retrying a fresh download (the server may not support this partial range)."
             curl --fail --location --retry 3 --connect-timeout 30 --output "$archive" "$url" ||
                 { echo "Download failed. Check your internet connection and retry to resume $component."; exit 1; }
         fi
-        if [ "$(sha256sum "$archive" | cut -d' ' -f1)" != "$expected" ]; then
+        if [ "$(sha256 "$archive")" != "$expected" ]; then
             rm -f "$archive"
             echo "SHA-256 mismatch for $component. Corrupt archive removed; retry to download again."
             exit 1
@@ -74,5 +92,5 @@ for component in rustc cargo rust-std; do
 done
 "$DEST/bin/rustc" --version
 "$DEST/bin/cargo" --version
-echo "$VERSION linux" > "$DEST/complete"
+if [ "$OS" = Darwin ]; then echo "$VERSION macos" > "$DEST/complete"; else echo "$VERSION linux" > "$DEST/complete"; fi
 echo "Toolchain complete."

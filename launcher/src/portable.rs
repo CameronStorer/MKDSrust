@@ -9,8 +9,13 @@ use std::{
 pub const VERSION: &str = "1.96.0";
 #[cfg(windows)]
 pub const TARGET: &str = mkds_builder::build::PORTABLE_GNU_TARGET;
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 pub const TARGET: &str = "x86_64-unknown-linux-gnu";
+/// macOS (untested): the official Rust parts for this Mac's processor; Apple's command line tools link.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub const TARGET: &str = "aarch64-apple-darwin";
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+pub const TARGET: &str = "x86_64-apple-darwin";
 /// llvm-mingw (github.com/mstorsjo/llvm-mingw) supplies the dlltool for raw-dylib imports and the C/C++ compiler
 /// (clang, headers, x86_64 sysroot) for crates whose build scripts compile C. Pinned release and the SHA-256 GitHub
 /// publishes for `llvm-mingw-<release>-ucrt-x86_64.zip`.
@@ -34,13 +39,13 @@ fn marker() -> String {
 /// Written by install-toolchain.sh once rustc and cargo ran.
 #[cfg(not(windows))]
 fn marker() -> String {
-    format!("{VERSION} linux")
+    format!("{VERSION} {}", if cfg!(target_os = "macos") { "macos" } else { "linux" })
 }
 #[cfg(not(windows))]
 pub fn ready(data: &Path) -> bool {
     let complete = std::fs::read_to_string(root(data).join("complete")).unwrap_or_default();
     complete.trim() == marker()
-        && ["bin/rustc", "bin/cargo", "lib/rustlib/x86_64-unknown-linux-gnu/lib"].iter().all(|p| root(data).join(p).exists())
+        && ["bin/rustc".to_string(), "bin/cargo".into(), format!("lib/rustlib/{TARGET}/lib")].iter().all(|p| root(data).join(p).exists())
 }
 #[cfg(windows)]
 pub fn ready(data: &Path) -> bool {
@@ -228,7 +233,7 @@ pub fn install(data: &Path, precompiled: bool, log: &mut dyn FnMut(String)) -> R
         let script = dir.join("install.sh");
         std::fs::write(&script, include_str!("../install-toolchain.sh")).map_err(|e| e.to_string())?;
         let mut c = Command::new("sh");
-        c.arg(script).arg(&dir).arg(VERSION);
+        c.arg(script).arg(&dir).arg(VERSION).arg(TARGET);
         if precompiled {
             c.env("MKDS_PRECOMPILED_RUNTIME", "1");
         }

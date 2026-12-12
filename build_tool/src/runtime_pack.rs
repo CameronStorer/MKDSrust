@@ -707,7 +707,14 @@ mod tests {
 
 /// The release asset name of this platform's pack.
 pub fn asset_name() -> &'static str {
-    if cfg!(windows) { "MKDSrust-runtime-windows-x64.pack" } else { "MKDSrust-runtime-linux-x64.pack" }
+    if cfg!(windows) {
+        "MKDSrust-runtime-windows-x64.pack"
+    } else if cfg!(target_os = "macos") {
+        // None is published yet: a Mac compiles everything on the first build.
+        "MKDSrust-runtime-macos.pack"
+    } else {
+        "MKDSrust-runtime-linux-x64.pack"
+    }
 }
 
 /// Downloads the pack at `url` (a zip, with its SHA-256 at `url.sha256`) into `dir` once, verified, and returns
