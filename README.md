@@ -41,6 +41,8 @@ exactly like the DS (frame for frame with exact timing).
 
 Screenshots from a build of the author's own cartridge. MKDSrust ships no game data; yours is built from your own dump.
 
+Additionally, check out [MegaManNeo's YouTube review](https://www.youtube.com/watch?v=N_28Rr3vl5U)!
+
 ## Status
 
 | Part | Status |
