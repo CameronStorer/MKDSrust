@@ -18,10 +18,10 @@ impl Pads {
     pub fn new() -> Pads { Self::for_player(0) }
     pub fn for_player(slot: usize) -> Pads {
         if crate::couch_native::enabled() { return Pads { gilrs: None, slot, shared: true }; }
-        match Gilrs::new() {
+        match open() {
             Ok(g) => {
                 for (_, pad) in g.gamepads() {
-                    eprintln!("Controller: {}", pad.name());
+                    eprintln!("{}", describe(&pad));
                 }
                 Pads { gilrs: Some(g), slot, shared: false }
             }
@@ -64,11 +64,54 @@ impl Pads {
     }
     pub fn names(&self) -> Vec<String> {
         if self.shared { return SHARED.lock().unwrap().iter().filter_map(|p|p.as_ref().map(|p|p.name.clone())).collect(); }
-        self.gilrs.as_ref().map(|g| g.gamepads().map(|(_,p)| p.name().to_owned()).collect()).unwrap_or_default()
+        self.gilrs.as_ref().map(|g| g.gamepads().map(|(_,p)| describe(&p)).collect()).unwrap_or_default()
     }
     pub fn pressed(&self, deadzone: f32) -> Vec<usize> {
         (0..PAD.len()).filter(|&i| self.any_down_at(&[i], deadzone)).collect()
     }
+}
+
+/// The player's own controller mappings: SDL `gamecontrollerdb.txt` lines, next to `controls.txt`.
+pub fn mappings_path() -> Option<std::path::PathBuf> {
+    mkds_builder::controls::default_path().and_then(|p| p.parent().map(|d| d.join("gamecontrollerdb.txt")))
+}
+
+/// Opens the controller system with the player's `gamecontrollerdb.txt`, the SDL mappings bundled with gilrs and
+/// `SDL_GAMECONTROLLERCONFIG`. The player's file teaches the game pads it doesn't know, without a new release; for a
+/// pad whose bundled mapping is wrong, `SDL_GAMECONTROLLERCONFIG` wins over both.
+fn open() -> Result<Gilrs, gilrs::Error> {
+    let mut b = gilrs::GilrsBuilder::new();
+    if let Some(path) = mappings_path() {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            let lines = text.lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#')).count();
+            eprintln!("Controller mappings: {lines} from {}", path.display());
+            b = b.add_mappings(&text);
+        }
+    }
+    b.build()
+}
+
+/// SDL's controller GUID for a pad, the key of a `gamecontrollerdb.txt` line.
+fn sdl_guid(pad: &gilrs::Gamepad<'_>) -> String {
+    pad.uuid().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A pad's name, its USB ids and whether its buttons are known; for the log and the Controller settings.
+fn describe(pad: &gilrs::Gamepad<'_>) -> String {
+    let ids = match (pad.vendor_id(), pad.product_id()) {
+        (Some(v), Some(p)) => format!(" [{v:04x}:{p:04x}]"),
+        _ => String::new(),
+    };
+    let how = match pad.mapping_source() {
+        gilrs::MappingSource::SdlMappings => "mapped".to_owned(),
+        gilrs::MappingSource::Driver => "standard layout".to_owned(),
+        gilrs::MappingSource::None => format!(
+            "NOT MAPPED: its buttons are unknown. Add an SDL mapping line for GUID {} to {}",
+            sdl_guid(pad),
+            mappings_path().map(|p| p.display().to_string()).unwrap_or_else(|| "gamecontrollerdb.txt".into())
+        ),
+    };
+    format!("Controller: {}{ids}, {how}", pad.name())
 }
 
 /// Whether the controller button `name` is held, given the pad's button and axis readers.
@@ -146,7 +189,7 @@ static SHARED: std::sync::Mutex<Vec<Option<SharedPad>>> = std::sync::Mutex::new(
 pub(crate) fn shared_poll(host: &crate::window::HostLink) {
     #[cfg(target_os = "linux")]
     if steam_joydev::run_if_available(host) { return; }
-    let mut g = match Gilrs::new() { Ok(g)=>g, Err(e)=>{eprintln!("[couch] controllers unavailable: {e}");return;} };
+    let mut g = match open() { Ok(g)=>g, Err(e)=>{eprintln!("[couch] controllers unavailable: {e}");return;} };
     let mut ids = Vec::new();
     let mut previous = Vec::new();
     while host.is_open() && !host.finished() {
@@ -161,7 +204,11 @@ pub(crate) fn shared_poll(host: &crate::window::HostLink) {
             }
         }
         let names:Vec<_>=states.iter().map(|p|p.as_ref().map(|p|p.name.clone())).collect();
-        if names!=previous { for (i,p) in names.iter().enumerate() { eprintln!("[couch] controller slot {i}: {p:?}"); } previous=names; }
+        if names!=previous {
+            for (i,p) in names.iter().enumerate() { eprintln!("[couch] controller slot {i}: {p:?}"); }
+            for (_,p) in g.gamepads() { eprintln!("[couch] {}", describe(&p)); }
+            previous=names;
+        }
         *SHARED.lock().unwrap()=states;
         std::thread::sleep(std::time::Duration::from_millis(4));
     }

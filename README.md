@@ -192,6 +192,14 @@ Press the **right stick** in for the pause menu (Resume, Settings, Quit). The F1
 up/down to move, A to choose, left/right to change a value, LB/RB for tabs, B to close.
 Rebind in the game's F10 menu (Controls, Controller) or edit `controls.txt`.
 
+Xbox, PlayStation (PS4, PS5 DualSense and DualSense Edge), Switch Pro and most other pads work through the SDL
+controller database built into the game, over USB or Bluetooth. F10 > Controller lists each connected pad and says
+whether its buttons are known, with its GUID. If a pad shows **NOT MAPPED**, make a mapping line
+for it (for example with the [SDL2 Gamepad Tool](https://generalarcade.com/gamepadtool/)) and put it in a file
+named `gamecontrollerdb.txt` next to `controls.txt`; the game reads it at start. The line must begin with the GUID
+the game shows for that pad. If Steam is running, its Steam Input can hide or rename a PlayStation pad: turn off
+PlayStation Configuration Support for the game, or add the game to Steam.
+
 | Platform | Folder for `controls.txt` and `settings.txt` |
 |---|---|
 | Windows | `%APPDATA%\MKDS Native Builder\` |
