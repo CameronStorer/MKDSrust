@@ -67,6 +67,10 @@ pub struct AndroidOptions {
     pub ndk: Option<PathBuf>,
     /// The player agreed to the Android SDK License: download the NDK ([`ndk::install`]) when none is found.
     pub download_ndk: bool,
+    /// An APK to publish (`--for-release`): the game's code without its assets. On its first start it takes the
+    /// player's own ROM ("Open with" or share), checks it is the cartridge this was built from (`assets/rom.txt`)
+    /// and rips the assets on the phone.
+    pub for_release: bool,
 }
 
 /// The Android tools this needs, found in the usual places.
@@ -356,6 +360,7 @@ pub fn package(opts: &AndroidOptions, log: &mut dyn FnMut(String)) -> Result<Pat
     if !assets.join("manifest.json").is_file() {
         return err("This game folder has no assets/ folder.");
     }
+    let game_manifest = manifest.clone();
 
     log("[1/4] Finding the Android tools.".into());
     let ndk = opts.ndk.clone().or_else(ndk::installed);
@@ -436,6 +441,7 @@ pub fn package(opts: &AndroidOptions, log: &mut dyn FnMut(String)) -> Result<Pat
         label: "Mario Kart DS",
         min_sdk: MIN_SDK,
         target_sdk: TARGET_SDK,
+        opens_roms: opts.for_release,
     }));
     // The assets go in as `assets/assets/<path>`, listed in `assets/files.txt` (Android cannot list asset folders
     // reliably).
@@ -448,14 +454,26 @@ pub fn package(opts: &AndroidOptions, log: &mut dyn FnMut(String)) -> Result<Pat
         }
         Ok(())
     }
-    walk(&assets, "", &mut files)?;
-    files.sort();
     let mut entries: Vec<apk::Entry> = libs
         .iter()
         .map(|(name, path)| apk::Entry { name: format!("lib/{}/{name}", opts.abi.apk_dir()), source: apk::Source::File(path.clone()), stored: false })
         .collect();
-    entries.push(apk::Entry { name: "assets/files.txt".into(), source: apk::Source::Bytes((files.join("\n") + "\n").into_bytes()), stored: false });
-    entries.extend(files.iter().map(|f| apk::Entry { name: format!("assets/assets/{f}"), source: apk::Source::File(assets.join(f)), stored: false }));
+    if opts.for_release {
+        // no game data: the cartridge it needs, for the phone to check the player's ROM against
+        let rom = &game_manifest["rom"];
+        let (sha, code) = (rom["sha256"].as_str().unwrap_or_default(), rom["game_code"].as_str().unwrap_or_default());
+        let region = match code {
+            "AMCE" => "USA",
+            "AMCP" => "Europe",
+            _ => return err(format!("A release APK is made from the USA or European cartridge, not {code:?}.")),
+        };
+        entries.push(apk::Entry { name: "assets/rom.txt".into(), source: apk::Source::Bytes(format!("{sha}\n{code}\n{region}\n").into_bytes()), stored: false });
+    } else {
+        walk(&assets, "", &mut files)?;
+        files.sort();
+        entries.push(apk::Entry { name: "assets/files.txt".into(), source: apk::Source::Bytes((files.join("\n") + "\n").into_bytes()), stored: false });
+        entries.extend(files.iter().map(|f| apk::Entry { name: format!("assets/assets/{f}"), source: apk::Source::File(assets.join(f)), stored: false }));
+    }
     let unsigned = apk_dir.join("unsigned.apk");
     // The MKDSrust icon (the project's own branding, not game data).
     apk::write_unsigned(&unsigned, &manifest, include_bytes!("../../assets/branding/icon.png"), entries).map_err(BuildError)?;
@@ -467,7 +485,11 @@ pub fn package(opts: &AndroidOptions, log: &mut dyn FnMut(String)) -> Result<Pat
     }
     std::fs::write(&opts.out, signed)?;
     let size = std::fs::metadata(&opts.out).map_or(0, |m| m.len());
-    log(format!("APK: {} ({} MB). It holds code and data from your ROM: install it on your own devices only.", opts.out.display(), size / 1_000_000));
+    if opts.for_release {
+        log(format!("APK: {} ({} MB): the game's code without its assets; it asks for the player's ROM on the first start.", opts.out.display(), size / 1_000_000));
+    } else {
+        log(format!("APK: {} ({} MB). It holds code and data from your ROM: install it on your own devices only.", opts.out.display(), size / 1_000_000));
+    }
     if opts.install {
         let adb = tools.adb.as_ref().ok_or_else(|| BuildError(
             "--install needs adb (Android SDK platform-tools). Without it, copy the APK to the device and open it.".into(),
@@ -568,6 +590,8 @@ pub struct Interactive {
     pub accept_android_sdk_license: bool,
     /// Someone at a terminal answers questions (otherwise missing answers are errors).
     pub interactive: bool,
+    /// See [`AndroidOptions::for_release`].
+    pub for_release: bool,
 }
 
 /// Reads one answer from the terminal (a path dragged into the window arrives quoted: the quotes are removed).
@@ -620,6 +644,7 @@ pub fn run_interactive(o: Interactive) -> Result<i32, BuildError> {
                 with_interpreter: false,
                 generator: o.generator.clone(),
                 source_only: true,
+                readable_layout: false,
                 cache_dir: Some(build::default_cache_dir()),
                 runtime_pack: None,
             },
@@ -661,6 +686,7 @@ pub fn run_interactive(o: Interactive) -> Result<i32, BuildError> {
         toolchain,
         ndk: o.ndk,
         download_ndk,
+        for_release: o.for_release,
     };
     let apk = package(&opts, &mut |l| eprintln!("{l}"))?;
     if o.no_install {

@@ -136,6 +136,9 @@ pub struct RecompileOptions {
     /// reports with a `generated_source` manifest; skips compiling and the executables. Cargo is never run when
     /// `generator` is given; without one, Cargo builds the generator or the build stops with a clear message.
     pub source_only: bool,
+    /// The readable-source export (`MKDSrust --readable-source`): the game's functions stay in one crate, laid out
+    /// like the original source. Every other build splits them into crates that compile in parallel (`--split-direct`).
+    pub readable_layout: bool,
     /// A precompiled runtime folder (`runtime_pack::export`): only the generated code is compiled when it fits.
     pub runtime_pack: Option<PathBuf>,
 }
@@ -1022,10 +1025,11 @@ pub fn recompile_with_toolchain(
         .arg("--allow-incomplete") // coverage is judged below so rejects can be reported
         .current_dir(&opts.source);
     // A build compiles the game's functions as several smaller crates: as one crate they need about 6 GB of compiler
-    // memory and one core for minutes (issue #6). The readable source keeps them in one crate, laid out like the
-    // original source. `MKDS_SPLIT_DIRECT=<bytes>` sets the crate size (0: one crate).
+    // memory and one core for minutes (issue #6). Source-only builds are compiled elsewhere (PortMaster, Android), so
+    // they are split too; only the readable-source export keeps one crate, laid out like the original source.
+    // `MKDS_SPLIT_DIRECT=<bytes>` sets the crate size (0: one crate).
     let split = std::env::var("MKDS_SPLIT_DIRECT").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(DIRECT_CRATE_BYTES);
-    if !opts.source_only && split > 0 {
+    if !opts.readable_layout && split > 0 {
         gen_cmd.arg("--split-direct").arg(split.to_string());
     }
     // comments only: readable function names, signatures and notes in source/ from the function
@@ -2178,6 +2182,7 @@ exclude = [\"runtime\"]
             with_interpreter: false,
             generator: None,
             source_only: false,
+            readable_layout: false,
             runtime_pack: None,
         }
     }

@@ -58,6 +58,8 @@ pub struct ManifestInfo<'a> {
     pub label: &'a str,
     pub min_sdk: u32,
     pub target_sdk: u32,
+    /// The app offers to open DS ROMs ("Open with" and share): the release APK takes the player's ROM that way.
+    pub opens_roms: bool,
 }
 
 /// The game's manifest: a NativeActivity (no Java code) loading `libmain.so`, any orientation, touch and gamepads
@@ -98,21 +100,48 @@ pub fn manifest(m: &ManifestInfo) -> Element {
                         a(0x0101_001f, "configChanges", Hex(0x1ff0)),
                         a(0x0101_04f6, "resizeableActivity", Bool(true)),
                     ],
-                    vec![
-                        el("meta-data", vec![name("android.app.lib_name"), a(0x0101_0024, "value", Str("main".into()))], vec![]),
-                        el(
-                            "intent-filter",
-                            vec![],
-                            vec![
-                                el("action", vec![name("android.intent.action.MAIN")], vec![]),
-                                el("category", vec![name("android.intent.category.LAUNCHER")], vec![]),
-                            ],
-                        ),
-                    ],
+                    [
+                        vec![
+                            el("meta-data", vec![name("android.app.lib_name"), a(0x0101_0024, "value", Str("main".into()))], vec![]),
+                            el(
+                                "intent-filter",
+                                vec![],
+                                vec![
+                                    el("action", vec![name("android.intent.action.MAIN")], vec![]),
+                                    el("category", vec![name("android.intent.category.LAUNCHER")], vec![]),
+                                ],
+                            ),
+                        ],
+                        if m.opens_roms { rom_filters() } else { Vec::new() },
+                    ]
+                    .concat(),
                 )],
             ),
         ],
     )
+}
+
+/// "Open with" and share for DS ROMs. File managers report a `.nds` as `application/octet-stream` (no type of its
+/// own) or, on some, `application/x-nintendo-ds-rom`.
+fn rom_filters() -> Vec<Element> {
+    use Value::*;
+    let name = |v: &str| a(0x0101_0003, "name", Str(v.into()));
+    let mime = |v: &str| el("data", vec![a(0x0101_0026, "mimeType", Str(v.into()))], vec![]);
+    ["android.intent.action.VIEW", "android.intent.action.SEND"]
+        .iter()
+        .map(|action| {
+            el(
+                "intent-filter",
+                vec![],
+                vec![
+                    el("action", vec![name(action)], vec![]),
+                    el("category", vec![name("android.intent.category.DEFAULT")], vec![]),
+                    mime("application/octet-stream"),
+                    mime("application/x-nintendo-ds-rom"),
+                ],
+            )
+        })
+        .collect()
 }
 
 const ANDROID_NS: &str = "http://schemas.android.com/apk/res/android";
@@ -475,7 +504,7 @@ mod tests {
     use super::*;
 
     fn info() -> ManifestInfo<'static> {
-        ManifestInfo { package: "com.mkdsrust.game", version_code: 29943670, version_name: "0.1.0", label: "Mario Kart DS", min_sdk: 26, target_sdk: 35 }
+        ManifestInfo { package: "com.mkdsrust.game", version_code: 29943670, version_name: "0.1.0", label: "Mario Kart DS", min_sdk: 26, target_sdk: 35, opens_roms: false }
     }
 
     #[test]

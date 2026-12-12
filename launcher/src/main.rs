@@ -227,6 +227,7 @@ pub fn build_game(
         with_interpreter: false,
         generator,
         source_only: false,
+        readable_layout: false,
         runtime_pack: pack,
     };
     // The record of a finished build goes first, so a build cut short never looks finished.
@@ -332,6 +333,7 @@ fn readable_source(out: &Path) -> i32 {
             with_interpreter: false,
             generator,
             source_only: true,
+            readable_layout: true,
             runtime_pack: None,
         };
         build::recompile_with_toolchain(&info, &opts, toolchain.as_ref(), &mut log).map(|_| ()).map_err(|e| e.to_string())
@@ -433,6 +435,7 @@ fn android() -> i32 {
             ndk: None,
             accept_android_sdk_license: false,
             interactive: std::io::IsTerminal::is_terminal(&std::io::stdin()),
+            for_release: false,
         })
         .map_err(|e| e.to_string())
     })();

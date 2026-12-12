@@ -66,7 +66,7 @@ struct Args {
     /// Do not keep the generated Rust source tree in the bundle (it is kept by default)
     #[arg(long)]
     no_source: bool,
-    /// With --build: stage the readable source and assets only, without compiling the game (no Rust toolchain
+    /// With --build: stage the generated source and assets only, without compiling the game (no Rust toolchain
     /// needed when --generator is given)
     #[arg(long, requires = "build", conflicts_with_all = ["run", "no_source", "with_acceptance"])]
     source_only: bool,
@@ -242,6 +242,10 @@ struct AndroidCli {
     /// Android SDK License Agreement: https://developer.android.com/studio/terms
     #[arg(long)]
     accept_android_sdk_license: bool,
+    /// An APK to publish: the game's code without its assets. It asks for the player's own ROM on its first start
+    /// and rips the assets on the phone. Only writes the APK (no install).
+    #[arg(long)]
+    for_release: bool,
 }
 
 fn android_command(cli: AndroidCli) -> Result<i32, BuildError> {
@@ -262,13 +266,14 @@ fn android_command(cli: AndroidCli) -> Result<i32, BuildError> {
         jobs: cli.jobs,
         offline: cli.offline,
         install: cli.install,
-        no_install: cli.no_install,
+        no_install: cli.no_install || cli.for_release,
         abi: cli.abi,
         toolchain,
         generator: None,
         ndk: cli.ndk,
         accept_android_sdk_license: cli.accept_android_sdk_license,
         interactive,
+        for_release: cli.for_release,
     })
 }
 
@@ -501,6 +506,7 @@ fn run() -> Result<i32, BuildError> {
                 with_interpreter: args.with_interpreter,
                 generator: args.generator.clone(),
                 source_only: args.source_only,
+                readable_layout: false,
                 runtime_pack: args.runtime_pack.clone(),
                 cache_dir: if args.no_cache {
                     None

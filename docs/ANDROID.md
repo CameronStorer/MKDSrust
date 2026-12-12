@@ -1,8 +1,26 @@
-# MKDSrust on Android (experimental)
+# MKDSrust on Android
 
-MKDSrust can turn the game you built from your own ROM into an **APK for your own Android phone or tablet**
-(arm64, Android 8.0 or newer). Like the PC game, it is compiled on your computer from your ROM: the releases ship
-the tools that make the APK, never a game APK. The APK holds code and data from your ROM, so install it on your own
+There are two ways to get MKDSrust on an Android phone or tablet (arm64, Android 8.0 or newer).
+
+## The ready-to-play APK
+
+Each release has `MKDSrust-android-usa.apk` and `MKDSrust-android-europe.apk`: pick the one for your cartridge's
+version. The APK holds the game's compiled code but none of the game's graphics, sound or other data.
+
+1. Install the APK (allow your browser or file manager to install apps when Android asks).
+2. Start it. The first time, it explains that it needs your own ROM.
+3. Copy your Mario Kart DS dump (`.nds`) to the phone, open it in your Files app and choose **Open with > Mario Kart
+   DS** (sharing it to the app works too). From a computer you can instead copy it into
+   `Android/data/com.mkdsrust.game/files/` and start the app again.
+
+The app checks that the ROM is the cartridge it was made for, keeps a copy in its private storage and prepares the
+game's files from it, which takes a few seconds. After that it starts straight into the game, and updates of the APK
+reuse that copy. A ROM of the other version gets a message saying which APK to download.
+
+## Building the APK on your PC
+
+MKDSrust can also turn the game you built from your own ROM into an **APK for your own phone**. Like the PC game, it
+is compiled on your computer from your ROM, and the APK holds code and data from your ROM, so install it on your own
 devices only.
 
 ## What you get
