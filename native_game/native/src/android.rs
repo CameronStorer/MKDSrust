@@ -142,7 +142,7 @@ fn how_to_add_rom(app: &AndroidApp, want: &ExpectedRom) -> String {
     format!(
         "MKDSrust plays your own copy of Mario Kart DS ({} version). It needs a ROM dumped from your game card, once.\n\n\
          1. Copy your Mario Kart DS ROM (.nds) to this phone.\n\
-         2. Open it in your Files app and choose \"Open with\" > Mario Kart DS. (Sharing it to Mario Kart DS works too.)\n\n\
+         2. Tap Find my ROM below (or open your Files app), tap the .nds and choose Mario Kart DS. (Sharing it to Mario Kart DS works too.)\n\n\
          MKDSrust checks the cartridge, keeps a copy in its private storage and prepares the game from it, which takes a \
          few seconds. After that it starts like any other game.\n\n\
          From a computer you can instead copy the .nds into {folder} and start the app again.",
@@ -253,6 +253,100 @@ fn rom_from_intent(app: &AndroidApp) -> Result<Option<Vec<u8>>, String> {
 
 /// A screen with a title, a message and a Close button, for when the game cannot start yet (no ROM, or the wrong
 /// one). It uses the process's one window system, so the app ends after it (`finish`).
+/// Opens the phone's file manager (its default Files app, else the system's document browser at the main storage).
+/// The app cannot receive a picker's answer (it has no Java code), so the player taps the ROM there instead, which
+/// opens it in this app through "Open with".
+fn open_file_manager() -> Result<(), String> {
+    use jni_sys::{jobject, jvalue, JNIEnv, JavaVM, JNI_OK};
+    let app = app().ok_or("no app")?;
+    let vm = app.vm_as_ptr() as *mut JavaVM;
+    let activity = app.activity_as_ptr() as jobject;
+    if vm.is_null() || activity.is_null() {
+        return Err("no activity".into());
+    }
+    // SAFETY: as in `rom_from_intent`: the live JavaVM and activity, an attached thread, every call checked for a
+    // Java exception (cleared) and null results, and a local frame that frees the references.
+    unsafe {
+        let mut env: *mut JNIEnv = std::ptr::null_mut();
+        let attach = (**vm).AttachCurrentThread.unwrap();
+        if attach(vm, &mut env as *mut _ as *mut *mut std::ffi::c_void, std::ptr::null_mut()) != JNI_OK || env.is_null() {
+            return Err("Cannot attach to Java".into());
+        }
+        let f = &**env;
+        if (f.PushLocalFrame.unwrap())(env, 32) != 0 {
+            return Err("Out of Java memory".into());
+        }
+        let cleared = || {
+            let pending = (f.ExceptionCheck.unwrap())(env) != 0;
+            if pending {
+                (f.ExceptionClear.unwrap())(env);
+            }
+            pending
+        };
+        let string = |s: &std::ffi::CStr| (f.NewStringUTF.unwrap())(env, s.as_ptr());
+        let intent_class = (f.FindClass.unwrap())(env, c"android/content/Intent".as_ptr());
+        let start = |intent: jobject| -> bool {
+            if intent.is_null() {
+                return false;
+            }
+            let class = (f.GetObjectClass.unwrap())(env, activity);
+            let method = (f.GetMethodID.unwrap())(env, class, c"startActivity".as_ptr(), c"(Landroid/content/Intent;)V".as_ptr());
+            if method.is_null() {
+                cleared();
+                return false;
+            }
+            let args = [jvalue { l: intent }];
+            (f.CallVoidMethodA.unwrap())(env, activity, method, args.as_ptr());
+            !cleared()
+        };
+        let result = (|| -> Result<(), String> {
+            if intent_class.is_null() {
+                cleared();
+                return Err("no Intent class".into());
+            }
+            // 1. The phone's own file manager: Intent.makeMainSelectorActivity(ACTION_MAIN, CATEGORY_APP_FILES).
+            let selector = (f.GetStaticMethodID.unwrap())(env, intent_class, c"makeMainSelectorActivity".as_ptr(),
+                c"(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;".as_ptr());
+            if !selector.is_null() {
+                let args = [jvalue { l: string(c"android.intent.action.MAIN") }, jvalue { l: string(c"android.intent.category.APP_FILES") }];
+                let intent = (f.CallStaticObjectMethodA.unwrap())(env, intent_class, selector, args.as_ptr());
+                if !cleared() && start(intent) {
+                    return Ok(());
+                }
+            } else {
+                cleared();
+            }
+            // 2. The system's document browser at the main storage.
+            let uri_class = (f.FindClass.unwrap())(env, c"android/net/Uri".as_ptr());
+            let parse = if uri_class.is_null() { std::ptr::null_mut() } else {
+                (f.GetStaticMethodID.unwrap())(env, uri_class, c"parse".as_ptr(), c"(Ljava/lang/String;)Landroid/net/Uri;".as_ptr())
+            };
+            let init = (f.GetMethodID.unwrap())(env, intent_class, c"<init>".as_ptr(), c"(Ljava/lang/String;)V".as_ptr());
+            let set = (f.GetMethodID.unwrap())(env, intent_class, c"setDataAndType".as_ptr(),
+                c"(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;".as_ptr());
+            if parse.is_null() || init.is_null() || set.is_null() {
+                cleared();
+                return Err("no way to open a file manager".into());
+            }
+            let args = [jvalue { l: string(c"content://com.android.externalstorage.documents/root/primary") }];
+            let uri = (f.CallStaticObjectMethodA.unwrap())(env, uri_class, parse, args.as_ptr());
+            let args = [jvalue { l: string(c"android.intent.action.VIEW") }];
+            let intent = (f.NewObjectA.unwrap())(env, intent_class, init, args.as_ptr());
+            if cleared() || uri.is_null() || intent.is_null() {
+                return Err("cannot make the intent".into());
+            }
+            let args = [jvalue { l: uri }, jvalue { l: string(c"vnd.android.document/root") }];
+            (f.CallObjectMethodA.unwrap())(env, intent, set, args.as_ptr());
+            if cleared() || !start(intent) {
+                return Err("no file manager".into());
+            }
+            Ok(())
+        })();
+        (f.PopLocalFrame.unwrap())(env, std::ptr::null_mut());
+        result
+    }
+}
+
 fn setup_screen(app: &AndroidApp, title: &str, body: &str) {
     use std::sync::Arc;
     use winit::application::ApplicationHandler;
@@ -313,9 +407,22 @@ fn setup_screen(app: &AndroidApp, title: &str, body: &str) {
                         ui.add_space(12.0);
                         ui.label(egui::RichText::new(body).size(16.0));
                         ui.add_space(20.0);
-                        if ui.add(egui::Button::new(egui::RichText::new("Close").size(18.0)).min_size(egui::vec2(140.0, 48.0))).clicked() {
-                            close = true;
-                        }
+                        ui.horizontal(|ui| {
+                            let button = |text: &str| egui::Button::new(egui::RichText::new(text).size(18.0)).min_size(egui::vec2(140.0, 48.0));
+                            if ui.add(button("Find my ROM")).clicked() {
+                                // The phone's file manager opens; tapping the .nds there starts the app again with
+                                // it ("Open with"), which checks and prepares it as usual. This copy of the app ends,
+                                // so the new start is a clean one.
+                                if let Err(e) = open_file_manager() {
+                                    eprintln!("Cannot open the file manager: {e}");
+                                }
+                                close = true;
+                            }
+                            ui.add_space(12.0);
+                            if ui.add(button("Close")).clicked() {
+                                close = true;
+                            }
+                        });
                     });
                 });
             });
