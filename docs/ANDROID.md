@@ -9,8 +9,8 @@ version. The APK holds the game's compiled code but none of the game's graphics,
 
 1. Install the APK (allow your browser or file manager to install apps when Android asks).
 2. Start it. The first time, it explains that it needs your own ROM.
-3. Copy your Mario Kart DS dump (`.nds`) to the phone, open it in your Files app and choose **Open with > Mario Kart
-   DS** (sharing it to the app works too). From a computer you can instead copy it into
+3. Copy your Mario Kart DS dump (`.nds`) to the phone. Tap **Find my ROM** on that screen: your Files app opens; tap the
+   `.nds` and choose **Mario Kart DS** (opening it from the Files app with **Open with**, or sharing it to the app, works too). From a computer you can instead copy it into
    `Android/data/com.mkdsrust.game/files/` and start the app again.
 
 The app checks that the ROM is the cartridge it was made for, keeps a copy in its private storage and prepares the

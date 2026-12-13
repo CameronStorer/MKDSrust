@@ -55,7 +55,7 @@ Additionally, check out [MegaManNeo's YouTube review](https://www.youtube.com/wa
 
 Where this is going: **[the roadmap](docs/ROADMAP.md)**, MKDSrust as the complete modding tool for Mario Kart DS.
 
-**Android, ready to play:** download `MKDSrust-android-usa.apk` or `MKDSrust-android-europe.apk` (match your cartridge's version) from the [latest release](https://github.com/CameronStorer/MKDSrust/releases/latest) and install it. It holds the game's code but none of its data: on the first start it asks for your own ROM. Open the `.nds` in your Files app and choose *Open with > Mario Kart DS* (or share it to the app). It checks the cartridge and prepares the game from it in a few seconds, once.
+**Android, ready to play:** download `MKDSrust-android-usa.apk` or `MKDSrust-android-europe.apk` (match your cartridge's version) from the [latest release](https://github.com/CameronStorer/MKDSrust/releases/latest) and install it. It holds the game's code but none of its data: on the first start it asks for your own ROM. Tap *Find my ROM* and pick the `.nds` in your Files app (or open it there with *Open with > Mario Kart DS*, or share it to the app). It checks the cartridge and prepares the game from it in a few seconds, once.
 
 **Android, built on your PC (experimental):** download `MKDSrust-android-builder-windows-x64.zip` (Windows) or `MKDSrust-android-builder-linux-x64.tar.gz` (Linux) from the [latest release](https://github.com/CameronStorer/MKDSrust/releases/latest), extract it, and run `build-android.bat` / `./build-android.sh` (they are also in the normal download). They make the game as an app for your own phone from your own dump, on your PC, then install it over USB or Wi-Fi: on-screen DS buttons, the touch screen as the stylus, controllers, portrait or landscape. See [docs/ANDROID.md](docs/ANDROID.md).
 
@@ -63,7 +63,7 @@ Where this is going: **[the roadmap](docs/ROADMAP.md)**, MKDSrust as the complet
 game folder built from your own dump into a port (aarch64, OpenGL ES through SDL2), in Docker on your PC; copy its
 `ports/` to the device. See [portmaster/README.md](portmaster/README.md).
 
-Windows and Linux both have a release; a Linux build plays the same race frame for frame as the Windows build. macOS is untested.
+Windows and Linux both have a release; a Linux build plays the same race frame for frame as the Windows build. A macOS (Apple silicon) package is experimental and untested on a real Mac: see `README.txt` inside it.
 
 ## Quick start
 

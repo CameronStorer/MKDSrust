@@ -98,6 +98,8 @@ jobs:
   # Mac compiles everything on its first build.
   macos:
     runs-on: macos-latest
+    # Experimental: a Mac build that fails must not hold back the Windows and Linux release.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -139,10 +141,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files="MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz MKDSrust-macos-arm64.tar.gz MKDSrust-android-builder-windows-x64.zip MKDSrust-android-builder-linux-x64.tar.gz MKDSrust-runtime-windows-x64.pack MKDSrust-runtime-windows-x64.pack.sha256 MKDSrust-runtime-linux-x64.pack MKDSrust-runtime-linux-x64.pack.sha256"
+          files="MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz MKDSrust-android-builder-windows-x64.zip MKDSrust-android-builder-linux-x64.tar.gz MKDSrust-runtime-windows-x64.pack MKDSrust-runtime-windows-x64.pack.sha256 MKDSrust-runtime-linux-x64.pack MKDSrust-runtime-linux-x64.pack.sha256"
+          sums="MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz MKDSrust-android-builder-windows-x64.zip MKDSrust-android-builder-linux-x64.tar.gz MKDSrust-runtime-windows-x64.pack MKDSrust-runtime-linux-x64.pack"
+          # The experimental Mac package, when its job succeeded.
+          if [ -f MKDSrust-macos-arm64.tar.gz ]; then
+            files="$files MKDSrust-macos-arm64.tar.gz"
+            sums="$sums MKDSrust-macos-arm64.tar.gz"
+          fi
           ls -l $files
           # Checksums of every download, for players to compare (docs/ANTIVIRUS.md).
-          sha256sum MKDSrust-windows-x64.zip MKDSrust-linux-x64.tar.gz MKDSrust-macos-arm64.tar.gz MKDSrust-android-builder-windows-x64.zip MKDSrust-android-builder-linux-x64.tar.gz MKDSrust-runtime-windows-x64.pack MKDSrust-runtime-linux-x64.pack > SHA256SUMS.txt
+          sha256sum $sums > SHA256SUMS.txt
           cat SHA256SUMS.txt
           files="$files SHA256SUMS.txt"
           notes="src/docs/releases/$TAG.md"
