@@ -271,6 +271,11 @@ fn arrange_inner(scene: Scene, width: f32, height: f32, margin: u32, couch: bool
             let (x, y) = ((cw - sw * k) / 2.0, (192.0 - 192.0 * k) / 2.0);
             vec![screen(Key::Top, false, [-(margin as f32), 0.0, sw, 192.0], x, y, k, [0.0; 4], false)]
         }
+        Scene::Select if couch => {
+            // Split screen: the multiplayer menus list every racer's name tag at the top of the top screen, across
+            // the title bar's rows, so an enlarged title bar cut them in two. Both whole screens side by side.
+            side_by_side(false, false, false)
+        }
         Scene::Select => {
             // The top screen's background picture across the window with its title bar on it, at the same scale;
             // under it the top screen's preview (left) and the whole touch screen (right).
@@ -417,6 +422,16 @@ mod tests {
         assert_eq!(Scene::of(phase(&ram)), Scene::Results);
         assert_eq!(Scene::of(UNKNOWN), Scene::Other);
         assert_eq!(Scene::of(phase(&[])), Scene::Other);
+    }
+
+    #[test]
+    fn split_screen_menus_keep_the_name_tags_whole() {
+        // The racers' name tags cross the title bar's rows: in split screen nothing is cut at the title.
+        let pieces = arrange_couch(Scene::Select, 960.0, 540.0, 48);
+        assert!(pieces.iter().all(|p| p.key != Key::Title));
+        let top = pieces.iter().find(|p| p.source == Source::Screen { bottom: false }).unwrap();
+        assert_eq!(top.src, [0.0, 0.0, 256.0, 192.0]);
+        assert!(arrange(Scene::Select, 1920.0, 1080.0, 48).iter().any(|p| p.key == Key::Title), "one player keeps the big title");
     }
 
     #[test]
