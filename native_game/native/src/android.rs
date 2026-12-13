@@ -374,7 +374,12 @@ fn setup_screen(app: &AndroidApp, title: &str, body: &str) {
             }
         }
         fn suspended(&mut self, _el: &ActiveEventLoop) {
-            self.gfx = None; // Android takes the window away; `resumed` makes a new one
+            // Android takes the window away; `resumed` makes a new one. egui sends its font texture only once, to
+            // the renderer it first drew with: without a fresh context the new renderer has none, and the screen
+            // came back black after leaving the app and returning.
+            self.gfx = None;
+            self.ctx = egui::Context::default();
+            self.ctx.set_visuals(egui::Visuals::dark());
         }
         fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
             let Some(g) = self.gfx.as_mut() else { return };

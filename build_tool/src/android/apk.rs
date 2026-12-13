@@ -121,27 +121,44 @@ pub fn manifest(m: &ManifestInfo) -> Element {
     )
 }
 
-/// "Open with" and share for DS ROMs. File managers report a `.nds` as `application/octet-stream` (no type of its
-/// own) or, on some, `application/x-nintendo-ds-rom`.
+/// "Open with" and share for DS ROMs. A `.nds` has no registered type, so file managers differ: most report
+/// `application/octet-stream`, some `application/x-nintendo-ds-rom` or `*/*`, and some send no type at all (Samsung's
+/// My Files and Google's Files then said no app could open it). Besides those types, the app takes any file or
+/// content address whose name ends in `.nds`; the app itself checks the cartridge's fingerprint before using it.
 fn rom_filters() -> Vec<Element> {
     use Value::*;
     let name = |v: &str| a(0x0101_0003, "name", Str(v.into()));
     let mime = |v: &str| el("data", vec![a(0x0101_0026, "mimeType", Str(v.into()))], vec![]);
-    ["android.intent.action.VIEW", "android.intent.action.SEND"]
-        .iter()
-        .map(|action| {
-            el(
-                "intent-filter",
-                vec![],
-                vec![
-                    el("action", vec![name(action)], vec![]),
-                    el("category", vec![name("android.intent.category.DEFAULT")], vec![]),
-                    mime("application/octet-stream"),
-                    mime("application/x-nintendo-ds-rom"),
-                ],
-            )
-        })
-        .collect()
+    let category = |v: &str| el("category", vec![name(v)], vec![]);
+    // A path pattern's `.*` stops at the first dot it can, so names with more dots need their own pattern.
+    let patterns: Vec<String> = (0..4)
+        .flat_map(|dots| ["nds", "NDS", "Nds"].map(move |ext| format!("{}.*\\.{ext}", ".*\\.".repeat(dots))))
+        .collect();
+    let by_name = |with_type: bool| {
+        let mut data = vec![el("data", vec![a(0x0101_0027, "scheme", Str("content".into()))], vec![]),
+            el("data", vec![a(0x0101_0027, "scheme", Str("file".into()))], vec![]),
+            el("data", vec![a(0x0101_0028, "host", Str("*".into()))], vec![])];
+        if with_type {
+            data.push(mime("*/*"));
+        }
+        data.extend(patterns.iter().map(|p| el("data", vec![a(0x0101_002c, "pathPattern", Str(p.clone()))], vec![])));
+        data
+    };
+    let filter = |action: &str, browsable: bool, data: Vec<Element>| {
+        let mut children = vec![el("action", vec![name(action)], vec![]), category("android.intent.category.DEFAULT")];
+        if browsable {
+            children.push(category("android.intent.category.BROWSABLE"));
+        }
+        children.extend(data);
+        el("intent-filter", vec![], children)
+    };
+    let types = || ["application/octet-stream", "application/x-nintendo-ds-rom", "application/x-nds-rom", "application/nds"].map(mime).to_vec();
+    vec![
+        filter("android.intent.action.VIEW", false, types()),
+        filter("android.intent.action.VIEW", true, by_name(true)),
+        filter("android.intent.action.VIEW", true, by_name(false)),
+        filter("android.intent.action.SEND", false, types()),
+    ]
 }
 
 const ANDROID_NS: &str = "http://schemas.android.com/apk/res/android";
