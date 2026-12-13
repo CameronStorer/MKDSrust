@@ -34,6 +34,7 @@ fn run() -> Result<(), String> {
     let out_path = &args[2];
     let (mut width, mut height, mut scale, mut track, mut from, mut t) = (1920u32, 1080u32, 4u32, false, None, 1.0f32);
     let mut dump = None::<String>;
+    let mut couch_results = None::<usize>;
     let mut widescreen = mkds_builder::settings::Widescreen::W16x9;
     let mut it = args[3..].iter();
     while let Some(a) = it.next() {
@@ -50,6 +51,7 @@ fn run() -> Result<(), String> {
             "--from" => from = Some(parse_phase(&value()?)?),
             "--t" => t = value()?.parse().map_err(|_| "--t 0..1")?,
             "--dump-backdrop" => dump = Some(value()?),
+            "--couch-results" => couch_results = Some(value()?.parse().map_err(|_| "--couch-results 2-4")?),
             _ => return Err(format!("unknown option {a}")),
         }
     }
@@ -99,10 +101,24 @@ fn run() -> Result<(), String> {
         write_png(path, 1024, 512, &rgb)?;
     }
     let target = arrange::arrange(scene, width as f32, height as f32, margin);
-    let shown = match from {
+    let shown = if let Some(count) = couch_results {
+        // Split screen once everyone has finished: this snapshot in every player's tile, and its touch screen in
+        // the shared results panel.
+        let (tiles, panel) = window::results_split(width, height, count);
+        let mut v = Vec::new();
+        for [x, y, w, h] in tiles {
+            for mut p in arrange::arrange_couch(arrange::Scene::Race, w as f32, h as f32, margin) {
+                p.dst[0] += x as f32;
+                p.dst[1] += y as f32;
+                v.push(p);
+            }
+        }
+        v.extend(arrange::results_panel(panel.map(|v| v as f32)));
+        v
+    } else { match from {
         Some(p) => arrange::blend(&arrange::arrange(arrange::Scene::of(p), width as f32, height as f32, margin), &target, t),
         None => target,
-    };
+    } };
     let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("arranged"),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },

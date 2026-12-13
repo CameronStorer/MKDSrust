@@ -1848,6 +1848,23 @@ fn split_scene(phase:u32,hold_race:bool)->crate::arrange::Scene {
     }
 }
 
+/// Everyone has finished: the players' tiles on the left (2 players: one above the other; 3-4: two by two) and the
+/// shared results panel, a 4:3 touch screen centred on the right in a third of the width (3-4 players: a quarter,
+/// so their two-by-two tiles stay wide).
+pub fn results_split(w:u32,h:u32,count:usize)->(Vec<[u32;4]>,[u32;4]) {
+    let pw=(if count<=2 {w/3} else {w/4}).min(h*4/3).max(1);
+    let lw=w-pw;
+    let cols=if count<=2 {1}else{2};
+    let rows=count.div_ceil(cols) as u32;
+    let tiles=(0..count as u32).map(|s| {
+        let (col,row)=(s%cols as u32,s/cols as u32);
+        let (x,y)=(lw*col/cols as u32,h*row/rows);
+        [x,y,lw*(col+1)/cols as u32-x,h*(row+1)/rows-y]
+    }).collect();
+    let ph=pw*3/4;
+    (tiles,[lw,(h-ph.min(h))/2,pw,ph.min(h)])
+}
+
 struct SplitView {
     renderer: Renderer3d,
     compositor: Compositor,
@@ -1861,21 +1878,26 @@ struct SplitView {
     rect:[u32;4],
     a_top:bool,
     ready:bool,
+    /// Everyone has finished: this player's touch screen, drawn in the shared results panel (player 1 only).
+    panel:Vec<crate::arrange::Piece>,
 }
 impl SplitView {
     fn new(gpu:&Gpu,format:wgpu::TextureFormat,margin:u32,scale:u32)->Self {
         let renderer=Renderer3d::new_wide(gpu,scale,margin);
         let mut compositor=Compositor::new_wide(gpu,scale,margin);
         compositor.set_combined(gpu,true);
-        Self { renderer,compositor,pieces:crate::gpu::pieces::PiecesPass::new(gpu,format),map_pieces:crate::gpu::pieces::PiecesPass::new(gpu,format),shown:Vec::new(),scene:crate::arrange::Scene::Other,racing:false,rect:[0;4],a_top:true,ready:false }
+        Self { renderer,compositor,pieces:crate::gpu::pieces::PiecesPass::new(gpu,format),map_pieces:crate::gpu::pieces::PiecesPass::new(gpu,format),shown:Vec::new(),scene:crate::arrange::Scene::Other,racing:false,rect:[0;4],a_top:true,ready:false,panel:Vec::new() }
     }
     /// `hold_race`: another player still races, so a player who has finished keeps the race view (no results
     /// layout, which would halve their screen) until everyone is done.
-    fn prepare(&mut self,gpu:&Gpu,display:&Display,frame:Option<Frame>,link:&HostLink,rect:[u32;4],hold_race:bool) {
+    /// `results`: everyone has finished, so the tile shows only this player's top screen; `panel` (player 1): where
+    /// its touch screen goes, the shared results panel.
+    fn prepare(&mut self,gpu:&Gpu,display:&Display,frame:Option<Frame>,link:&HostLink,rect:[u32;4],hold_race:bool,results:bool,panel:Option<[u32;4]>) {
         self.rect=rect;
         let [x,y,w,h]=rect;
         let phase=link.phase.load(Ordering::Acquire);
         let scene=split_scene(phase,hold_race);
+
         if let Some(Frame::Gpu(f))=frame {
             self.a_top=f.snap.a_top();
             self.scene=scene;
@@ -1893,18 +1915,23 @@ impl SplitView {
                 crate::gpu::three_d::camera_zoom::current(true)
             } else {100};
             self.renderer.set_race_zoom(zoom);
-            link.visibility_view.store(if scene==crate::arrange::Scene::Race {
+            link.visibility_view.store(if scene==crate::arrange::Scene::Race || results {
                 zoom | (self.renderer.margin()<<8)
             } else {0},Ordering::Release);
             let layer=self.renderer.render(gpu,&f.snap);
             self.compositor.render_raw(gpu,&f.snap,layer);
             self.ready=true;
         }
-        self.shown=crate::arrange::arrange_couch(scene,w as f32,h as f32,self.compositor.margin());
+        let arranged=if results {crate::arrange::Scene::Race} else {scene};
+        self.shown=crate::arrange::arrange_couch(arranged,w as f32,h as f32,self.compositor.margin());
         for p in &mut self.shown {p.dst[0]+=x as f32;p.dst[1]+=y as f32;}
+        self.panel=panel.map(|r|crate::arrange::results_panel(r.map(|v|v as f32))).unwrap_or_default();
     }
     #[cfg_attr(feature = "sdl", allow(dead_code))]
     fn touch(&self,x:f64,y:f64)->Option<(u8,u8)> {
+        if !self.panel.is_empty() {
+            return crate::arrange::touch(&self.panel,x as f32,y as f32);
+        }
         let [a,b,w,h]=self.rect;
         if x<a as f64 || y<b as f64 || x>=(a+w) as f64 || y>=(b+h) as f64 {return None;}
         crate::arrange::touch(&self.shown,x as f32,y as f32)
@@ -1923,6 +1950,11 @@ impl SplitView {
         pass.set_viewport(0.0,0.0,w as f32,h as f32,0.0,1.0);
         pass.set_scissor_rect(x,y,rw,rh);
         self.pieces.draw(gpu,pass,&inputs,&self.shown,w,h);
+        if !self.panel.is_empty() {
+            // The shared results panel lies outside this player's tile.
+            pass.set_scissor_rect(0,0,w,h);
+            self.map_pieces.draw(gpu,pass,&inputs,&self.panel,w,h);
+        }
     }
     fn draw_shared_map(&self,gpu:&Gpu,pass:&mut wgpu::RenderPass<'_>,format:wgpu::TextureFormat,w:u32,h:u32,count:usize,settings:&mkds_builder::settings::Settings) {
         use crate::arrange::{Piece,Key,Source,Mask};
@@ -1997,8 +2029,18 @@ impl Presenter {
         // Someone still racing: everyone keeps the wide race view until the race is over for all.
         let racing=|l:&HostLink| crate::arrange::Scene::of(l.phase.load(Ordering::Acquire))==crate::arrange::Scene::Race;
         let hold_race=racing(link) || guests.iter().any(|(l,_)|racing(l));
-        views[0].prepare(&self.gpu,&display,frame,link,rect(0),hold_race);
-        for (i,(child,f)) in guests.into_iter().enumerate(){views[i+1].prepare(&self.gpu,&display,f,child,rect(i+1),hold_race);}
+        // Everyone has finished: each player's own top screen stays in a tile on the left, and one results panel
+        // (player 1's touch screen, the same standings for all) fills the right.
+        let on_results=|l:&HostLink| crate::arrange::Scene::of(l.phase.load(Ordering::Acquire))==crate::arrange::Scene::Results;
+        let all_done=!hold_race && on_results(link) && guests.iter().all(|(l,_)|on_results(l));
+        let (panel,rect)=if all_done {
+            let (tiles,panel)=results_split(w,h,count);
+            (Some(panel),tiles)
+        } else {
+            (None,(0..count).map(rect).collect())
+        };
+        views[0].prepare(&self.gpu,&display,frame,link,rect[0],hold_race,all_done,panel);
+        for (i,(child,f)) in guests.into_iter().enumerate(){views[i+1].prepare(&self.gpu,&display,f,child,rect[i+1],hold_race,all_done,None);}
         let Some(texture)=self.acquire("Couch display")? else {return Ok(())};
         let views=self.split.as_ref().unwrap();
         let view=texture.texture().create_view(&Default::default());

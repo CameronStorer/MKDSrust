@@ -347,6 +347,16 @@ fn arrange_inner(scene: Scene, width: f32, height: f32, margin: u32, couch: bool
     }
 }
 
+/// Split screen once everyone has finished: the shared results panel, player 1's whole touch screen filling `dst`
+/// (window pixels, 4:3) on the results' dark blue.
+pub fn results_panel(dst: [f32; 4]) -> Vec<Piece> {
+    let pad = dst[3] * 0.04;
+    vec![
+        Piece { key: Key::Backdrop, source: Source::Solid(0x10182c), src: [0.0; 4], wrap: None, dst: [dst[0], 0.0, dst[2], dst[1] * 2.0 + dst[3]], fade: [0.0; 4], alpha: 1.0, see_through: false, mask: Mask::None },
+        Piece { key: Key::Bottom, source: Source::Screen { bottom: true }, src: [0.0, 0.0, 256.0, 192.0], wrap: None, dst: [dst[0] + pad, dst[1] + pad * 0.75, dst[2] - 2.0 * pad, dst[3] - 1.5 * pad], fade: [0.0; 4], alpha: 1.0, see_through: false, mask: Mask::None },
+    ]
+}
+
 /// Window pixel -> touch-screen pixel, if it lies on the visible touch-screen piece.
 pub fn touch(pieces: &[Piece], px: f32, py: f32) -> Option<(u8, u8)> {
     let p = pieces.iter().rev().find(|p| p.source == Source::Screen { bottom: true } && p.alpha >= 0.5)?;
