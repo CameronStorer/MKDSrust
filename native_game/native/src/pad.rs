@@ -190,18 +190,20 @@ pub(crate) fn shared_poll(host: &crate::window::HostLink) {
     #[cfg(target_os = "linux")]
     if steam_joydev::run_if_available(host) { return; }
     let mut g = match open() { Ok(g)=>g, Err(e)=>{eprintln!("[couch] controllers unavailable: {e}");return;} };
+    // Player slots go to controllers in the order they first press a button, so an idle virtual pad (Steam Input,
+    // DS4Windows and the like) never takes a player's place, and its mirror of a real pad never claims one (#15).
     let mut ids = Vec::new();
     let mut previous = Vec::new();
     while host.is_open() && !host.finished() {
         while g.next_event().is_some() {}
-        for (id, _) in g.gamepads() { if !ids.contains(&id) { ids.push(id); } }
-        let mut states: Vec<Option<SharedPad>> = (0..ids.len()).map(|_|None).collect();
-        for (id,p) in g.gamepads() {
-            if let Some(i)=ids.iter().position(|&x|x==id) {
-                states[i]=Some(SharedPad { name:p.name().to_owned(),
-                    buttons:PAD.iter().map(|&name|held_at(name, |b|p.is_pressed(b), |a|p.value(a), 0.5)).collect(),
-                    x:p.value(Axis::LeftStickX),y:p.value(Axis::LeftStickY) });
-            }
+        let now: Vec<(gilrs::GamepadId, SharedPad)> = g.gamepads().map(|(id, p)| (id, SharedPad { name: p.name().to_owned(),
+            buttons: PAD.iter().map(|&name| held_at(name, |b| p.is_pressed(b), |a| p.value(a), 0.5)).collect(),
+            x: p.value(Axis::LeftStickX), y: p.value(Axis::LeftStickY) })).collect();
+        let held: Vec<_> = now.iter().map(|(id, p)| (*id, p.buttons.clone())).collect();
+        claim(&mut ids, &held);
+        let mut states: Vec<Option<SharedPad>> = (0..ids.len()).map(|_| None).collect();
+        for (id, p) in now {
+            if let Some(i) = ids.iter().position(|&x| x == id) { states[i] = Some(p); }
         }
         let names:Vec<_>=states.iter().map(|p|p.as_ref().map(|p|p.name.clone())).collect();
         if names!=previous {
@@ -213,6 +215,40 @@ pub(crate) fn shared_poll(host: &crate::window::HostLink) {
         std::thread::sleep(std::time::Duration::from_millis(4));
     }
     SHARED.lock().unwrap().clear();
+}
+
+/// Gives the next player slot to each controller that presses a button, in order. A controller pressing exactly
+/// what an already-claimed one holds is its mirror (a virtual copy of the same pad) and claims nothing.
+fn claim<K: Copy + PartialEq>(order: &mut Vec<K>, held: &[(K, Vec<bool>)]) {
+    for (id, buttons) in held {
+        if order.contains(id) || !buttons.iter().any(|&b| b) {
+            continue;
+        }
+        let mirror = held.iter().any(|(other, b)| order.contains(other) && b == buttons);
+        if !mirror {
+            order.push(*id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod claim_tests {
+    use super::claim;
+
+    #[test]
+    fn controllers_join_in_the_order_they_press_and_mirrors_never_do() {
+        let (a, none) = (vec![true, false], vec![false, false]);
+        let mut order = Vec::new();
+        // An idle virtual pad first in the system's list, the real pad pressing A.
+        claim(&mut order, &[(0, none.clone()), (1, a.clone())]);
+        assert_eq!(order, [1]);
+        // The virtual copy of pad 1 mirrors its press: no slot.
+        claim(&mut order, &[(0, a.clone()), (1, a.clone())]);
+        assert_eq!(order, [1]);
+        // A second real pad pressing something else joins as player 2.
+        claim(&mut order, &[(0, none.clone()), (1, none.clone()), (2, vec![false, true])]);
+        assert_eq!(order, [1, 2]);
+    }
 }
 
 
