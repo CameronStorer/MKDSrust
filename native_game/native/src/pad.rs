@@ -62,6 +62,8 @@ impl Pads {
         }
         g.gamepads().any(|(_, pad)| buttons.iter().any(|&b| held_at(PAD[b], |x| pad.is_pressed(x), |a| pad.value(a), deadzone)))
     }
+    /// Split screen: the keyboard is one of the shared devices (see [`shared_poll`]), not every player's.
+    pub fn shared(&self) -> bool { self.shared }
     pub fn names(&self) -> Vec<String> {
         if self.shared { return SHARED.lock().unwrap().iter().filter_map(|p|p.as_ref().map(|p|p.name.clone())).collect(); }
         self.gilrs.as_ref().map(|g| g.gamepads().map(|(_,p)| describe(&p)).collect()).unwrap_or_default()
@@ -178,6 +180,7 @@ mod tests {
 }
 
 // One evdev reader and a stable slot table for both emulations.
+#[derive(Clone)]
 struct SharedPad { name: String, buttons: Vec<bool>, x: f32, y: f32 }
 impl SharedPad {
     fn held(&self, b: usize, d: f32) -> bool {
@@ -190,24 +193,36 @@ pub(crate) fn shared_poll(host: &crate::window::HostLink) {
     #[cfg(target_os = "linux")]
     if steam_joydev::run_if_available(host) { return; }
     let mut g = match open() { Ok(g)=>g, Err(e)=>{eprintln!("[couch] controllers unavailable: {e}");return;} };
-    // Player slots go to controllers in the order they first press a button, so an idle virtual pad (Steam Input,
-    // DS4Windows and the like) never takes a player's place, and its mirror of a real pad never claims one (#15).
-    let mut ids = Vec::new();
+    // Player slots: the ones fixed in F10 > Controller (`PlayerOrder`) first; the rest go to devices in the order
+    // they first press a button, so an idle virtual pad (Steam Input, DS4Windows and the like) never takes a
+    // player's place, and its mirror of a real pad never claims one (#15). The keyboard is a device like the pads.
+    let mut claimed: Vec<String> = Vec::new();
     let mut previous = Vec::new();
     while host.is_open() && !host.finished() {
         while g.next_event().is_some() {}
-        let now: Vec<(gilrs::GamepadId, SharedPad)> = g.gamepads().map(|(id, p)| (id, SharedPad { name: p.name().to_owned(),
+        let (order, pairs, controls) = match host.preferences.lock().unwrap().as_ref() {
+            Some((s, c)) => (s.player_order.clone(), s.joycon_pairs, c.clone()),
+            None => (vec!["auto".into(); 4], true, mkds_builder::controls::Controls::default()),
+        };
+        let mut pads: Vec<(gilrs::GamepadId, String, SharedPad)> = g.gamepads().map(|(id, p)| (id, sdl_guid(&p), SharedPad { name: p.name().to_owned(),
             buttons: PAD.iter().map(|&name| held_at(name, |b| p.is_pressed(b), |a| p.value(a), 0.5)).collect(),
             x: p.value(Axis::LeftStickX), y: p.value(Axis::LeftStickY) })).collect();
-        let held: Vec<_> = now.iter().map(|(id, p)| (*id, p.buttons.clone())).collect();
-        claim(&mut ids, &held);
-        let mut states: Vec<Option<SharedPad>> = (0..ids.len()).map(|_| None).collect();
-        for (id, p) in now {
-            if let Some(i) = ids.iter().position(|&x| x == id) { states[i] = Some(p); }
+        pads.sort_by_key(|(id, _, _)| usize::from(*id));
+        let mut devices = devices_from(pads.into_iter().map(|(_, guid, p)| (guid, p)).collect(), pairs, keyboard(host, &controls));
+        *DEVICES.lock().unwrap() = devices.iter().map(|d| DeviceInfo { key: d.key.clone(), name: d.pad.name.clone(), pressing: d.pad.buttons.iter().any(|&b| b) }).collect();
+        // The keyboard plays with player 1, as without split screen, unless F10 > Controller gives it a player.
+        if !keyboard_placed(&order) { devices.retain(|d| d.key != "keyboard"); }
+        let held: Vec<_> = devices.iter().map(|d| (d.key.clone(), d.pad.buttons.clone())).collect();
+        claim(&mut claimed, &held);
+        let slots = assign(&order, &claimed, &devices.iter().map(|d| d.key.clone()).collect::<Vec<_>>());
+        let mut states: Vec<Option<SharedPad>> = Vec::new();
+        let mut devices: Vec<Option<Device>> = devices.into_iter().map(Some).collect();
+        for key in &slots {
+            states.push(key.as_ref().and_then(|k| devices.iter_mut().find(|d| d.as_ref().is_some_and(|d| &d.key == k))).and_then(|d| d.take()).map(|d| d.pad));
         }
         let names:Vec<_>=states.iter().map(|p|p.as_ref().map(|p|p.name.clone())).collect();
         if names!=previous {
-            for (i,p) in names.iter().enumerate() { eprintln!("[couch] controller slot {i}: {p:?}"); }
+            for (i,p) in names.iter().enumerate() { eprintln!("[couch] player {}: {}", i + 1, p.as_deref().unwrap_or("(nobody yet)")); }
             for (_,p) in g.gamepads() { eprintln!("[couch] {}", describe(&p)); }
             previous=names;
         }
@@ -215,19 +230,174 @@ pub(crate) fn shared_poll(host: &crate::window::HostLink) {
         std::thread::sleep(std::time::Duration::from_millis(4));
     }
     SHARED.lock().unwrap().clear();
+    DEVICES.lock().unwrap().clear();
 }
 
-/// Gives the next player slot to each controller that presses a button, in order. A controller pressing exactly
-/// what an already-claimed one holds is its mirror (a virtual copy of the same pad) and claims nothing.
-fn claim<K: Copy + PartialEq>(order: &mut Vec<K>, held: &[(K, Vec<bool>)]) {
+/// A device that can play in split screen: a controller, a Joy-Con pair or the keyboard.
+struct Device { key: String, pad: SharedPad }
+
+/// What F10 > Controller lists: each device's key (as `PlayerOrder` names it), its name and whether it presses
+/// something right now (so a player can tell which entry is theirs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeviceInfo { pub key: String, pub name: String, pub pressing: bool }
+static DEVICES: std::sync::Mutex<Vec<DeviceInfo>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether `PlayerOrder` gives the keyboard a player of its own.
+pub fn keyboard_placed(order: &[String]) -> bool { order.iter().any(|o| o == "keyboard") }
+
+/// The devices split screen sees now (empty outside split screen).
+pub fn devices() -> Vec<DeviceInfo> { DEVICES.lock().unwrap().clone() }
+
+/// The keyboard as a device: the DS actions its keys hold, as the controller buttons bound to the same actions.
+fn keyboard(host: &crate::window::HostLink, controls: &mkds_builder::controls::Controls) -> SharedPad {
+    let mut buttons = vec![false; PAD.len()];
+    for (keys, pad) in controls.keys.iter().zip(&controls.pad).take(12) {
+        if host.any_down(keys) {
+            for &b in pad { buttons[b] = true; }
+        }
+    }
+    let axis = |neg: &str, pos: &str| {
+        let at = |n: &str| PAD.iter().position(|&p| p == n).is_some_and(|i| buttons[i]);
+        (at(pos) as i32 - at(neg) as i32) as f32
+    };
+    let (x, y) = (axis("StickLeft", "StickRight"), axis("StickDown", "StickUp"));
+    SharedPad { name: "Keyboard".into(), buttons, x, y }
+}
+
+fn joycon_side(name: &str) -> Option<bool> {
+    let n = name.to_ascii_lowercase();
+    if !n.contains("joy-con") && !n.contains("joycon") { return None; }
+    if n.contains("(l)") || n.contains(" l)") || n.ends_with(" l") || n.contains("left") { Some(true) }
+    else if n.contains("(r)") || n.contains(" r)") || n.ends_with(" r") || n.contains("right") { Some(false) }
+    else { None }
+}
+
+fn pad_at(name: &str) -> usize { PAD.iter().position(|&p| p == name).unwrap() }
+
+/// A lone Joy-Con held sideways (rail up): its buttons and stick turned a quarter so they point the way the player
+/// holds it. The (L) turns clockwise, the (R) the other way.
+fn sideways(left: bool, p: SharedPad) -> SharedPad {
+    let from = |n: &str| p.buttons[pad_at(n)];
+    let mut buttons = p.buttons.clone();
+    let faces = if left {
+        [("South", "DPadRight"), ("East", "DPadUp"), ("West", "DPadDown"), ("North", "DPadLeft")]
+    } else {
+        [("South", "West"), ("East", "South"), ("West", "North"), ("North", "East")]
+    };
+    let turned: Vec<(usize, bool)> = faces.iter().map(|(to, src)| (pad_at(to), from(src))).collect();
+    for (i, v) in turned { buttons[i] = v; }
+    if left { for n in ["DPadUp", "DPadDown", "DPadLeft", "DPadRight"] { buttons[pad_at(n)] = false; } }
+    let (x, y) = if left { (p.y, -p.x) } else { (-p.y, p.x) };
+    SharedPad { name: format!("{} (sideways)", p.name), buttons, x, y }
+}
+
+/// Keys for the connected controllers (`<GUID>/<n>`, the nth of that model), Joy-Cons paired or turned sideways,
+/// and the keyboard last.
+fn devices_from(pads: Vec<(String, SharedPad)>, pairs: bool, keyboard: SharedPad) -> Vec<Device> {
+    let mut out = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let (mut lefts, mut rights) = (Vec::new(), Vec::new());
+    for (guid, pad) in pads {
+        let n = seen.iter().filter(|g| **g == guid).count();
+        seen.push(guid.clone());
+        let key = format!("{guid}/{n}");
+        match joycon_side(&pad.name) {
+            Some(true) => lefts.push((key, pad)),
+            Some(false) => rights.push((key, pad)),
+            None => out.push(Device { key, pad }),
+        }
+    }
+    let paired = if pairs { lefts.len().min(rights.len()) } else { 0 };
+    let mut rights = rights.into_iter();
+    for (i, (key, l)) in lefts.into_iter().enumerate() {
+        if i < paired {
+            let (_, r) = rights.next().unwrap();
+            let buttons = l.buttons.iter().zip(&r.buttons).map(|(a, b)| *a || *b).collect();
+            out.push(Device { key: format!("joycon-pair/{i}"), pad: SharedPad { name: format!("Joy-Con pair {}", i + 1), buttons, x: l.x, y: l.y } });
+        } else {
+            out.push(Device { key, pad: sideways(true, l) });
+        }
+    }
+    for (key, r) in rights { out.push(Device { key, pad: sideways(false, r) }); }
+    out.push(Device { key: "keyboard".into(), pad: keyboard });
+    out
+}
+
+/// Players 1-4 (and more if more devices joined): the device fixed for each in `order`, if connected, else the next
+/// device that pressed a button (`claimed`, in order) and is not fixed elsewhere.
+fn assign(order: &[String], claimed: &[String], connected: &[String]) -> Vec<Option<String>> {
+    let fixed = |k: &String| order.iter().any(|o| o == k);
+    let mut joined = claimed.iter().filter(|k| !fixed(k) && connected.contains(k));
+    let mut slots: Vec<Option<String>> = order.iter().take(4).map(|o| {
+        if o != "auto" && connected.contains(o) { Some(o.clone()) }
+        else if o != "auto" { None }
+        else { joined.next().cloned() }
+    }).collect();
+    slots.extend(joined.map(|k| Some(k.clone())));
+    slots
+}
+
+/// Gives the next player slot to each device that presses a button, in order. A device pressing exactly what an
+/// already-claimed one holds is its mirror (a virtual copy of the same pad) and claims nothing.
+fn claim<K: Clone + PartialEq>(order: &mut Vec<K>, held: &[(K, Vec<bool>)]) {
     for (id, buttons) in held {
         if order.contains(id) || !buttons.iter().any(|&b| b) {
             continue;
         }
         let mirror = held.iter().any(|(other, b)| order.contains(other) && b == buttons);
         if !mirror {
-            order.push(*id);
+            order.push(id.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+
+    fn pad(name: &str, held: &[&str], x: f32, y: f32) -> SharedPad {
+        SharedPad { name: name.into(), buttons: PAD.iter().map(|p| held.contains(p)).collect(), x, y }
+    }
+
+    #[test]
+    fn fixed_players_first_then_whoever_pressed() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let connected = s(&["a/0", "b/0", "keyboard"]);
+        // All automatic: in press order.
+        assert_eq!(assign(&s(&["auto"; 4]), &s(&["b/0", "keyboard"]), &connected), [Some("b/0".into()), Some("keyboard".into()), None, None]);
+        // The keyboard fixed as player 2: the first presser is player 1, the keyboard stays 2 even if it pressed first.
+        assert_eq!(assign(&s(&["auto", "keyboard", "auto", "auto"]), &s(&["keyboard", "a/0"]), &connected), [Some("a/0".into()), Some("keyboard".into()), None, None]);
+        // A fixed controller that is not connected leaves its player empty.
+        assert_eq!(assign(&s(&["c/0", "auto", "auto", "auto"]), &s(&["a/0"]), &connected), [None, Some("a/0".into()), None, None]);
+    }
+
+    #[test]
+    fn joycons_pair_up_or_turn_sideways() {
+        let kb = pad("Keyboard", &[], 0.0, 0.0);
+        let pads = vec![
+            ("g1".to_string(), pad("Nintendo Switch Joy-Con (L)", &["DPadRight"], 0.0, 1.0)),
+            ("g2".to_string(), pad("Nintendo Switch Joy-Con (R)", &["South"], 0.0, 0.0)),
+        ];
+        let paired = devices_from(pads.clone(), true, kb.clone());
+        assert_eq!(paired.iter().map(|d| d.key.as_str()).collect::<Vec<_>>(), ["joycon-pair/0", "keyboard"]);
+        let p = &paired[0].pad;
+        assert!(p.buttons[pad_at("DPadRight")] && p.buttons[pad_at("South")], "both halves' buttons");
+        assert_eq!((p.x, p.y), (0.0, 1.0), "the (L) stick");
+        let alone = devices_from(pads, false, kb);
+        assert_eq!(alone.len(), 3);
+        // The (L) turned clockwise: its right arrow is the bottom face button, its stick pushed up points right.
+        let l = &alone[0].pad;
+        assert!(l.buttons[pad_at("South")] && !l.buttons[pad_at("DPadRight")]);
+        assert_eq!((l.x, l.y), (1.0, -0.0));
+        // The (R) turned the other way: its B (South) is the right face button.
+        assert!(alone[1].pad.buttons[pad_at("East")]);
+    }
+
+    #[test]
+    fn two_of_the_same_model_get_their_own_keys() {
+        let kb = pad("Keyboard", &[], 0.0, 0.0);
+        let d = devices_from(vec![("x".into(), pad("Pad", &[], 0.0, 0.0)), ("x".into(), pad("Pad", &[], 0.0, 0.0))], true, kb);
+        assert_eq!(d.iter().map(|d| d.key.as_str()).collect::<Vec<_>>(), ["x/0", "x/1", "keyboard"]);
     }
 }
 

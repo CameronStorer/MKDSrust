@@ -470,6 +470,52 @@ impl Menu {
         ui.label(egui::RichText::new("Used from the next connection on.").small());
     }
 
+    /// Split screen: who plays players 1-4 (Auto, the keyboard or a controller), and how Joy-Cons play.
+    fn players_box(&mut self, ui: &mut egui::Ui) {
+        ui.separator();
+        ui.label(egui::RichText::new("Split-screen players").strong());
+        let devices = crate::pad::devices();
+        if devices.is_empty() {
+            ui.label(egui::RichText::new("Your controllers show here while split screen is on. Auto: the next controller to press a button.").small());
+        } else {
+            ui.label(egui::RichText::new("Press a button to see which entry is yours (it shows a dot).").small());
+            for d in devices.iter().filter(|d| d.key != "keyboard") {
+                ui.label(if d.pressing { format!("\u{25CF} {}", d.name) } else { format!("   {}", d.name) });
+            }
+        }
+        let name = |key: &str| -> String {
+            match key {
+                "auto" => "Auto (next to press a button)".into(),
+                "keyboard" => "Keyboard".into(),
+                k => devices.iter().find(|d| d.key == k).map(|d| d.name.clone()).unwrap_or_else(|| "A controller that is not connected".into()),
+            }
+        };
+        self.settings.player_order.resize(4, "auto".into());
+        for p in 0..4 {
+            let before = self.settings.player_order[p].clone();
+            egui::ComboBox::from_label(format!("Player {}", p + 1)).width(280.0).selected_text(name(&before)).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.settings.player_order[p], "auto".to_string(), name("auto"));
+                ui.selectable_value(&mut self.settings.player_order[p], "keyboard".to_string(), "Keyboard");
+                for d in devices.iter().filter(|d| d.key != "keyboard") {
+                    ui.selectable_value(&mut self.settings.player_order[p], d.key.clone(), d.name.clone());
+                }
+            });
+            let now = self.settings.player_order[p].clone();
+            if now != before && now != "auto" {
+                // One player per device: it leaves the player it had.
+                for (q, o) in self.settings.player_order.iter_mut().enumerate() {
+                    if q != p && *o == now { *o = "auto".into(); }
+                }
+            }
+        }
+        ui.label(egui::RichText::new("The keyboard plays with player 1 unless you give it a player here.").small());
+        if ui.button("All on Auto").clicked() {
+            self.settings.player_order = vec!["auto".into(); 4];
+        }
+        ui.checkbox(&mut self.settings.joycon_pairs, "Joy-Con (L) and (R) together as one controller");
+        ui.label(egui::RichText::new("Off: each Joy-Con is its own player, held sideways.").small());
+    }
+
     /// In place of the DS's Nintendo Wi-Fi Connection setup: the port's own connection settings.
     fn wfc_window(&mut self, ctx: &egui::Context) {
         let screen = ctx.content_rect();
@@ -1107,6 +1153,7 @@ impl Menu {
                             .text("Analog deadzone (%)"),
                     );
                     ui.label("Rumble: off");
+                    self.players_box(ui);
                 } else {
                     if !cfg!(target_os = "android") {
                         ui.checkbox(&mut self.settings.touch_mouse, "Left mouse button controls touch screen");
