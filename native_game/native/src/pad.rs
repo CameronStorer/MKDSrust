@@ -60,7 +60,7 @@ impl Pads {
         if buttons.is_empty() {
             return false;
         }
-        g.gamepads().any(|(_, pad)| buttons.iter().any(|&b| held_at(PAD[b], |x| pad.is_pressed(x), |a| pad.value(a), deadzone)))
+        g.gamepads().filter(|(_, pad)| plays(pad, g)).any(|(_, pad)| buttons.iter().any(|&b| held_at(PAD[b], |x| pad.is_pressed(x), |a| pad.value(a), deadzone)))
     }
     /// Split screen: the keyboard is one of the shared devices (see [`shared_poll`]), not every player's.
     pub fn shared(&self) -> bool { self.shared }
@@ -91,6 +91,26 @@ fn open() -> Result<Gilrs, gilrs::Error> {
         }
     }
     b.build()
+}
+
+/// Whether a connected pad's buttons count. Left out, while another pad can play: a pad whose buttons are unknown
+/// (it reads as random presses), and a Steam Controller's own device when Steam Input also shows it as a virtual
+/// Xbox pad (#16).
+fn plays(pad: &gilrs::Gamepad<'_>, g: &Gilrs) -> bool {
+    let known = |p: &gilrs::Gamepad<'_>| p.mapping_source() != gilrs::MappingSource::None;
+    let others = g.gamepads().filter(|(id, _)| *id != pad.id()).map(|(_, p)| (known(&p), steam_raw(p.vendor_id(), p.product_id())));
+    let (mut other_known, mut other_any) = (false, false);
+    for (k, raw) in others { other_any |= !raw; other_known |= k && !raw; }
+    keep(known(pad), steam_raw(pad.vendor_id(), pad.product_id()), other_known, other_any)
+}
+
+/// A Steam Controller's own USB or wireless-dongle device (not Steam Input's virtual pad, not a Steam Deck).
+fn steam_raw(vendor: Option<u16>, product: Option<u16>) -> bool {
+    vendor == Some(0x28de) && matches!(product, Some(0x1102 | 0x1142))
+}
+
+fn keep(known: bool, steam_raw: bool, other_known: bool, other_any: bool) -> bool {
+    !(steam_raw && other_any) && (known || !other_known)
 }
 
 /// SDL's controller GUID for a pad, the key of a `gamecontrollerdb.txt` line.
@@ -204,7 +224,7 @@ pub(crate) fn shared_poll(host: &crate::window::HostLink) {
             Some((s, c)) => (s.player_order.clone(), s.joycon_pairs, c.clone()),
             None => (vec!["auto".into(); 4], true, mkds_builder::controls::Controls::default()),
         };
-        let mut pads: Vec<(gilrs::GamepadId, String, SharedPad)> = g.gamepads().map(|(id, p)| (id, sdl_guid(&p), SharedPad { name: shown_name(&p),
+        let mut pads: Vec<(gilrs::GamepadId, String, SharedPad)> = g.gamepads().filter(|(_, p)| plays(p, &g)).map(|(id, p)| (id, sdl_guid(&p), SharedPad { name: shown_name(&p),
             buttons: PAD.iter().map(|&name| held_at(name, |b| p.is_pressed(b), |a| p.value(a), 0.5)).collect(),
             x: p.value(Axis::LeftStickX), y: p.value(Axis::LeftStickY) })).collect();
         pads.sort_by_key(|(id, _, _)| usize::from(*id));
@@ -357,6 +377,24 @@ fn claim<K: Clone + PartialEq>(order: &mut Vec<K>, held: &[(K, Vec<bool>)]) {
         if !mirror {
             order.push(id.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod plays_tests {
+    use super::{keep, steam_raw};
+
+    #[test]
+    fn steam_controller_and_unknown_pads() {
+        assert!(steam_raw(Some(0x28de), Some(0x1142)) && !steam_raw(Some(0x28de), Some(0x11ff)) && !steam_raw(Some(0x045e), Some(0x028e)));
+        // Steam's virtual Xbox pad is there: the raw Steam Controller is left out.
+        assert!(!keep(false, true, true, true));
+        // Alone, it still plays (better than nothing).
+        assert!(keep(false, true, false, false));
+        // A pad with unknown buttons next to a known one is left out; alone it plays.
+        assert!(!keep(false, false, true, true));
+        assert!(keep(false, false, false, false));
+        assert!(keep(true, false, true, true));
     }
 }
 
