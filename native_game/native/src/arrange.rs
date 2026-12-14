@@ -12,6 +12,11 @@ fn at(usa: usize) -> usize {
     (recomp::region::a(usa as u32 + 0x0200_0000) - 0x0200_0000) as usize
 }
 const RACE_MANAGER_PTR: usize = 0x0217_55FC - 0x0200_0000;
+/// Pointer to the race setup; its +0 is the course id.
+const RACE_SETUP_PTR: usize = 0x0217_59A0 - 0x0200_0000;
+/// The course ids of the cup's award ceremony (`Award`) and the two endings (`StaffRoll`, `StaffRollTrue`): the
+/// game plays them as races (scene 2), but they are shows on both screens, not races.
+const CEREMONY_COURSES: std::ops::RangeInclusive<u32> = 52..=54;
 /// [`Phase`] bit: the race is over (results on the touch screen).
 pub const FINISHED: u32 = 1 << 16;
 /// [`Phase`] bit: the race clock runs (from GO; not during the course flyover and the countdown).
@@ -64,6 +69,12 @@ pub fn phase(main: &[u8]) -> u32 {
     // +0x18: the race clock in frames, 0 until GO.
     let racing = valid && !finished && r32(race as usize - 0x0200_0000 + 0x18) != 0;
     let hud = valid && !finished && (0x0200_0000..0x0240_0000 - 0x1000).contains(&r32(at(RACE_SCREEN_PTR)));
+    // The award ceremony and the ending: shown like the results (both whole screens side by side), with no race
+    // HUD, map or race view.
+    let setup = r32(at(RACE_SETUP_PTR));
+    if scene == 2 && (0x0200_0000..0x0240_0000 - 4).contains(&setup) && CEREMONY_COURSES.contains(&r32(setup as usize - 0x0200_0000)) {
+        return scene | FINISHED;
+    }
     scene | if finished { FINISHED } else { 0 } | if racing { RACING } else { 0 } | if hud { HUD } else { 0 }
 }
 
@@ -421,6 +432,15 @@ mod tests {
         ram[0x10_0014] = 1;
         assert_eq!(Scene::of(phase(&ram)), Scene::Results);
         assert_eq!(Scene::of(UNKNOWN), Scene::Other);
+        // The award ceremony and the ending are races to the game, the results' arrangement here.
+        ram[0x10_0014] = 0;
+        ram[0x10_0018] = 200; // its clock runs
+        ram[RACE_SETUP_PTR..RACE_SETUP_PTR + 4].copy_from_slice(&0x0211_0000u32.to_le_bytes());
+        for (course, scene) in [(1u32, Scene::Race), (52, Scene::Results), (53, Scene::Results), (54, Scene::Results)] {
+            ram[0x11_0000..0x11_0004].copy_from_slice(&course.to_le_bytes());
+            assert_eq!(Scene::of(phase(&ram)), scene, "course {course}");
+        }
+        assert_eq!(phase(&ram) & (RACING | HUD), 0, "no race HUD or map in the ceremony");
         assert_eq!(Scene::of(phase(&[])), Scene::Other);
     }
 
