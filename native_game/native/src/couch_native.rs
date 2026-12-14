@@ -11,7 +11,15 @@ pub fn set_active(value:bool){ACTIVE.store(value,Ordering::Release);}
 static PLAYERS:AtomicUsize=AtomicUsize::new(0);
 static EXIT:AtomicBool=AtomicBool::new(false);
 pub fn players()->usize { PLAYERS.load(Ordering::Acquire) }
-pub fn selecting()->bool { enabled() && !exit_requested() && players()==0 && recomp::hle7::couch_parent_open() }
+/// Set when the graphics adapter has no compute shaders: split screen cannot be drawn there,
+/// so the game stays one player (it used to close when the extra players started).
+static NO_COMPUTE:AtomicBool=AtomicBool::new(false);
+pub fn set_no_compute(){
+    if !NO_COMPUTE.swap(true,Ordering::AcqRel) && enabled() {
+        eprintln!("[couch] this graphics adapter cannot draw split screen (no GPU compute); playing one player");
+    }
+}
+pub fn selecting()->bool { enabled() && !NO_COMPUTE.load(Ordering::Acquire) && !exit_requested() && players()==0 && recomp::hle7::couch_parent_open() }
 pub fn choose_players(n:usize) { if (2..=4).contains(&n) { recomp::hle7::couch_set_count(n); PLAYERS.store(n,Ordering::Release); } }
 pub fn request_exit(){EXIT.store(true,Ordering::Release);}
 pub fn exit_requested()->bool{EXIT.load(Ordering::Acquire)}

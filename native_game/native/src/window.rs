@@ -1440,6 +1440,7 @@ impl Presenter {
         let storage = gpu.adapter.get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm).allowed_usages;
         let compute_ok = downlevel.flags.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS)
             && storage.contains(wgpu::TextureUsages::STORAGE_BINDING);
+        if !compute_ok { crate::couch_native::set_no_compute(); }
         if !compute_ok {
             eprintln!("This graphics adapter cannot run the GPU renderer; the CPU finishes each frame (as --renderer software).");
         }
