@@ -6,8 +6,8 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your Mario Kart DS (USA) cartridge dump (.nds, or a .zip with it), game code AMCE, revision 0",
-      "help": "A clean dump of your own cartridge. Other regions and revisions are not supported yet.",
+      "label": "Your Mario Kart DS cartridge dump (.nds, or a .zip with it): USA (AMCE) or Europe (AMCP), revision 0",
+      "help": "A clean dump of your own cartridge, USA or European. Other regions and revisions are not supported yet.",
       "formats": [
         {
           "type": "file",
@@ -19,7 +19,8 @@
       ],
       "check": {
         "ids": [
-          "AMCE"
+          "AMCE",
+          "AMCP"
         ]
       },
       "dumps": [
@@ -27,6 +28,11 @@
           "name": "USA (revision 0)",
           "size": 33554432,
           "crc32": "d47555be"
+        },
+        {
+          "name": "Europe (revision 0)",
+          "size": 33554432,
+          "crc32": "94e8127e"
         }
       ]
     }
@@ -92,7 +98,7 @@
     {
       "id": "mods",
       "label": "Built-in mods",
-      "help": "The game starts vanilla, like the DS. Also in the game's F10 menu (Mods), which can switch on any mix.",
+      "help": "Online play (Nintendo WFC through WiiLink) is on to begin with. Also in the game's F10 menu (Mods), which can switch on any mix.",
       "choices": [
         {
           "label": "Vanilla",
@@ -150,7 +156,7 @@
         }
       ],
       "defaults": {
-        "Mods": "None"
+        "Mods": "online"
       }
     },
     {

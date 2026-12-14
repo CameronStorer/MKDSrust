@@ -158,9 +158,9 @@ impl Menu {
     /// Mods tab: switches for the built-in mods, saved in settings.txt (`Mods`), applied at the next start.
     fn mods_page(&mut self, ui: &mut egui::Ui) {
         ui.heading("Built-in mods");
-        ui.label("The game starts vanilla, exactly like the DS. Switch mods on here; they apply the next time you start the game.");
+        ui.label("Online play is on to begin with; everything else starts like the DS. Switch mods on or off here; they apply the next time you start the game.");
         ui.add_space(6.0);
-        let mut on = self.settings.mods.clone().unwrap_or_default();
+        let mut on = self.settings.mods_on();
         let mut changed = false;
         for (id, name, about) in BUILT_IN_MODS {
             let mut checked = on.iter().any(|m| m == id);
@@ -181,7 +181,7 @@ impl Menu {
             ui.horizontal(|ui| {
                 ui.label("DNS address");
                 ui.add(egui::TextEdit::singleline(&mut self.wfc_dns_text).hint_text("WiiLink WFC").desired_width(140.0));
-                if ui.button("WiiLink WFC").clicked() {
+                if ui.button("Reset to default").on_hover_text("WiiLink WFC, the default server").clicked() {
                     self.wfc_dns_text.clear();
                 }
             });

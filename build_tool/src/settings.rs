@@ -74,7 +74,7 @@ pub struct Settings {
     pub texture_pack: Option<PathBuf>,
     /// Folder to save every texture the game uses into.
     pub dump_textures: Option<PathBuf>,
-    /// Built-in mods switched on (ids such as `widescreen`); `None` = none, the game is vanilla. F10 > Mods and the
+    /// Built-in mods switched on (ids such as `widescreen`); `None` (no `Mods` line) = [`DEFAULT_MODS`]. F10 > Mods and the
     /// launcher's switches write this, so turning a built-in mod on or off needs no rebuild.
     pub mods: Option<Vec<String>>,
     /// Play with the separate "everything unlocked" test save (`<sha1>.unlocked.sav`); the real save is untouched.
@@ -105,7 +105,7 @@ impl Default for Settings {
             map_overlay: false,
             map_overlay_size: 45,
             map_overlay_opacity: 85,
-            map_overlay_track: false,
+            map_overlay_track: true,
             hud_to_edges: true,
             fullscreen: false,
             texture_pack: None,
@@ -199,6 +199,16 @@ impl Widescreen {
     }
     pub fn parse(value: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|w| w.name().eq_ignore_ascii_case(value.trim()))
+    }
+}
+
+/// The built-in mods on when settings.txt has no `Mods` line: online play, so Nintendo WFC works out of the box.
+pub const DEFAULT_MODS: &[&str] = &["online"];
+
+impl Settings {
+    /// The built-in mods switched on: the `Mods` line, or [`DEFAULT_MODS`] without one.
+    pub fn mods_on(&self) -> Vec<String> {
+        self.mods.clone().unwrap_or_else(|| DEFAULT_MODS.iter().map(|m| m.to_string()).collect())
     }
 }
 
@@ -419,7 +429,7 @@ TouchOpacity = {}
         if let Some(mods) = &self.mods {
             text += &format!(
                 "\n# Built-in mods that are switched on, separated by commas (e.g. widescreen), or None.\n\
-                 # The game's F10 menu (Mods) and the launcher set this; without the line the game is vanilla.\n\
+                 # The game's F10 menu (Mods) and the launcher set this; without the line online play is on.\n\
                  Mods = {}\n",
                 if mods.is_empty() { "None".to_string() } else { mods.join(", ") }
             );
@@ -558,6 +568,9 @@ mod tests {
     #[test]
     fn mods_round_trip_and_default_to_the_build() {
         assert_eq!(Settings::default().mods, None);
+        assert_eq!(Settings::default().mods_on(), vec!["online".to_string()]);
+        assert!(Settings::parse("Mods = None").unwrap().mods_on().is_empty());
+        assert!(Settings::default().map_overlay_track);
         assert_eq!(Settings::parse(&Settings::default().to_text()).unwrap().mods, None, "no line: the build's mods");
         assert_eq!(Settings::parse("Mods = Widescreen, couch,widescreen").unwrap().mods, Some(vec!["couch".into(), "widescreen".into()]));
         assert_eq!(Settings::parse("Mods = None").unwrap().mods, Some(vec![]));

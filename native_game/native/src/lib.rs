@@ -473,9 +473,9 @@ fn run_internal(
         settings.widescreen = w;
     }
     let mut options = options;
-    // Built-in mods: only the ones switched on in settings.txt (F10 > Mods, or the launcher). Without that line the
-    // game is vanilla, whatever was chosen at build time.
-    options.mods = settings.mods.clone().unwrap_or_default();
+    // Built-in mods: the ones switched on in settings.txt (F10 > Mods, or the launcher). Without that line, online
+    // play (DEFAULT_MODS), whatever was chosen at build time.
+    options.mods = settings.mods_on();
     // F10 > System > Exact DS hardware timing: the hardware paths instead of the native ones, no built-in mods. Set
     // before the game thread starts, which reads these once.
     if settings.accuracy {
