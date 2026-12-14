@@ -19,11 +19,11 @@ exactly like the DS (frame for frame with exact timing).
 - **Download, choose your ROM, play.** The first time you start [MKDSrust](https://github.com/CameronStorer/MKDSrust/releases/latest)
   it asks for your ROM and builds the game (no Visual Studio, no Rust install); then the game starts. From then on
   MKDSrust starts the game directly, and it never asks for your ROM again, not even after an update.
-- **Everything else is in the game's F10 menu**, and the game starts vanilla, exactly like the DS: graphics,
+- **Everything else is in the game's F10 menu**, and the game plays exactly like the DS, with online play switched on: graphics,
   controls, controller, audio, saves, and the built-in mods, which apply the next time you play.
   [Widescreen](Mods/widescreen): 16:10, 16:9 or 21:9, the race HUD at the screen edges, a track-and-heads map
   overlay, and the **Combined** layout that puts the whole game in one widescreen picture.
-  [Online play](Mods/online): the game's Nintendo WFC menu, through WiiLink WFC.
+  [Online play](Mods/online) (on by default): the game's Nintendo WFC menu, through WiiLink WFC.
   [Local network play](Mods/lan): race PCs on your network as nearby DS consoles.
   [Couch](Mods/couch) (experimental): split screen for 2-4 players, one controller each.
   [Camera](Mods/camera): zoom out and hold Y for a rear view.
