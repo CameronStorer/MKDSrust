@@ -1532,6 +1532,7 @@ impl Presenter {
     }
 
     fn draw(&mut self, frame: Option<Frame>, link: &HostLink, guests: Vec<(&HostLink,Option<Frame>)>) -> Result<(), String> {
+        let game_frame = frame.is_some();
         self.menu.prepare(&self.window, link, frame.is_some());
         self.apply_settings();
         // Display sync: the refresh rate of the display the window is on (it can be dragged to another).
@@ -1655,6 +1656,9 @@ impl Presenter {
         self.menu.paint(&self.gpu, &self.window, &view, &mut encoder,target_size);
         self.gpu.queue.submit([encoder.finish()]);
         self.present(surface_texture);
+        // The game's own picture is up: these graphics settings work (see `gfx_guard`).
+        #[cfg(not(target_os = "android"))]
+        if game_frame { crate::gfx_guard::presented(); }
         Ok(())
     }
 }

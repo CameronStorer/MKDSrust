@@ -20,6 +20,8 @@ mod script;
 mod mods;
 mod watch;
 pub mod pace;
+#[cfg(not(target_os = "android"))]
+mod gfx_guard;
 pub mod race;
 mod scripting;
 use mkds_builder::controls::{self, Controls};
@@ -496,6 +498,13 @@ fn run_internal(
     }
     switch_on_mods(&options.mods);
     options.software_renderer = Some(options.software_renderer.unwrap_or(settings.renderer == Renderer::Software));
+    #[cfg(not(target_os = "android"))]
+    {
+        let mut software = options.software_renderer == Some(true);
+        let folder = mkds_builder::settings::default_path().and_then(|p| p.parent().map(PathBuf::from));
+        gfx_guard::start(folder, &mut software, options.mods.iter().any(|m| m == "couch"));
+        options.software_renderer = Some(software);
+    }
     let display = window::Display {
         settings: settings.clone(),
         controls_path: options.controls.clone().or_else(controls::default_path),
