@@ -220,6 +220,9 @@ pub struct HostLink {
     input: Mutex<InputState>,
     pub(crate) preferences: Mutex<Option<(mkds_builder::settings::Settings, controls::Controls)>>,
     pub(crate) menu_open: AtomicBool,
+    /// The game's Nintendo Wi-Fi Connection setup: 0 not open, 1 open (our popup shows instead), 2 the popup
+    /// closed and the game is pressing B to leave it.
+    pub(crate) wfc_setup: std::sync::atomic::AtomicU8,
     // MKDS_COUCH_V15_VISIBILITY: actual renderer zoom and overscan in one atomic.
     pub(crate) visibility_view: AtomicU32,
     /// Frames not yet shown, oldest first.
@@ -247,6 +250,7 @@ impl HostLink {
             input: Mutex::new(InputState::default()),
             preferences: Mutex::new(None),
             menu_open: AtomicBool::new(false),
+            wfc_setup: std::sync::atomic::AtomicU8::new(0),
             visibility_view: AtomicU32::new(0),
             frames: Mutex::new(VecDeque::new()),
             closed: AtomicBool::new(false),

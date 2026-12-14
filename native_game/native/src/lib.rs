@@ -690,6 +690,7 @@ fn emulate(
     let injected_touch: Rc<std::cell::Cell<Option<(u8, u8)>>> = Rc::new(std::cell::Cell::new(None));
     let mut whole_course = arrange::WholeCourseTap::default();
     let mut pause_watch = arrange::PauseWatch::default();
+    let mut wfc_leave = 0u32;
     // The last published phase: no automatic map taps while the race is paused (they could press its menu).
     let mut paused = false;
     let mut map_gameplay = options.race.is_some();
@@ -835,6 +836,13 @@ fn emulate(
                         if !wanted { whole_course = arrange::WholeCourseTap::default(); }
                         let tap = if wanted { whole_course.frame(&session.machine.hw.main, true, touch) } else { None };
                         injected_touch.set(tap);
+                        // Leaving the Wi-Fi Connection setup after our popup: a short B press, again every 1.5 s
+                        // until the game has left it.
+                        let (buttons, touch) = match w.wfc_setup.load(Ordering::Acquire) {
+                            1 => (0, None),
+                            2 => { wfc_leave += 1; (if wfc_leave % 90 < 6 { 2 } else { 0 }, None) }
+                            _ => (buttons, touch),
+                        };
                         session.machine.set_input(buttons, touch.or(tap));
                     }
                 }
@@ -1020,7 +1028,15 @@ fn emulate(
                             let phase = pause_watch.phase(&session.machine.hw.main);
                             // Overlay 0 is the Nintendo Wi-Fi Connection setup and WFC screens: the game's menu
                             // scene id stays, but these are plain DS screens (no enlarged title, no zoom).
-                            let phase = if session.resident_overlays.contains(&arrange::WFC_OVERLAY) { arrange::UNKNOWN } else { phase };
+                            let utility = session.resident_overlays.contains(&arrange::WFC_OVERLAY);
+                            let phase = if utility { arrange::UNKNOWN } else { phase };
+                            // The DS's own connection setup is not needed (the connection is set up for the player):
+                            // our popup with the port's settings shows instead, and closing it leaves the screen.
+                            match (utility, w.wfc_setup.load(Ordering::Acquire)) {
+                                (true, 0) => { w.wfc_setup.store(1, Ordering::Release); wfc_leave = 0; }
+                                (false, s) if s != 0 => w.wfc_setup.store(0, Ordering::Release),
+                                _ => {}
+                            }
                             paused = phase & arrange::PAUSED != 0;
                             w.set_phase(phase);
                             stats.snapshot_time += snap_started.elapsed();

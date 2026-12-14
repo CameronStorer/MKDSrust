@@ -62,6 +62,10 @@ pub struct Menu {
     hint_until: Option<Instant>,
     /// The online server field as typed (F10 > Mods); `settings.wfc_dns` follows it when it is valid.
     wfc_dns_text: String,
+    /// The Nintendo Wi-Fi Connection popup shows (the game opened its connection setup).
+    wfc_popup: bool,
+    /// Its Done was chosen: the game leaves its setup screen.
+    wfc_done: bool,
     /// Key events made from controller presses while the F10 window is open (see `menu_pad`).
     pad_events: Vec<egui::Event>,
     /// The on-screen touch controls to draw (empty when they are hidden) and the DS actions they hold.
@@ -178,24 +182,7 @@ impl Menu {
         if on.iter().any(|m| m == "online") {
             ui.separator();
             ui.label(egui::RichText::new("Online server").strong());
-            ui.horizontal(|ui| {
-                ui.label("DNS address");
-                ui.add(egui::TextEdit::singleline(&mut self.wfc_dns_text).hint_text("WiiLink WFC").desired_width(140.0));
-                if ui.button("Reset to default").on_hover_text("WiiLink WFC, the default server").clicked() {
-                    self.wfc_dns_text.clear();
-                }
-            });
-            ui.label(egui::RichText::new("Applies the next time you start the game.").small());
-            let text = self.wfc_dns_text.trim();
-            if text.is_empty() {
-                self.settings.wfc_dns = None;
-                ui.label(egui::RichText::new("WiiLink WFC (wfc.wiilink.ca), the default.").small());
-            } else if let Ok(ip) = text.parse() {
-                self.settings.wfc_dns = Some(ip);
-                ui.label(egui::RichText::new("Another Nintendo WFC replacement server: its DNS address, as a DS owner types it into the console. Play by its rules.").small());
-            } else {
-                ui.colored_label(egui::Color32::YELLOW, "Not an address: type four numbers such as 5.161.56.11, or leave it empty for WiiLink WFC.");
-            }
+            self.server_box(ui);
         }
         if changed {
             on.sort();
@@ -459,6 +446,52 @@ impl Menu {
         });
     }
 
+    /// The online server's DNS address with a reset, kept in settings.txt and used from the next connection on.
+    fn server_box(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label("DNS address");
+            ui.add(egui::TextEdit::singleline(&mut self.wfc_dns_text).hint_text("WiiLink WFC").desired_width(140.0));
+            if ui.button("Reset to default").on_hover_text("WiiLink WFC, the default server").clicked() {
+                self.wfc_dns_text.clear();
+            }
+        });
+        let text = self.wfc_dns_text.trim();
+        if text.is_empty() {
+            self.settings.wfc_dns = None;
+            recomp::hle7::wfc::set_dns(recomp::hle7::wfc::WIILINK_DNS);
+            ui.label(egui::RichText::new("WiiLink WFC (wfc.wiilink.ca), the default.").small());
+        } else if let Ok(ip) = text.parse() {
+            self.settings.wfc_dns = Some(ip);
+            recomp::hle7::wfc::set_dns(ip);
+            ui.label(egui::RichText::new("Another Nintendo WFC replacement server: its DNS address, as a DS owner types it into the console. Play by its rules.").small());
+        } else {
+            ui.colored_label(egui::Color32::YELLOW, "Not an address: type four numbers such as 5.161.56.11, or leave it empty for WiiLink WFC.");
+        }
+        ui.label(egui::RichText::new("Used from the next connection on.").small());
+    }
+
+    /// In place of the DS's Nintendo Wi-Fi Connection setup: the port's own connection settings.
+    fn wfc_window(&mut self, ctx: &egui::Context) {
+        let screen = ctx.content_rect();
+        ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::new("wfc dim")))
+            .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(150));
+        egui::Window::new("Nintendo Wi-Fi Connection").anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .resizable(false).collapsible(false).show(ctx, |ui| {
+            ui.label("MKDSrust connects through this computer's internet connection: there is nothing to set up on the DS.");
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new("Online server").strong());
+            self.server_box(ui);
+            ui.add_space(8.0);
+            ui.vertical_centered(|ui| {
+                let done = ui.add(egui::Button::new(egui::RichText::new("Done").size(18.0)).min_size(egui::vec2(220.0, 36.0)));
+                if done.clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape)) {
+                    self.wfc_done = true;
+                }
+                ui.small("Enter / Esc: done");
+            });
+        });
+    }
+
     fn choices(&self)->&'static [&'static str] {
         if crate::couch_native::selecting() {&COUNT}
         else if crate::couch_native::active() || (crate::couch_native::enabled() && recomp::hle7::couch_parent_open()) {&COUCH_PAUSE}
@@ -499,6 +532,8 @@ impl Menu {
             started_accuracy: display.settings.accuracy,
             pad_events: Vec::new(),
             wfc_dns_text: settings.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default(),
+            wfc_popup: false,
+            wfc_done: false,
             hint_until: hint_seen_marker().filter(|m| !m.exists()).map(|_| Instant::now() + std::time::Duration::from_secs(10)),
             touch_overlay: Vec::new(),
             touch_held: 0,
@@ -787,6 +822,7 @@ impl Menu {
         self.armed = false;
     }
     pub fn prepare(&mut self, window: &HostWindow, link: &HostLink, frame: bool) {
+        self.wfc_popup = link.wfc_setup.load(Ordering::Acquire) == 1;
         self.frames += u32::from(frame);
         if self.fps_start.elapsed().as_secs_f32() >= 1.0 {
             self.fps = self.frames as f32 / self.fps_start.elapsed().as_secs_f32();
@@ -839,6 +875,8 @@ impl Menu {
             self.draw_achievement_notice(ctx);
             if self.pause && !self.open {
                 self.pause_window(ctx);
+            } else if self.wfc_popup && !self.open {
+                self.wfc_window(ctx);
             }
             if self.open && self.hint_until.take().is_some() {
                 if let Some(marker) = hint_seen_marker() {
@@ -918,7 +956,10 @@ impl Menu {
         }
         self.pause_was = self.pause;
         link.paused.store(self.pause, Ordering::Release);
-        link.menu_open.store(self.open || self.pause, Ordering::Release);
+        if std::mem::take(&mut self.wfc_done) {
+            link.wfc_setup.store(2, Ordering::Release);
+        }
+        link.menu_open.store(self.open || self.pause || self.wfc_popup, Ordering::Release);
     }
     fn page(&mut self, ui: &mut egui::Ui, link: &HostLink) {
         if self.tab == 6 {
@@ -1281,6 +1322,8 @@ mod tests {
             started_accuracy: false,
             hint_until: None,
             wfc_dns_text: String::new(),
+            wfc_popup: false,
+            wfc_done: false,
             pad_events: Vec::new(),
             ach: AchievementWatch::default(),
             cache: CacheTool::default(),

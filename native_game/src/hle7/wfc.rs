@@ -40,7 +40,18 @@ pub fn enabled() -> bool {
     *ON.get_or_init(|| std::env::var("MKDS_ONLINE").as_deref() == Ok("1"))
 }
 
+/// The server chosen while the game runs (the Nintendo Wi-Fi Connection popup); `None` keeps the start's choice.
+static DNS_NOW: Mutex<Option<Ipv4Addr>> = Mutex::new(None);
+
+/// Uses `ip` from the next connection on (`WIILINK_DNS` for the default).
+pub fn set_dns(ip: Ipv4Addr) {
+    *DNS_NOW.lock().unwrap() = Some(ip);
+}
+
 pub fn dns() -> Ipv4Addr {
+    if let Some(ip) = *DNS_NOW.lock().unwrap() {
+        return ip;
+    }
     std::env::var("MKDS_WFC_DNS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(WIILINK_DNS)
 }
 
