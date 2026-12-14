@@ -26,6 +26,9 @@ pub const PAUSED: u32 = 1 << 18;
 /// [`Phase`] bit: the race's HUD is up (item box, place, lap): from the countdown on, not during the course flyover,
 /// which shows only the course's name. Its sign is the race's 2D screen object ([`RACE_SCREEN_PTR`]).
 pub const HUD: u32 = 1 << 19;
+/// [`Phase`] bit, set by the game thread from the sprites ([`racer_list`]): a "Select ..." screen lists the racers
+/// down the top screen's left edge.
+pub const RACER_LIST: u32 = 1 << 20;
 
 /// The race clock in frames (0 until GO), or `None` outside a race.
 pub fn race_clock(main: &[u8]) -> Option<u32> {
@@ -137,6 +140,9 @@ pub enum Scene {
     Title,
     /// Every "Select ..." screen (scene 1): title bar, preview, buttons.
     Select,
+    /// A "Select ..." screen with the racers listed down the top screen's left edge (VS, Battle): both whole screens
+    /// side by side, since the enlarged title bar would cut the list in two.
+    SelectList,
     /// The race (scene 2): the wide 3D screen with the map overlay.
     Race,
     /// After the finish (scene 2, results on the touch screen).
@@ -151,6 +157,7 @@ impl Scene {
     pub fn of(phase: u32) -> Scene {
         match (phase & 0xFFFF, phase & FINISHED != 0) {
             (0, _) => Scene::Title,
+            (1, _) if phase & RACER_LIST != 0 => Scene::SelectList,
             (1, _) => Scene::Select,
             // Paused: the race and its menu on the touch screen side by side, as for the results.
             (2, false) if phase & PAUSED != 0 => Scene::Results,
@@ -214,6 +221,51 @@ pub struct Piece {
 
 /// Rows of the top screen's title bar on the "Select ..." screens.
 pub const TITLE_ROWS: f32 = 38.0;
+
+/// The top screen's visible sprites as (x, y, width, height) in screen pixels (affine sprites at their drawn size).
+pub fn top_sprites(io: &[u8], oam: &[u8]) -> Vec<(i32, i32, i32, i32)> {
+    const SIZES: [[(i32, i32); 4]; 3] = [
+        [(8, 8), (16, 16), (32, 32), (64, 64)],
+        [(16, 8), (32, 8), (32, 16), (64, 32)],
+        [(8, 16), (8, 32), (16, 32), (32, 64)],
+    ];
+    let a_top = io.get(0x305).is_some_and(|b| b & 0x80 != 0);
+    let (dispcnt, base) = if a_top { (0, 0) } else { (0x1000, 0x400) };
+    let r16 = |s: &[u8], o: usize| s.get(o..o + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+    if r16(io, dispcnt) & 0x1000 == 0 {
+        return Vec::new(); // sprites off
+    }
+    (0..128)
+        .filter_map(|i| {
+            let (a0, a1) = (r16(oam, base + i * 8), r16(oam, base + i * 8 + 2));
+            let affine = a0 & 0x100 != 0;
+            let shape = ((a0 >> 14) & 3) as usize;
+            if (!affine && a0 & 0x200 != 0) || shape == 3 || (a0 >> 10) & 3 == 2 {
+                return None; // hidden, invalid, or an OBJ window
+            }
+            let (w, h) = SIZES[shape][((a1 >> 14) & 3) as usize];
+            let k = if affine && a0 & 0x200 != 0 { 2 } else { 1 };
+            let y = (a0 & 0xFF) as i32;
+            let y = if y + h * k > 256 { y - 256 } else { y };
+            let x = ((a1 & 0x1FF) as i32) << 23 >> 23;
+            (y < 192 && y + h * k > 0 && x < 256 && x + w * k > 0).then_some((x, y, w * k, h * k))
+        })
+        .collect()
+}
+
+/// The top screen lists the racers down its left edge (VS, Battle and the multiplayer menus: "Player", "CPU1",
+/// ...): a column of sprites at one x from above the title bar's last row to well below it, one of them across that
+/// row, so an enlarged title bar would cut the list in two.
+pub fn racer_list(io: &[u8], oam: &[u8]) -> bool {
+    let sprites = top_sprites(io, oam);
+    let t = TITLE_ROWS as i32;
+    sprites.iter().filter(|&&(x, y, _, h)| x < 40 && y < t && y + h > t).any(|&(x0, _, _, _)| {
+        let mut ys: Vec<i32> = sprites.iter().filter(|s| s.0 == x0).map(|s| s.1).collect();
+        ys.sort_unstable();
+        ys.dedup();
+        ys.len() >= 4 && ys.last().is_some_and(|&y| y > 100)
+    })
+}
 
 /// The arrangement of `scene` in a `width` x `height` window. `margin`: widescreen DS columns on each side of the
 /// 3D screen. Pieces are drawn in order (back to front).
@@ -284,6 +336,7 @@ fn arrange_inner(scene: Scene, width: f32, height: f32, margin: u32, couch: bool
             let (x, y) = ((cw - sw * k) / 2.0, (192.0 - 192.0 * k) / 2.0);
             vec![screen(Key::Top, false, [-(margin as f32), 0.0, sw, 192.0], x, y, k, [0.0; 4], false)]
         }
+        Scene::SelectList => side_by_side(false, false, false),
         Scene::Select if couch => {
             // Split screen: the multiplayer menus list every racer's name tag at the top of the top screen, across
             // the title bar's rows, so an enlarged title bar cut them in two. Both whole screens side by side.
@@ -422,6 +475,38 @@ pub fn blend(from: &[Piece], to: &[Piece], t: f32) -> Vec<Piece> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Top-screen sprites (engine A on top, sprites on) as 32x16 tags at these positions.
+    fn tags(at: &[(u16, u16)]) -> (Vec<u8>, Vec<u8>) {
+        let mut io = vec![0; 0x1100];
+        io[0x305] = 0x80;
+        io[1] = 0x10; // DISPCNT_A: sprites on
+        let mut oam = vec![0; 0x800];
+        for i in 0..128 {
+            oam[i * 8..i * 8 + 2].copy_from_slice(&0x200u16.to_le_bytes()); // hidden
+        }
+        for (i, &(x, y)) in at.iter().enumerate() {
+            oam[i * 8..i * 8 + 2].copy_from_slice(&(y | 1 << 14).to_le_bytes());
+            oam[i * 8 + 2..i * 8 + 4].copy_from_slice(&(x | 2 << 14).to_le_bytes());
+        }
+        (io, oam)
+    }
+
+    #[test]
+    fn racer_list_is_a_column_through_the_title_bar() {
+        let vs: Vec<_> = (0..8).map(|i| (29, 8 + 23 * i)).collect();
+        let (io, oam) = tags(&vs);
+        assert!(racer_list(&io, &oam), "VS: Player, CPU1 .. CPU7 down the left edge");
+        assert_eq!(Scene::of(1 | RACER_LIST), Scene::SelectList);
+        let (io, oam) = tags(&[(5, 75), (5, 95), (5, 115), (5, 135), (0, 32)]);
+        assert!(!racer_list(&io, &oam), "a list that starts below the title bar is not cut");
+        let (io, oam) = tags(&[(0, 32), (16, 104), (48, 104)]);
+        assert!(!racer_list(&io, &oam), "a band under the title is not a list");
+        let mut io = io;
+        io[1] = 0;
+        let (_, oam) = tags(&vs);
+        assert!(!racer_list(&io, &oam), "sprites off");
+    }
 
     #[test]
     fn scene_phase_reads_ram_without_a_race() {

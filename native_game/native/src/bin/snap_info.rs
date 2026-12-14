@@ -23,10 +23,12 @@ fn range(v: Option<String>) -> Result<(usize, usize), String> {
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let path = args.next().ok_or("usage: snap_info <file.mksnap> [--polys] [--render OUT.ppm [--only A-B] [--skip A-B]]")?;
+    let mut sprites = false;
     let (mut polys, mut render, mut only, mut skip, mut order, mut pixel) = (false, None, None, None, None, None);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--polys" => polys = true,
+            "--sprites" => sprites = true,
             "--pixel" => pixel = Some(range(args.next().map(|v| v.replace(',', "-")))?),
             "--order" => order = Some(args.next().and_then(|v| v.parse::<u32>().ok()).ok_or("--order needs a number")?),
             "--render" => render = Some(args.next().ok_or("--render needs a file")?),
@@ -54,6 +56,12 @@ fn run() -> Result<(), String> {
         snap.viewport,
         snap.polys.len()
     );
+    if sprites {
+        println!("racer list: {}", mkds_native::arrange::racer_list(&snap.io, &snap.oam));
+        for s in mkds_native::arrange::top_sprites(&snap.io, &snap.oam) {
+            println!("sprite x{} y{} {}x{}", s.0, s.1, s.2, s.3);
+        }
+    }
     if polys {
         for (i, p) in snap.polys.iter().enumerate() {
             let a = p.attr;
