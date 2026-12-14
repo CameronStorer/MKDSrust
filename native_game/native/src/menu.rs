@@ -487,7 +487,7 @@ impl Menu {
                 if done.clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape)) {
                     self.wfc_done = true;
                 }
-                ui.small("Enter / Esc: done");
+                ui.small("Enter / Esc, or A / B on a controller: done");
             });
         });
     }
@@ -822,7 +822,18 @@ impl Menu {
         self.armed = false;
     }
     pub fn prepare(&mut self, window: &HostWindow, link: &HostLink, frame: bool) {
+        let was = self.wfc_popup;
         self.wfc_popup = link.wfc_setup.load(Ordering::Acquire) == 1;
+        if self.wfc_popup && !self.open && !self.pause {
+            // A controller closes the popup too (A, B or Start): new presses only, not the one that opened it.
+            self.pads.poll();
+            let pressed = self.pause_pressed();
+            let new: Vec<usize> = pressed.iter().copied().filter(|b| was && !self.pad_held.contains(b)).collect();
+            self.pad_held = pressed;
+            if new.iter().any(|&b| matches!(controls::PAD[b], "South" | "East" | "Start")) {
+                self.wfc_done = true;
+            }
+        }
         self.frames += u32::from(frame);
         if self.fps_start.elapsed().as_secs_f32() >= 1.0 {
             self.fps = self.frames as f32 / self.fps_start.elapsed().as_secs_f32();
