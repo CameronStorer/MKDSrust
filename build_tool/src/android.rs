@@ -48,6 +48,12 @@ const MIN_SDK: u32 = 26;
 const TARGET_SDK: u32 = 35;
 const PACKAGE: &str = "com.mkdsrust.game";
 
+/// The `version` of `launcher/Cargo.toml` in the source tree: the release number players see.
+fn release_version(root: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(root.join("launcher").join("Cargo.toml")).ok()?;
+    text.lines().find_map(|l| l.strip_prefix("version = \"")?.strip_suffix('"').map(str::to_string))
+}
+
 pub struct AndroidOptions {
     /// The built game folder (manifest.json, assets/, source/).
     pub game: PathBuf,
@@ -434,10 +440,12 @@ pub fn package(opts: &AndroidOptions, log: &mut dyn FnMut(String)) -> Result<Pat
     let apk_dir = work.join("apk");
     std::fs::create_dir_all(&apk_dir)?;
     let version_code = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_secs() / 60) as u32;
+    // The release's version (the launcher's, such as 2.6.3), so Android's app info shows which one is installed.
+    let version_name = release_version(&opts.source).unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
     let manifest = apk::encode_xml(&apk::manifest(&apk::ManifestInfo {
         package: PACKAGE,
         version_code,
-        version_name: env!("CARGO_PKG_VERSION"),
+        version_name: &version_name,
         label: "Mario Kart DS",
         min_sdk: MIN_SDK,
         target_sdk: TARGET_SDK,
