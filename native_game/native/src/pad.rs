@@ -204,7 +204,7 @@ pub(crate) fn shared_poll(host: &crate::window::HostLink) {
             Some((s, c)) => (s.player_order.clone(), s.joycon_pairs, c.clone()),
             None => (vec!["auto".into(); 4], true, mkds_builder::controls::Controls::default()),
         };
-        let mut pads: Vec<(gilrs::GamepadId, String, SharedPad)> = g.gamepads().map(|(id, p)| (id, sdl_guid(&p), SharedPad { name: p.name().to_owned(),
+        let mut pads: Vec<(gilrs::GamepadId, String, SharedPad)> = g.gamepads().map(|(id, p)| (id, sdl_guid(&p), SharedPad { name: shown_name(&p),
             buttons: PAD.iter().map(|&name| held_at(name, |b| p.is_pressed(b), |a| p.value(a), 0.5)).collect(),
             x: p.value(Axis::LeftStickX), y: p.value(Axis::LeftStickY) })).collect();
         pads.sort_by_key(|(id, _, _)| usize::from(*id));
@@ -231,6 +231,15 @@ pub(crate) fn shared_poll(host: &crate::window::HostLink) {
     }
     SHARED.lock().unwrap().clear();
     DEVICES.lock().unwrap().clear();
+}
+
+/// A pad's name, with the Joy-Con side taken from its USB ids: on Windows both halves may report "Joy-Con (R)".
+fn shown_name(p: &gilrs::Gamepad<'_>) -> String {
+    match (p.vendor_id(), p.product_id()) {
+        (Some(0x057e), Some(0x2006)) => "Joy-Con (L)".into(),
+        (Some(0x057e), Some(0x2007)) => "Joy-Con (R)".into(),
+        _ => p.name().to_owned(),
+    }
 }
 
 /// A device that can play in split screen: a controller, a Joy-Con pair or the keyboard.
