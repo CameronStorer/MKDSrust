@@ -294,6 +294,10 @@ pub fn run_with_tables(
                 telemetry.flush()?;
                 inputs.flush()?;
             }
+            // The countdown (Lakitu with the lights), for a look by eye; not part of the comparison set.
+            if matches!(frame, 2160 | 2220 | 2280 | 2340 | 2390) {
+                capture(&mut session, dir, &format!("countdown_{frame}"))?;
+            }
             if matches!(frame, 2410 | 2448 | 2468 | 2518 | 2720 | 2750 | 2800) {
                 capture(&mut session, dir, &format!("controls_{frame}"))?;
             }
