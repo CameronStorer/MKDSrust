@@ -75,6 +75,9 @@ pub fn manifest(m: &ManifestInfo) -> Element {
             a(0, "package", Str(m.package.into())),
         ],
         vec![
+            // Sockets need it, also on this device alone: split screen finds its players over 127.0.0.1, and online
+            // play reaches the WFC server.
+            el("uses-permission", vec![name("android.permission.INTERNET")], vec![]),
             el("uses-sdk", vec![a(0x0101_020c, "minSdkVersion", Int(m.min_sdk)), a(0x0101_0270, "targetSdkVersion", Int(m.target_sdk))], vec![]),
             el("uses-feature", vec![name("android.hardware.touchscreen"), a(0x0101_028e, "required", Bool(false))], vec![]),
             el("uses-feature", vec![name("android.hardware.gamepad"), a(0x0101_028e, "required", Bool(false))], vec![]),
@@ -527,6 +530,8 @@ mod tests {
     #[test]
     fn manifest_chunks_are_well_formed() {
         let x = encode_xml(&manifest(&info()));
+        let text = String::from_utf16_lossy(&x.chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect::<Vec<_>>());
+        assert!(text.contains("android.permission.INTERNET"), "sockets need the INTERNET permission");
         assert_eq!(&x[..2], &[3, 0]);
         assert_eq!(u32::from_le_bytes(x[4..8].try_into().unwrap()) as usize, x.len());
         // Walk the chunks: string pool, resource map, then namespace/element chunks to the end, balanced.
@@ -550,7 +555,7 @@ mod tests {
         assert_eq!(depth, 0);
         assert_eq!(&kinds[..3], &[0x0001, 0x0180, 0x0100]);
         assert_eq!(*kinds.last().unwrap(), 0x0101);
-        assert_eq!(kinds.iter().filter(|&&k| k == 0x0102).count(), 10, "10 elements");
+        assert_eq!(kinds.iter().filter(|&&k| k == 0x0102).count(), 11, "11 elements");
     }
 
     #[test]

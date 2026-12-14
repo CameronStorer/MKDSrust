@@ -1030,13 +1030,10 @@ fn emulate(
                             // scene id stays, but these are plain DS screens (no enlarged title, no zoom).
                             let utility = session.resident_overlays.contains(&arrange::WFC_OVERLAY);
                             let phase = if utility { arrange::UNKNOWN } else { phase };
-                            // The DS's own connection setup is not needed (the connection is set up for the player):
-                            // our popup with the port's settings shows instead, and closing it leaves the screen.
-                            match (utility, w.wfc_setup.load(Ordering::Acquire)) {
-                                (true, 0) => { w.wfc_setup.store(1, Ordering::Release); wfc_leave = 0; }
-                                (false, s) if s != 0 => w.wfc_setup.store(0, Ordering::Release),
-                                _ => {}
-                            }
+                            // The Wi-Fi popup is off: the game loads the same overlay to connect (Nintendo WFC Match,
+                            // Friend Code) as for its own setup screen, so it cannot tell them apart and got in the way
+                            // of connecting. A popup needs a signal for the setup screen alone.
+                            if !utility && w.wfc_setup.load(Ordering::Acquire) != 0 { w.wfc_setup.store(0, Ordering::Release); wfc_leave = 0; }
                             paused = phase & arrange::PAUSED != 0;
                             w.set_phase(phase);
                             stats.snapshot_time += snap_started.elapsed();
