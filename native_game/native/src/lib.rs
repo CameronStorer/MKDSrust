@@ -825,6 +825,7 @@ fn emulate(
                             _ => {},
                         }
                         let actual_race = map_gameplay || couch_native::active();
+                        w.demo_race.store(scene == arrange::Scene::Race && !actual_race, Ordering::Release);
                         session.machine.rear_view.set_enabled(rear_view_allowed && actual_race && scene == arrange::Scene::Race);
                         session.machine.rear_view.set_visibility(visibility_allowed && actual_race && scene==arrange::Scene::Race, w.visibility_view.load(Ordering::Acquire));
                         let wanted = wanted && actual_race && scene == arrange::Scene::Race && !paused;

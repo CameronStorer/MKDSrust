@@ -220,6 +220,8 @@ pub struct HostLink {
     input: Mutex<InputState>,
     pub(crate) preferences: Mutex<Option<(mkds_builder::settings::Settings, controls::Controls)>>,
     pub(crate) menu_open: AtomicBool,
+    /// A title-screen demo race is playing: no map overlay over it.
+    pub(crate) demo_race: AtomicBool,
     /// The game's Nintendo Wi-Fi Connection setup: 0 not open, 1 open (our popup shows instead), 2 the popup
     /// closed and the game is pressing B to leave it.
     pub(crate) wfc_setup: std::sync::atomic::AtomicU8,
@@ -250,6 +252,7 @@ impl HostLink {
             input: Mutex::new(InputState::default()),
             preferences: Mutex::new(None),
             menu_open: AtomicBool::new(false),
+            demo_race: AtomicBool::new(false),
             wfc_setup: std::sync::atomic::AtomicU8::new(0),
             visibility_view: AtomicU32::new(0),
             frames: Mutex::new(VecDeque::new()),
@@ -1579,12 +1582,13 @@ impl Presenter {
             }
             let combined = self.display.combined(self.compute_ok);
             let scene = crate::arrange::Scene::of(link.phase.load(Ordering::Acquire));
-            self.layout.force_overlay = combined && scene == crate::arrange::Scene::Race;
+            let demo = link.demo_race.load(Ordering::Acquire);
+            self.layout.force_overlay = combined && scene == crate::arrange::Scene::Race && !demo;
             self.a_top = f.snap.a_top();
             let (renderer, compositor, _) = self.gpu_path.as_mut().unwrap();
             compositor.set_combined(&self.gpu, combined);
             let overlay = map_overlay(&self.display, self.layout.margin, self.layout.force_overlay, compositor.scale());
-            compositor.set_overlay(if combined && scene != crate::arrange::Scene::Race { None } else { overlay });
+            compositor.set_overlay(if demo || (combined && scene != crate::arrange::Scene::Race) { None } else { overlay });
             // Widescreen races: the HUD's left and right parts move against the edges of the wider screen, from the
             // countdown on (the HUD is up); the course flyover's name banner before it stays whole.
             let racing = link.phase.load(Ordering::Acquire) & (crate::arrange::RACING | crate::arrange::HUD) != 0;
