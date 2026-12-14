@@ -57,6 +57,8 @@ impl PauseWatch {
 }
 /// No scene known yet.
 pub const UNKNOWN: u32 = 0xFFFF;
+/// The overlay of the Nintendo Wi-Fi Connection setup and the WFC menus (in place of the main menu's).
+pub const WFC_OVERLAY: &str = "ov9_000";
 
 /// The current scene id and [`FINISHED`], read from main RAM (no side effects).
 pub fn phase(main: &[u8]) -> u32 {

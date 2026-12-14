@@ -1018,6 +1018,9 @@ fn emulate(
                             let job = session.render_snapshot_shared();
                             // Combined layout: which scene this frame shows (a plain RAM read).
                             let phase = pause_watch.phase(&session.machine.hw.main);
+                            // Overlay 0 is the Nintendo Wi-Fi Connection setup and WFC screens: the game's menu
+                            // scene id stays, but these are plain DS screens (no enlarged title, no zoom).
+                            let phase = if session.resident_overlays.contains(&arrange::WFC_OVERLAY) { arrange::UNKNOWN } else { phase };
                             paused = phase & arrange::PAUSED != 0;
                             w.set_phase(phase);
                             stats.snapshot_time += snap_started.elapsed();
