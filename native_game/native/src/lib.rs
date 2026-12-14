@@ -1244,10 +1244,12 @@ fn input(window: &HostLink, bindings: &Bindings, pads: &pad::Pads) -> (u16, Opti
     if !window.focused() {
         return (0, None); // an inactive window releases all guest input
     }
+    // Split screen with the keyboard given a player in F10 > Controller: it reaches that player as a shared device.
+    let keyboard = !(pads.shared() && couch_native::active() && live.as_ref().is_some_and(|(s,_)| pad::keyboard_placed(&s.player_order)));
     let buttons = (0..12).fold(0, |bits, i| {
         let keys = live.as_ref().map_or(&bindings.buttons[i], |(_,c)| &c.keys[i]);
         let buttons = live.as_ref().map_or(&bindings.pad[i], |(_,c)| &c.pad[i]);
-        let held = window.any_down(keys) || window.overlay_down(i) || window.native_pad_down(buttons)
+        let held = (keyboard && window.any_down(keys)) || window.overlay_down(i) || window.native_pad_down(buttons)
             || pads.any_down_at(buttons, live.as_ref().map_or(0.5, |(s,_)| s.deadzone as f32 / 100.0));
         bits | if held { 1 << i } else { 0 }
     });

@@ -88,6 +88,11 @@ pub struct Settings {
     /// Online play: the DNS address of the Nintendo WFC replacement server the console is set to; `None` = WiiLink
     /// WFC. `MKDS_WFC_DNS` overrides it for one run.
     pub wfc_dns: Option<std::net::Ipv4Addr>,
+    /// Split screen: who plays players 1-4. Each entry is `auto` (the next device to press a button), `keyboard`,
+    /// `joycon-pair/N` or a controller as `<SDL GUID>/<N>` (the Nth of that model). Always four entries.
+    pub player_order: Vec<String>,
+    /// A Joy-Con (L) and a Joy-Con (R) together play as one controller; `false`: each is its own, held sideways.
+    pub joycon_pairs: bool,
 }
 
 impl Default for Settings {
@@ -115,6 +120,8 @@ impl Default for Settings {
             achievement_popups: true,
             accuracy: false,
             wfc_dns: None,
+            player_order: vec!["auto".into(); 4],
+            joycon_pairs: true,
         }
     }
 }
@@ -325,6 +332,12 @@ impl Settings {
                         Some(value.parse().map_err(|_| bad("WfcDns must be empty (WiiLink WFC) or an IPv4 address such as 5.161.56.11"))?)
                     }
                 }
+                "playerorder" => {
+                    let mut order: Vec<String> = value.split(',').map(|v| v.trim().to_ascii_lowercase()).map(|v| if v.is_empty() { "auto".into() } else { v }).collect();
+                    order.resize(4, "auto".into());
+                    s.player_order = order;
+                }
+                "joyconpairs" => s.joycon_pairs = yes_no(value).ok_or_else(|| bad("JoyConPairs must be Yes or No"))?,
                 _ => {},
             }
         }
@@ -412,10 +425,14 @@ impl Settings {
              # Accuracy = Yes: exact DS hardware timing (slower, built-in mods off), for comparing with a DS.\n\
              Accuracy = {}\n\
              # Online play: the DNS address of another Nintendo WFC replacement server; empty = WiiLink WFC.\n\
-             WfcDns = {}\n",
+             WfcDns = {}\n\
+             # Split screen, players 1-4: Auto (the next to press a button), Keyboard or a controller (F10 > Controller).\n\
+             PlayerOrder = {}\n\
+             # A Joy-Con (L) and (R) together as one controller (No: each plays alone, held sideways).\n\
+             JoyConPairs = {}\n",
             yn(self.vsync), yn(self.single_screen), yn(self.swap_screens), self.gap, self.window_size,
             yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose), yn(self.display_sync), yn(self.test_save), yn(self.achievement_popups), yn(self.accuracy),
-            self.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default());
+            self.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default(), self.player_order.join(", "), yn(self.joycon_pairs));
         text += &format!(
             "# On-screen DS buttons for touch screens: Auto (Android always, elsewhere after the first touch), On or Off.
              # Touching the bottom DS screen is always the stylus. Size 50-200 %, opacity 10-100 %.
@@ -513,6 +530,9 @@ mod tests {
         let w = Settings { wfc_dns: Some("10.1.2.3".parse().unwrap()), ..Settings::default() };
         assert_eq!(Settings::parse(&w.to_text()).unwrap().wfc_dns, w.wfc_dns);
         assert_eq!(Settings::parse(&Settings::default().to_text()).unwrap().wfc_dns, None, "WiiLink WFC by default");
+        let o = Settings { player_order: vec!["keyboard".into(), "auto".into(), "030000005e040000e002000000000000/1".into(), "joycon-pair/0".into()], joycon_pairs: false, ..Settings::default() };
+        assert_eq!(Settings::parse(&o.to_text()).unwrap(), o);
+        assert_eq!(Settings::parse("PlayerOrder = Keyboard").unwrap().player_order, ["keyboard", "auto", "auto", "auto"]);
         assert!(Settings::parse("WfcDns = nonsense").is_err());
         assert!(Settings::default().hud_to_edges, "the HUD goes to the edges by default");
         let h = Settings { hud_to_edges: false, ..Settings::default() };
