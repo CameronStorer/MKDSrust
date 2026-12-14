@@ -1026,6 +1026,23 @@ fn emulate(
                             stats.presented += 1;
                         }
                     }
+                    // Checked every frame, not only when a frame goes to the render worker: a busy worker can skip
+                    // many frames, and the tap must still be recent when the overlay loads.
+                    {
+                        let utility = session.resident_overlays.contains(&arrange::WFC_OVERLAY);
+                        // The Wi-Fi popup is off: the game loads the same overlay to connect (Nintendo WFC Match,
+                        // Friend Code) as for its own setup screen, so it cannot tell them apart and got in the way
+                        // of connecting. A popup needs a signal for the setup screen alone.
+                        if !utility && w.wfc_setup.load(Ordering::Acquire) != 0 { w.wfc_setup.store(0, Ordering::Release); wfc_leave = 0; }
+                        // The Nintendo WFC Settings button does nothing: the connection is already set up, and its
+                        // DS screen is not needed. The overlay loads for every WFC button, so the tap tells which: a
+                        // tap on that button just before it loaded backs straight out (B) without showing it.
+                        if utility && !was_wfc && last_tap.is_some_and(|(f, x, y)| session.frame_number().saturating_sub(f) < 90 && settings_button(x, y)) {
+                            w.wfc_setup.store(2, Ordering::Release);
+                            wfc_leave = 0;
+                        }
+                        was_wfc = utility;
+                    }
                     // Every new guest frame goes to the render worker as soon as it is idle. This must not
                     // depend on the presentation timer below: the pacing wait re-presents the last image,
                     // which resets that timer, and gating submission on it starved the worker (8-34
@@ -1044,18 +1061,6 @@ fn emulate(
                             // scene id stays, but these are plain DS screens (no enlarged title, no zoom).
                             let utility = session.resident_overlays.contains(&arrange::WFC_OVERLAY);
                             let phase = if utility { arrange::UNKNOWN } else { phase };
-                            // The Wi-Fi popup is off: the game loads the same overlay to connect (Nintendo WFC Match,
-                            // Friend Code) as for its own setup screen, so it cannot tell them apart and got in the way
-                            // of connecting. A popup needs a signal for the setup screen alone.
-                            if !utility && w.wfc_setup.load(Ordering::Acquire) != 0 { w.wfc_setup.store(0, Ordering::Release); wfc_leave = 0; }
-                            // The Nintendo WFC Settings button does nothing: the connection is already set up, and its
-                            // DS screen is not needed. The overlay loads for every WFC button, so the tap tells which: a
-                            // tap on that button just before it loaded backs straight out (B) without showing it.
-                            if utility && !was_wfc && last_tap.is_some_and(|(f, x, y)| session.frame_number().saturating_sub(f) < 90 && settings_button(x, y)) {
-                                w.wfc_setup.store(2, Ordering::Release);
-                                wfc_leave = 0;
-                            }
-                            was_wfc = utility;
                             paused = phase & arrange::PAUSED != 0;
                             w.set_phase(phase);
                             stats.snapshot_time += snap_started.elapsed();
