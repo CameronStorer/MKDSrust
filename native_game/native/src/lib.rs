@@ -691,6 +691,9 @@ fn emulate(
     let mut whole_course = arrange::WholeCourseTap::default();
     let mut pause_watch = arrange::PauseWatch::default();
     let mut wfc_leave = 0u32;
+    // The last touch-screen tap (frame, x, y) and whether the Wi-Fi Connection overlay was resident last frame.
+    let mut last_tap: Option<(u64, u8, u8)> = None;
+    let mut was_wfc = false;
     // The last published phase: no automatic map taps while the race is paused (they could press its menu).
     let mut paused = false;
     let mut map_gameplay = options.race.is_some();
@@ -798,7 +801,13 @@ fn emulate(
                         injected_touch.set(tap);
                         touch = touch.or(tap);
                     }
-                    session.machine.set_input(snapshot.buttons, touch);
+                    let mut buttons = snapshot.buttons;
+                    if let Some(w) = window.as_ref() {
+                        // As with a player's input: the WFC Settings button backs out (see `settings_button`).
+                        if let Some((x, y)) = snapshot.touch { last_tap = Some((session.frame_number(), x, y)); }
+                        if w.wfc_setup.load(Ordering::Acquire) == 2 { wfc_leave += 1; buttons = if wfc_leave % 90 < 6 { 2 } else { 0 }; touch = None; }
+                    }
+                    session.machine.set_input(buttons, touch);
                 }
                 if let Some(w) = window.as_ref() {
                     let mut pads = pads.borrow_mut();
@@ -839,6 +848,7 @@ fn emulate(
                         injected_touch.set(tap);
                         // Leaving the Wi-Fi Connection setup after our popup: a short B press, again every 1.5 s
                         // until the game has left it.
+                        if let Some((x, y)) = touch { last_tap = Some((session.frame_number(), x, y)); }
                         let (buttons, touch) = match w.wfc_setup.load(Ordering::Acquire) {
                             1 => (0, None),
                             2 => { wfc_leave += 1; (if wfc_leave % 90 < 6 { 2 } else { 0 }, None) }
@@ -1035,6 +1045,14 @@ fn emulate(
                             // Friend Code) as for its own setup screen, so it cannot tell them apart and got in the way
                             // of connecting. A popup needs a signal for the setup screen alone.
                             if !utility && w.wfc_setup.load(Ordering::Acquire) != 0 { w.wfc_setup.store(0, Ordering::Release); wfc_leave = 0; }
+                            // The Nintendo WFC Settings button does nothing: the connection is already set up, and its
+                            // DS screen is not needed. The overlay loads for every WFC button, so the tap tells which: a
+                            // tap on that button just before it loaded backs straight out (B) without showing it.
+                            if utility && !was_wfc && last_tap.is_some_and(|(f, x, y)| session.frame_number().saturating_sub(f) < 90 && settings_button(x, y)) {
+                                w.wfc_setup.store(2, Ordering::Release);
+                                wfc_leave = 0;
+                            }
+                            was_wfc = utility;
                             paused = phase & arrange::PAUSED != 0;
                             w.set_phase(phase);
                             stats.snapshot_time += snap_started.elapsed();
@@ -1265,6 +1283,11 @@ fn input(window: &HostLink, bindings: &Bindings, pads: &pad::Pads) -> (u16, Opti
     // During couch races, Start opens the common host pause menu, not a local DS pause.
     let buttons=if couch_native::active() && window.racing(){buttons & !(1u16<<3)}else{buttons};
     (buttons, window.touch())
+}
+
+/// The Nintendo WFC menu's bottom button, Nintendo WFC Settings, in touch-screen pixels.
+fn settings_button(x: u8, y: u8) -> bool {
+    x >= 96 && (122..=146).contains(&y)
 }
 
 fn capture_every() -> Option<u64> {
