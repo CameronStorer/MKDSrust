@@ -805,7 +805,7 @@ fn emulate(
                     if let Some(w) = window.as_ref() {
                         // As with a player's input: the WFC Settings button backs out (see `settings_button`).
                         if let Some((x, y)) = snapshot.touch { last_tap = Some((session.frame_number(), x, y)); }
-                        if w.wfc_setup.load(Ordering::Acquire) == 2 { wfc_leave += 1; buttons = if wfc_leave % 90 < 6 { 2 } else { 0 }; touch = None; }
+                        if w.wfc_setup.load(Ordering::Acquire) == 2 { wfc_leave += 1; buttons = if wfc_leave % 20 < 6 { 2 } else { 0 }; touch = None; }
                     }
                     session.machine.set_input(buttons, touch);
                 }
@@ -846,12 +846,12 @@ fn emulate(
                         if !wanted { whole_course = arrange::WholeCourseTap::default(); }
                         let tap = if wanted { whole_course.frame(&session.machine.hw.main, true, touch) } else { None };
                         injected_touch.set(tap);
-                        // Leaving the Wi-Fi Connection setup after our popup: a short B press, again every 1.5 s
-                        // until the game has left it.
+                        // Leaving the Wi-Fi Connection setup (the WFC Settings button): a short B press, again every 20 frames
+                        // until the game has left it (it takes the press once its page has faded in).
                         if let Some((x, y)) = touch { last_tap = Some((session.frame_number(), x, y)); }
                         let (buttons, touch) = match w.wfc_setup.load(Ordering::Acquire) {
                             1 => (0, None),
-                            2 => { wfc_leave += 1; (if wfc_leave % 90 < 6 { 2 } else { 0 }, None) }
+                            2 => { wfc_leave += 1; (if wfc_leave % 20 < 6 { 2 } else { 0 }, None) }
                             _ => (buttons, touch),
                         };
                         session.machine.set_input(buttons, touch.or(tap));
