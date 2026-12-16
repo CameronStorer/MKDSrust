@@ -673,6 +673,9 @@ pub fn ptr_var(i: u8, strukt: &str) -> Option<String> {
     PTR_REGS.with(|r| r.borrow().get(&i).filter(|(_, st)| st == strukt).map(|(n, _)| n.clone()))
 }
 
+/// The [`FieldRef::strukt`] of global variables: `off` is the variable's address, `module` is `globals`.
+pub const GLOBALS: &str = "#globals";
+
 /// A named struct field: T1 prints `base + off` memory accesses as accessors
 /// (`kart::racer_index(m, r4)`, `kart::set_racer_index(m, r4, r0)`), defined in the `layout` crate.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -792,6 +795,12 @@ fn field_access(out: &mut String, addr: &E, a: Access) -> bool {
         _ => return false,
     };
     let Some((f, bias)) = FIELDS.with(|m| m.borrow().get(&(r, off)).cloned()) else { return false };
+    // a global variable: its base register holds the variable's fixed address, so the accessor takes none
+    if f.strukt == GLOBALS {
+        let _ = write!(out, "globals::{}(m", f.accessor(a));
+        FIELD_USES.with(|u| u.borrow_mut().push((f, a)));
+        return true;
+    }
     // a typed pointer parameter, unchanged: `kart.racer_index(m)` (the same access as `kart::racer_index(m, kart)`)
     if bias == 0 && matches!(base, E::Reg(_)) && f.accessor(a) != "new" {
         if let Some(v) = ptr_var(r, &f.strukt) {

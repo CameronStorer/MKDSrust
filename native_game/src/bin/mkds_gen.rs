@@ -1046,6 +1046,9 @@ struct Layout {
     ov_globals: HashMap<(String, u32), String>,
     ov_points: HashMap<(String, u32), String>,
     ov_is: HashMap<(String, u32), String>,
+    /// Global variables by (segment for overlay data, else none; address): their accessor name in the `globals`
+    /// module (unique) and the access their type implies.
+    global_vars: HashMap<(Option<String>, u32), (String, Option<ir::Access>)>,
 }
 static LAYOUT: std::sync::OnceLock<Layout> = std::sync::OnceLock::new();
 
@@ -1198,6 +1201,31 @@ fn load_layout(dir: &Path) -> Layout {
             }
         }
         l.ov_globals.insert(key, n.clone());
+    }
+    // accessor names: the variable's name in snake case; one taken by another variable gets the address
+    let mut typed: BTreeMap<(Option<String>, u32), (String, String)> = BTreeMap::new();
+    for r in rows("globals.csv") {
+        if let (Some(a), Some(n)) = (r.first().and_then(|a| hex(a)), r.get(1)) {
+            typed.insert((None, a), (n.clone(), r.get(2).cloned().unwrap_or_default()));
+        }
+    }
+    for r in rows("overlay_globals.csv") {
+        if let (Some(seg), Some(a), Some(n)) = (r.first(), r.get(1).and_then(|a| hex(a)), r.get(2)) {
+            typed.insert((Some(seg.trim().to_string()), a), (n.clone(), r.get(3).cloned().unwrap_or_default()));
+        }
+    }
+    let mut taken: HashMap<String, (u32, Option<ir::Access>)> = HashMap::new();
+    for ((seg, a), (n, ty)) in typed {
+        let primary = primary_access(&ty);
+        let mut id = rust_ident(&snake_case(&n));
+        if taken.get(&id).is_some_and(|&t| t != (a, primary)) {
+            id = format!("{id}_{a:x}");
+        }
+        if taken.get(&id).is_some_and(|&t| t != (a, primary)) {
+            continue;
+        }
+        taken.insert(id.clone(), (a, primary));
+        l.global_vars.insert((seg, a), (id, primary));
     }
     l
 }
@@ -1473,6 +1501,24 @@ fn layout_crate(used: &BTreeSet<(ir::FieldRef, ir::Access)>) -> String {
         }
         s.push_str("}\n");
     }
+    // global variables: their addresses, and the reads and writes the raised code uses (`globals::g_race(m)`)
+    let globals: Vec<&(ir::FieldRef, ir::Access)> = used.iter().filter(|(f, _)| f.strukt == ir::GLOBALS).collect();
+    s.push_str("\n/// The game's global variables (names from the dictionary): each accessor reads or writes the variable at its\n/// fixed address.\npub mod globals {\n    #[allow(unused_imports)] use recomp::rt as R;\n    #[allow(unused_imports)] use recomp::rt::Mem;\n");
+    let mut consts = BTreeSet::new();
+    for (f, _) in &globals {
+        if consts.insert((f.name.clone(), f.off)) {
+            let _ = writeln!(s, "    pub const {}: u32 = {:#X};", f.name.to_ascii_uppercase(), f.off);
+        }
+    }
+    for (f, a) in &globals {
+        let at = f.name.to_ascii_uppercase();
+        if a.is_store() {
+            let _ = writeln!(s, "    #[inline(always)] pub fn {}<M: Mem + ?Sized>(m: &mut M, v: u32) {{ R::{}(m, {at}, v) }}", f.accessor(*a), a.helper());
+        } else {
+            let _ = writeln!(s, "    #[inline(always)] pub fn {}<M: Mem + ?Sized>(m: &mut M) -> u32 {{ R::{}(m, {at}) }}", f.accessor(*a), a.helper());
+        }
+    }
+    s.push_str("}\n");
     // root aliases of the marker types: `Ptr<Kart>` for `Ptr<kart::T>`
     for st in &seen_structs {
         if let Some(a) = raise_emit::marker_alias(st) {
@@ -1527,6 +1573,10 @@ fn with_notes9<T>(segment: &str, entry: u32, k: impl FnOnce(&raise_emit::Notes) 
         density: &|st| LAYOUT.get().and_then(|l| l.density.get(st).copied()).unwrap_or(1.0),
         global: &|a| global_fact(segment, a, |l| l.globals.get(&a), |l| &l.ov_globals),
         global_is: &|a| global_fact(segment, a, |l| l.is_global.get(&a), |l| &l.ov_is),
+        global_var: &|a| {
+            let l = LAYOUT.get()?;
+            l.global_vars.get(&(None, a)).or_else(|| overlays_seen(segment).iter().find_map(|s| l.global_vars.get(&(Some(s.to_string()), a)))).cloned()
+        },
     })
 }
 

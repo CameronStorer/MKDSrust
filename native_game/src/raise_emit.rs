@@ -1989,11 +1989,14 @@ pub struct Notes<'a> {
     pub global: &'a dyn Fn(u32) -> Option<String>,
     /// The struct stored at a global address itself (not a pointer to it).
     pub global_is: &'a dyn Fn(u32) -> Option<String>,
+    /// A named global variable that starts at an address: its accessor name in the `globals` module and the
+    /// access its type implies (a scalar or a pointer), for its reads and writes.
+    pub global_var: &'a dyn Fn(u32) -> Option<(String, Option<ir::Access>)>,
 }
 
 impl Notes<'static> {
     /// No comments, no field names.
-    pub const NONE: Notes<'static> = Notes { call: &|_| None, field: &|_| None, fields_of: &|_| Vec::new(), field_in: &|_, _| None, module_of: &|_| None, arg_hint: &|_| None, declared: &|_| None, param_of: &|_, _| None, ret_of: &|_| None, global_points: &|_| None, field_points: &|_, _| None, structs_with: &|_| Vec::new(), density: &|_| 1.0, global: &|_| None, global_is: &|_| None };
+    pub const NONE: Notes<'static> = Notes { call: &|_| None, field: &|_| None, fields_of: &|_| Vec::new(), field_in: &|_, _| None, module_of: &|_| None, arg_hint: &|_| None, declared: &|_| None, param_of: &|_, _| None, ret_of: &|_| None, global_points: &|_| None, field_points: &|_, _| None, structs_with: &|_| Vec::new(), density: &|_| 1.0, global: &|_| None, global_is: &|_| None, global_var: &|_| None };
 }
 
 /// [`emit_t1`]; `names(target)` gives a call target's name for a comment.
@@ -2592,6 +2595,13 @@ fn infer_fields(blocks: &BTreeMap<u32, Block>, order: &[u32], preds: &BTreeMap<u
             Some(st) => (notes.field_in)(st, at),
             None => (notes.field)(at),
         };
+        // the base holds one constant wherever it is read: an access at the start of a named global variable is
+        // that variable's (`globals::g_race(m)`)
+        let f = f.or_else(|| {
+            let a = gconst.get(&g)?.wrapping_add(at);
+            let (name, primary) = (notes.global_var)(a)?;
+            Some(ir::FieldRef { strukt: ir::GLOBALS.to_string(), module: "globals".to_string(), name, off: a, primary, fx: false })
+        });
         if dumping() {
             let k = KINDS[kind as usize];
             if let Some(&v) = gconst.get(&g) {

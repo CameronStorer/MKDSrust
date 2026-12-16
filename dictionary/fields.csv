@@ -172,7 +172,7 @@ CharacterSelection,0x0,kart_lock_mask,u8
 CharacterSelection,0x1,character_lock_mask,u8
 CharacterSelection,0x4,character,s32[8]
 CharacterSelection,0x24,kart,s32[8]
-CharacterSelection,0x44,kart_unlock_table,ptr
+CharacterSelection,0x44,kart_unlock_table,ptr<KartAppear>
 Checkpoint,0x1C,next,i16
 Checkpoints,0x98,key_count,i16
 Checkpoints,0x4D4,key_progress,Vec<i32>
@@ -418,7 +418,7 @@ IronBall,0xBC,lift,i32
 IronBall,0x11C,base,Vec3
 IronBall,0x12C,mode,u8
 IronBall,0x130,state,u8
-Item,0x4,pool_link_4,ptr
+Item,0x4,pool_link_4,ptr<KartItems>
 Item,0x28,emitter_position_ptr,ptr<vec3>
 Item,0x30,emitter_voice_callback,ptr<fn>
 Item,0x34,emitter_flags,u32
@@ -870,7 +870,7 @@ Kart,0x4D0,race_ticks,
 Kart,0x4D4,start_charge,fx12
 Kart,0x4DA,recent,
 Kart,0x500,water_depth,fx12
-Kart,0x508,heap_ptr,ptr
+Kart,0x508,heap_ptr,ptr<Vec3>
 Kart,0x514,hud_net_block,ptr/struct
 Kart,0x518,doppler_tracker,DeltaTracker
 Kart,0x520,doppler_rate,s32
@@ -3166,7 +3166,7 @@ RaceResults,0x30,place_a_maybe,u16
 RaceResults,0x32,place_b_maybe,u16
 RaceResults,0x3E,record_flags_maybe,u16
 RaceResults,0x44,checkpoint_aux_maybe,u32
-AnimEntryArrays,0x0,entries_a,ptr
+AnimEntryArrays,0x0,entries_a,ptr<Nsbmd>
 AnimEntryArrays,0x4,entries_b,ptr
 AnimEntryArrays,0x8,entries_c,ptr
 AnimEntryArrays,0xc,entries_d_maybe,ptr
@@ -3842,7 +3842,7 @@ HttpContext,0xf0,socket_field_f0,u32
 HttpContext,0xf4,socket_field_f4,u32
 HttpContext,0xfc,socket_field_fc,u32
 HttpContext,0x100,socket_field_100,u32
-InputPackedStream,0x0,buffer,ptr
+InputPackedStream,0x0,buffer,ptr<KeyRecordingBuffer>
 InputPackedStream,0x4,count,u16
 InputPackedStream,0x6,cursor,u16
 InputPackedStream,0x8,mode,u32
@@ -4041,12 +4041,12 @@ KartEmitterSpawnRecord,0x14,vec_y_maybe,fx32
 KartEmitterSpawnRecord,0x18,vec_z_maybe,fx32
 KartPreviewPage,0x0,f_000,u32
 KartPreviewPage,0x4,f_004,u32
-KartPreviewPage,0x8,info_buf,ptr
-KartPreviewPage,0x10,model_buf_a_maybe,ptr
-KartPreviewPage,0x14,model_buf_b_maybe,ptr
-KartPreviewPage,0x18,model_buf_c_maybe,ptr
-KartPreviewPage,0x1c,model_buf_d_maybe,ptr
-KartPreviewPage,0x20,optional_part_maybe,ptr
+KartPreviewPage,0x8,info_buf,ptr<ModelAnimation>
+KartPreviewPage,0x10,model_buf_a_maybe,ptr<Nsbmd>
+KartPreviewPage,0x14,model_buf_b_maybe,ptr<Nsbmd>
+KartPreviewPage,0x18,model_buf_c_maybe,ptr<Nsbmd>
+KartPreviewPage,0x1c,model_buf_d_maybe,ptr<ShadowModel>
+KartPreviewPage,0x20,optional_part_maybe,ptr<KartOffsetData>
 KartPreviewPage,0xb0,game_config_maybe,u32
 KartPreviewPage,0xb4,material_index_maybe,u32
 KartRenderRecord,0xc,slot_param_maybe,u16
@@ -4122,8 +4122,8 @@ Lcg64State,0x14,increment_hi,u32
 LibcDecimal,0x0,sign,u8
 LibcDecimal,0x2,exponent,s16
 LibcDecimal,0x4,digit_count,u8
-ListHeader,0x0,head,ptr
-ListHeader,0x4,tail,ptr
+ListHeader,0x0,head,ptr<NetServerRecord>
+ListHeader,0x4,tail,ptr<NetServerRecord>
 ListHeader,0x8,count,u16
 ListHeader,0xa,node_offset,u16
 MBGameRegistry,0x4,game_name,ptr
@@ -4290,7 +4290,7 @@ MenuTask,0x4,result,s16
 MenuTileLayer,0x2c,tile_resource,ptr
 MessageResource,0x0,offsets,u32
 MessageResource,0x4,data,u32
-MessageResource,0x8,file_buffer,ptr
+MessageResource,0x8,file_buffer,ptr<Bmg>
 MicCaptureState,0x400,sampling_type,u32
 MicCaptureState,0x404,buffer_ptr,ptr
 MicCaptureState,0x408,buffer_size,u32
@@ -4440,7 +4440,7 @@ NetConnection,0x44,buffer_44,ptr
 NetConnection,0x50,buffer_50,ptr
 NetConnection,0x54,send_buffer_size,s32
 NetConnection,0x58,f_058,u32
-NetConnection,0x5c,table_5c,ptr
+NetConnection,0x5c,table_5c,ptr<DynTable>
 NetConnection,0x60,f_060,u32
 NetConnection,0x64,f_064,u16
 NetConnection,0x66,f_066,u16
@@ -4448,7 +4448,7 @@ NetConnection,0x88,last_send_time,u32
 NetConnection,0x8c,connect_time,u32
 NetConnection,0x90,delayed_ack_pending,u32
 NetConnection,0x94,last_ack_time,u32
-NetConnection,0x98,callback_table_a,ptr
+NetConnection,0x98,callback_table_a,ptr<DynTable>
 NetConnection,0x9c,callback_table_b,ptr
 NetConnectionState,0x4,state,u16
 NetConnectionState,0x6,f_006,u16
@@ -4476,7 +4476,7 @@ NetEventRecord,0x0,kind,s32
 NetEventRecord,0x4,key,u32
 NetEventRecord,0x8,arg_a,u8
 NetEventRecord,0x9,arg_b,u8
-NetFieldList,0x0,entries,ptr
+NetFieldList,0x0,entries,ptr<DWCHttpLabelValue>
 NetFieldList,0x4,capacity,s32
 NetFieldList,0x8,count,s32
 NetGrowBuffer,0x0,data,ptr
@@ -4664,7 +4664,7 @@ NetServerRecord,0xc,private_port_net_order,u16
 NetServerRecord,0x10,ping,s32
 NetServerRecord,0x14,flags,u8
 NetServerRecord,0x15,query_flags,u8
-NetServerRecord,0x18,key_values,ptr
+NetServerRecord,0x18,key_values,ptr<HashTable>
 NetServerRecord,0x1c,update_time,u32
 NetServerRecord,0x1d,f_01d,u8
 NetServerRecord,0x1e,f_01e,u8
@@ -4692,7 +4692,7 @@ NetSocket,0x0,handle,ptr
 NetSocket,0x4,wait_flag_maybe,u32
 NetSocket,0x8,local_port,u16
 NetSocket,0xa,f_00a,u16
-NetSocket,0xc,connections,ptr
+NetSocket,0xc,connections,ptr<HashTable>
 NetSocket,0x10,connection_table,ptr
 NetSocket,0x14,closed_flag,u32
 NetSocket,0x18,error_flag,u32
@@ -4730,7 +4730,7 @@ NetSocketCommand,0x28,dest_addr_maybe,u32
 NetSslConnection,0x0,session_ptr,ptr
 NetSslConnection,0x4,session_resumed,u8
 NetSslConnection,0x6,cipher_suite,u16
-NetSslSession,0x0,handshake_secrets,ptr
+NetSslSession,0x0,handshake_secrets,ptr<HttpsEntry>
 NetSslSession,0x6,cipher_suite,u16
 NetSslSession,0x90,write_mac_secret,ptr
 NetSslSession,0x94,read_mac_secret,ptr
@@ -5092,7 +5092,7 @@ SoundArchiveSet,0x0,f_000,u32
 SoundArchiveSet,0x4,f_004,u32
 SoundArchiveSet,0x8,f_008,u32
 SoundArchiveSet,0x10,loaded_data,ptr
-SoundBgmController,0x0,player_ptr,ptr
+SoundBgmController,0x0,player_ptr,ptr<ScenePlayers>
 SoundBgmController,0x4,active_flag_maybe,u32
 SoundBgmController,0x8,stored_state,u32
 SoundBgmController,0xc,handle_a_cache_maybe,u32
@@ -5326,7 +5326,7 @@ SplTextureEntry,0x10,size_s,u16
 SplTextureEntry,0x12,size_t,u16
 SprintfBuffer,0x0,remaining,u32
 SprintfBuffer,0x4,write_ptr,ptr
-SpriteGroup,0x8,attributes,ptr
+SpriteGroup,0x8,attributes,ptr<OamEntry>
 SpriteGroup,0xc,entry_count,u8
 SpriteSlot,0x4,param_maybe,u32
 SpriteSlot,0x8,slot_index_maybe,u16
@@ -6085,7 +6085,7 @@ NetSslSession,0x7e0,current_date,u32
 NetSslSession,0x7e4,check_flags_callback,Unk021a998c_Func
 NetSslSession,0x7e8,authorities,u32
 NetSslSession,0x7ec,authority_count,u32
-NetSslSession,0x7f4,item_list,ptr
+NetSslSession,0x7f4,item_list,ptr<ItemList>
 NetSslSession,0x7f8,received_block,ptr<u8>
 NetSslSession,0x7fc,received_block_end,u32
 NetSslSession,0x800,received_block_offset,u32
@@ -6148,9 +6148,9 @@ CallQueue,0xa,write_index_maybe,u16
 CallQueue,0xc,count_maybe,u16
 CallQueue,0x10,pending_maybe,u32
 CellFileSet,0x8,cells,ptr
-CellFileSet,0xc,cell_layout,ptr
-CellFileSet,0x14,label_layout,ptr
-CellFileSet,0x18,cell_table,ptr
+CellFileSet,0xc,cell_layout,ptr<LayoutEntryTable>
+CellFileSet,0x14,label_layout,ptr<LayoutEntryTable>
+CellFileSet,0x18,cell_table,ptr<LayoutTableEntry>
 Crab,0x9c,f_09c,u32
 G2dCellAnim,0x10,speed,fx32
 G2dCharacterData,0x14,raw_data,ptr
@@ -6444,7 +6444,7 @@ DWCACConfig,0xA,ConnectType,u8
 DWCACConfig,0xB,SkipNetCheck,u8
 WifiReportArgument,0x0,Notify,s16
 WifiReportArgument,0x2,Result,s16
-WifiReportArgument,0x4,BssDesc,ptr
+WifiReportArgument,0x4,BssDesc,ptr<WMBssDesc>
 WifiReportArgument,0x8,ReportCode,s32
 ACSL,0x1,ApType,u8
 ACSL,0x2,Channel,u8
@@ -7125,7 +7125,7 @@ SocketPollEntry,0x4,Events,s16
 SocketPollEntry,0x6,Revents,u16
 SOCLiCommandPacket,0x0,Handler,SOCLiCommandHandler
 SOCLiCommandPacket,0x4,Socket,ptr<SOCLSocket>
-SOCLiCommandPacket,0x8,Response,ptr
+SOCLiCommandPacket,0x8,Response,ptr<OSMessageQueue>
 SOCLiCommandPacket,0xC,FlagMode,s8
 SOCLiCommandPacket,0xD,FlagBlock,s8
 SOCLiCommandPacket,0x10,LocalPort,u16
@@ -7133,7 +7133,7 @@ SOCLiCommandPacket,0x12,RemotePort,u16
 SOCLiCommandPacket,0x18,RemoteIpOut,ptr
 SizedBuffer,0x0,Size,s32
 SizedBuffer,0x4,Start,ptr
-CPSSoc,0x0,Thread,ptr
+CPSSoc,0x0,Thread,ptr<OSThread>
 CPSSoc,0x4,BlockType,u32
 CPSSoc,0x8,State,u8
 CPSSoc,0x9,UseHttps,u8
@@ -11474,7 +11474,7 @@ EloChangeRow,0x2,WinChange,s8
 EloChangeRow,0x3,LossChange,s8
 ScanEntryArgs,0x0,EntryIndex,u16
 ScanEntryArgs,0x4,Entry,ptr
-ScanEntryArgs,0x8,ScanBuffer,ptr
+ScanEntryArgs,0x8,ScanBuffer,ptr<WMBssDesc>
 ScanErrorArgs,0x0,ErrorCode,u16
 ScanErrorArgs,0x2,ResultCode,u16
 MPLink,0x0,Callback,MPLinkEventCallback
@@ -11654,7 +11654,7 @@ RaceHudSubScreenBgColors,0x2,Colors,RaceHudSubScreenBgColorSets
 RaceMNumberPair,0x0,CourseNumber,s32
 RaceMNumberPair,0x4,CourseCount,s32
 RaceMNumberPair,0x8,ScaleMatrix,MtxFx22
-RaceMNumberPair,0x18,CellMatrix,ptr
+RaceMNumberPair,0x18,CellMatrix,ptr<MtxFx22>
 RaceMNumberPair,0x1C,Scale,s32
 RaceMNumberPair,0x20,MatrixIndex,u16
 RaceMNumberPair,0x24,OffsetX,s32
@@ -12378,7 +12378,7 @@ RomArchiveTransfer,0x4,SendAllowed,u32
 RomArchiveTransfer,0x8,SendPending,u32
 RomArchiveTransfer,0xC,State,s32
 RomArchiveTransfer,0x18,AllocFuncArg,s32
-RomArchiveTransfer,0x1C,PendingFile,ptr
+RomArchiveTransfer,0x1C,PendingFile,ptr<FSFile>
 RomArchiveTransfer,0x20,ArchiveBlock,ptr
 RomArchiveTransfer,0x24,ArchiveBlockSize,s32
 RomArchiveTransfer,0x28,ParentPacketSize,s32
@@ -12619,7 +12619,7 @@ ConnectionWork,0x14,WmWorkBuffer,ptr
 ConnectionWork,0x18,ParentParameter,ptr
 ConnectionWork,0x1C,ScanParams,ptr
 ConnectionWork,0x20,ScanExParams,ptr
-ConnectionWork,0x24,ParentBssDesc,ptr
+ConnectionWork,0x24,ParentBssDesc,ptr<WMBssDesc>
 ConnectionWork,0x28,ScanBssDescBuffer,ptr
 ConnectionWork,0x2C,ScanExBuffer,ptr
 ConnectionWork,0x30,StartMPSendBufferSize,s32
@@ -12644,7 +12644,7 @@ ConnectionWork,0x43D,ReceivedNameMask,u8
 ConnectionWork,0x454,Flags,u16
 ConnectionWork,0x457,GroupSendMask,u8
 ConnectionWork,0x45C,PlayerRecords,PlayerRecord[8]
-ConnectionWork,0x15BC,SharingInfo,ptr
+ConnectionWork,0x15BC,SharingInfo,ptr<WMDataSharingInfo>
 ConnectionWork,0x15C0,SharingDataSet,ptr
 ConnectionWork,0x15C4,SharingSendRecord,ptr<SharingSendRecord>
 ConnectionWork,0x15C8,SharingReceiveRecords,ptr<SharingReceiveRecord>

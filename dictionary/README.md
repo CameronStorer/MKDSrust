@@ -10,7 +10,8 @@ they contain no game code or extracted assets.
 | `sdk_functions.csv`, `game_names.csv` | Refined function metadata applied by address |
 | `structs.csv`, `fields.csv` | Structure layouts and field metadata |
 | `field_uses.csv` | Evidence linking instructions to fields |
-| `globals.csv` | Global address metadata |
+| `globals.csv` | Global variables of the static image (address, name, type: `ptr<Struct>` for a pointer to a struct, `Struct` or `Struct[8]` for one stored there). Over 800 come from the decompilation's declarations (December 2026) |
+| `overlay_globals.csv` | Global variables of the overlays, by segment, since the overlays share addresses: a function sees its own overlay's (overlay 3 also overlay 0's, which runs beside it). From the decompilation's declarations |
 | `source_files.csv` | The original source files (segment, start, end, path): which address range each of the game's 1,600 files held, from the decompilation's USA layout. Used to lay out the readable Rust like the original source |
 | `declared_types.csv` | Struct-pointer parameters (r0-r3) and results as the decompilation's prototypes declare them (segment, address, register, struct, its name there). The generator types a register with it where the code shows nothing else, or a struct the declared one extends |
 | `direct_baseline.csv` | Functions generated as direct Rust in 2.2.1 (segment, entry): calls to any other function keep the check the dispatcher made there, so the game runs exactly as before |
