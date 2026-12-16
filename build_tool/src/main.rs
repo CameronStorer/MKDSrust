@@ -312,9 +312,10 @@ fn mod_command(cli: ModCli) -> Result<i32, BuildError> {
     let e = |e: Box<dyn std::error::Error + Send + Sync>| BuildError(e.to_string());
     let read_rom = |rom: &PathBuf| -> Result<Vec<u8>, BuildError> {
         let info = rom::inspect_rom(rom)?;
-        // mods are made against the USA version's files
-        if !info.reference_match || info.game_code != "AMCE" {
-            return err("Mod projects need the supported Mario Kart DS (USA, rev 0) ROM");
+        // mods are made against the USA version's files; the European version has the same files but one (a build
+        // date), so a mod made from either works on both (modpkg::europe)
+        if !info.reference_match || !matches!(info.game_code.as_str(), "AMCE" | "AMCP") {
+            return err("Mods need the supported Mario Kart DS ROM (USA or Europe, revision 0)");
         }
         Ok(std::fs::read(rom)?)
     };

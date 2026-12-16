@@ -105,6 +105,33 @@ impl Write for Output {
     }
 }
 
+/// The SHA-256 of an archive member's plain (decompressed) bytes, `path` naming it as `MemberPatch` keys do (nested
+/// archives joined by `/`); `None` when the archive has no such member or cannot be read.
+pub fn member_sha256(original: &[u8], path: &str) -> Option<String> {
+    let mut budget = MAX_EXPANDED;
+    let mut bytes = plain(original, &mut budget).ok()?;
+    let mut rest = path;
+    loop {
+        let entries = dsfiles::parse_narc_strict(&bytes).ok()?;
+        let (entry, tail) = entries.iter().find_map(|e| {
+            let name = e.name.as_deref()?;
+            match rest.strip_prefix(name) {
+                Some("") => Some((e, None)),
+                Some(t) if t.starts_with('/') => Some((e, Some(&t[1..]))),
+                _ => None,
+            }
+        })?;
+        let inner = plain(entry.data, &mut budget).ok()?;
+        match tail {
+            None => return Some(hash(&inner)),
+            Some(t) => {
+                rest = t;
+                bytes = inner;
+            }
+        }
+    }
+}
+
 pub fn apply(
     original: &[u8],
     members: &BTreeMap<String, MemberPatch>,

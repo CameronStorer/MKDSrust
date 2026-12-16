@@ -419,6 +419,10 @@ pub fn stage(
     for path in &paths {
         let original = fs.file(path).unwrap();
         if let Some(mut new) = current(&romfs, path, original, &mut report)? {
+            // made from the European version: only files it shares with the USA version, which mods are made for
+            if modpkg::europe::is_europe(rom) && !modpkg::europe::same_as_usa(path, original) {
+                return Err(format!("{path} differs between the USA and European versions, so a mod cannot change it").into());
+            }
             let mut patch = Vec::new();
             modpkg::qbsdiff::Bsdiff::new(original, &new).compare(&mut patch)?;
             // a whole .carc recompressed by another tool: the same contents spliced into the original stream
@@ -574,13 +578,17 @@ pub fn install_zip(game: &Path, rom: &[u8], archive: &Path) -> Result<String> {
     let pkg = modpkg::Package::read(archive, &retail)?;
     // Validate v3 against the same current bytes the game will see at this load-order slot.
     // Keep legacy install behavior and ordering, including disabled in-place updates.
-    if pkg
-        .manifest
-        .files
-        .values()
-        .any(|e| matches!(e, modpkg::Entry::Archive(_)))
+    // The European version always checks: a USA mod applies there only in part (modpkg::europe).
+    let europe = modpkg::europe::is_europe(rom);
+    let mut europe_notes = Vec::new();
+    if europe
+        || pkg
+            .manifest
+            .files
+            .values()
+            .any(|e| matches!(e, modpkg::Entry::Archive(_)))
     {
-        validate_archive_install(game, rom, &pkg)?;
+        europe_notes = validate_archive_install(game, rom, &pkg)?;
     }
     let id = pkg.manifest.id.clone();
     let dest = game.join("mods").join(&id);
@@ -620,18 +628,39 @@ pub fn install_zip(game: &Path, rom: &[u8], archive: &Path) -> Result<String> {
             pkg.manifest.name, pkg.manifest.version
         )
     };
+    if europe {
+        msg += if europe_notes.is_empty() {
+            " All of it applies to the European version."
+        } else {
+            " Made for the USA version; on the European version:"
+        };
+        for note in &europe_notes {
+            msg += &format!(" {note}.");
+        }
+    }
     if !pkg.warnings.is_empty() {
         msg += &format!(" Notes: {}", pkg.warnings.join("; "));
     }
     Ok(msg)
 }
 
-fn validate_archive_install(game: &Path, rom: &[u8], pkg: &modpkg::Package) -> Result<()> {
+/// Stage `pkg` over the enabled mods before it, as the game will. On the European version the mods are first
+/// adapted to its files; returns what the adaptation left out or carried over for `pkg`.
+fn validate_archive_install(game: &Path, rom: &[u8], pkg: &modpkg::Package) -> Result<Vec<String>> {
     let fs = crate::rom::NitroFs::parse(rom)?;
     let originals: modpkg::overlay::Files = fs
         .paths()
         .map(|p| (p.into(), fs.file(p).unwrap().to_vec()))
         .collect();
+    let europe = modpkg::europe::is_europe(rom);
+    let adapt = |m: &modpkg::Manifest| {
+        if europe {
+            let a = modpkg::europe::adapt(m, &originals);
+            (a.manifest, a.notes)
+        } else {
+            (m.clone(), Vec::new())
+        }
+    };
     let mut current = originals.clone();
     let enabled = modpkg::enabled(game);
     let all = modpkg::installed(game);
@@ -666,15 +695,23 @@ fn validate_archive_install(game: &Path, rom: &[u8], pkg: &modpkg::Package) -> R
                 return Err("Mod escapes mods directory".into());
             }
             let payloads = modpkg::overlay::read_payloads(&root, m)?;
-            modpkg::overlay::stage(m, &payloads, &originals, &current, None)
+            modpkg::overlay::stage(&adapt(m).0, &payloads, &originals, &current, None)
         })();
         if let Ok(changes) = result {
             current.extend(changes);
             applied.push(m.clone());
         }
     }
-    modpkg::overlay::stage(&pkg.manifest, &pkg.contents, &originals, &current, None)?;
-    Ok(())
+    let (manifest, notes) = adapt(&pkg.manifest);
+    if manifest.files.is_empty() && !pkg.manifest.files.is_empty() {
+        return Err(format!(
+            "None of this mod's changes apply to the European version (it was made for the USA version): {}",
+            notes.join("; ")
+        )
+        .into());
+    }
+    modpkg::overlay::stage(&manifest, &pkg.contents, &originals, &current, None)?;
+    Ok(notes)
 }
 
 /// Remove an installed mod folder and its load-order entries (no-op when absent).
