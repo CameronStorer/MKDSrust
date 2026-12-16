@@ -14,6 +14,7 @@ they contain no game code or extracted assets.
 | `overlay_globals.csv` | Global variables of the overlays, by segment, since the overlays share addresses: a function sees its own overlay's (overlay 3 also overlay 0's, which runs beside it). From the decompilation's declarations |
 | `source_files.csv` | The original source files (segment, start, end, path): which address range each of the game's 1,600 files held, from the decompilation's USA layout. Used to lay out the readable Rust like the original source |
 | `declared_types.csv` | Struct-pointer parameters (r0-r3) and results as the decompilation's prototypes declare them (segment, address, register, struct, its name there). The generator types a register with it where the code shows nothing else, or a struct the declared one extends |
+| `online_functions.csv` | The online area's functions (segment, address, the name that put them there): online code stays outside the readable-source work, so the generator never makes these direct. A fixed list, so renaming a function does not move it |
 | `direct_baseline.csv` | Functions generated as direct Rust in 2.2.1 (segment, entry): calls to any other function keep the check the dispatcher made there, so the game runs exactly as before |
 
 Research methods, maintenance scripts and technical notes live in the

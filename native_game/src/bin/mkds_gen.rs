@@ -1049,6 +1049,9 @@ struct Layout {
     /// Global variables by (segment for overlay data, else none; address): their accessor name in the `globals`
     /// module (unique) and the access their type implies.
     global_vars: HashMap<(Option<String>, u32), (String, Option<ir::Access>)>,
+    /// The online area's functions (`online_functions.csv`, by segment and address): outside the readable-source
+    /// work, so never direct. `None` without the table (then the names decide, see [`area_of`]).
+    online: Option<HashSet<(String, u32)>>,
 }
 static LAYOUT: std::sync::OnceLock<Layout> = std::sync::OnceLock::new();
 
@@ -1202,6 +1205,8 @@ fn load_layout(dir: &Path) -> Layout {
         }
         l.ov_globals.insert(key, n.clone());
     }
+    let online: HashSet<(String, u32)> = rows("online_functions.csv").iter().filter_map(|r| Some((r.first()?.trim().to_string(), hex(r.get(1)?)? & !1))).collect();
+    l.online = (!online.is_empty()).then_some(online);
     // accessor names: the variable's name in snake case; one taken by another variable gets the address
     let mut typed: BTreeMap<(Option<String>, u32), (String, String)> = BTreeMap::new();
     for r in rows("globals.csv") {
@@ -2508,8 +2513,12 @@ fn run() -> Result<ExitCode, String> {
                     if let Some(x) = x { x.escape = Some("thread-context reachability (full spill)"); }
                     continue;
                 }
-                let net = CALL_NAMES.get().and_then(|n| n.get(&(jobs[i].0.clone(), jobs[i].1.entry & !1)))
-                    .is_some_and(|n| area_of(n, false) == "net");
+                let key = (jobs[i].0.clone(), jobs[i].1.entry & !1);
+                let net = match LAYOUT.get().and_then(|l| l.online.as_ref()) {
+                    // a fixed list: renaming a function never moves it in or out
+                    Some(set) => set.contains(&key),
+                    None => CALL_NAMES.get().and_then(|n| n.get(&key)).is_some_and(|n| area_of(n, false) == "net"),
+                };
                 if net && !poll_before_entries[boundary_pass].contains(&i) {
                     if let Some(x) = x { x.escape = Some("online area (out of scope)"); }
                 }
