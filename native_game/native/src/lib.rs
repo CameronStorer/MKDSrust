@@ -1027,8 +1027,12 @@ fn emulate(
                                     stats.parity_ok += 1;
                                 }
                             }
-                            w.present(done.frame);
-                            stats.presented += 1;
+                            // Backing out of the DS's Wi-Fi setup (the WFC Settings button): the WFC menu stays on
+                            // screen until the game is back on it, so its setup page never flashes up (at most 3 s).
+                            if !(w.wfc_setup.load(Ordering::Acquire) == 2 && wfc_leave < 180) {
+                                w.present(done.frame);
+                                stats.presented += 1;
+                            }
                         }
                     }
                     // Checked every frame, not only when a frame goes to the render worker: a busy worker can skip
