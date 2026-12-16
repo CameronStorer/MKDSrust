@@ -2157,6 +2157,9 @@ struct Typed {
     ret: Option<String>,
     /// Every function called with a constant target.
     callees: BTreeSet<u32>,
+    /// Pointers loaded from a field of a typed value that are typed themselves: (struct, field offset, struct the
+    /// loaded pointer is).
+    field_ptrs: Vec<(String, u32, String)>,
 }
 
 /// The types the last [`emit_t1_full`] found, for whole-program propagation.
@@ -2172,6 +2175,8 @@ pub struct Types {
     pub own_ret: Option<String>,
     /// Every function it calls with a constant target.
     pub callees: BTreeSet<u32>,
+    /// What pointers loaded from struct fields point to: (struct, field offset, struct).
+    pub field_ptrs: Vec<(String, u32, String)>,
 }
 
 thread_local! {
@@ -2641,7 +2646,15 @@ fn infer_fields(blocks: &BTreeMap<u32, Block>, order: &[u32], preds: &BTreeMap<u
         _ => None,
     };
     let callees = call_rets.iter().map(|&(t, _)| t & !1).collect();
-    Typed { fields: map, regs, args, calls, ret, callees }
+    let mut field_ptrs = Vec::new();
+    for (d, from) in &loads {
+        if let Err((g, off)) = source(from, &mut parent) {
+            if let (Some(w), Some(t)) = (winner.get(&g), winner.get(&find(&mut parent, *d))) {
+                field_ptrs.push((w.clone(), off, t.clone()));
+            }
+        }
+    }
+    Typed { fields: map, regs, args, calls, ret, callees, field_ptrs }
 }
 
 /// Local names for the struct-typed registers: the struct's module name (`kart`), numbered when
@@ -3260,7 +3273,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         Some(o) => (o.args, o.ret),
         None => (typed.args.clone(), typed.ret.clone()),
     };
-    LAST_TYPES.with(|t| *t.borrow_mut() = Types { args: typed.args.clone(), calls: typed.calls.clone(), own_args, own_ret, callees: typed.callees.clone() });
+    LAST_TYPES.with(|t| *t.borrow_mut() = Types { args: typed.args.clone(), calls: typed.calls.clone(), own_args, own_ret, callees: typed.callees.clone(), field_ptrs: typed.field_ptrs.clone() });
     ir::take_field_uses();
     let mut body = String::new();
     let local_flags = ctx.local_flags;

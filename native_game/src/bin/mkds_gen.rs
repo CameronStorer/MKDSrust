@@ -1550,6 +1550,13 @@ fn ret_hint(entry: u32) -> Option<String> {
     RET_HINTS.read().unwrap().as_ref()?.get(&(entry & !1)).cloned()
 }
 
+/// What untyped pointer fields point to, as the code agrees (see the type rounds): (struct, offset) -> struct.
+static FIELD_HINTS: std::sync::RwLock<Option<HashMap<(String, u32), String>>> = std::sync::RwLock::new(None);
+
+fn field_hint(st: &str, off: u32) -> Option<String> {
+    FIELD_HINTS.read().unwrap().as_ref()?.get(&(st.to_string(), off)).cloned()
+}
+
 /// The agreed argument types (see the type rounds), for the callers: what they pass.
 static PARAM_HINTS: std::sync::RwLock<Option<HashMap<(u32, u8), String>>> = std::sync::RwLock::new(None);
 
@@ -1573,7 +1580,7 @@ fn with_notes9<T>(segment: &str, entry: u32, k: impl FnOnce(&raise_emit::Notes) 
         param_of: &param_hint,
         ret_of: &ret_hint,
         global_points: &|a| global_fact(segment, a, |l| l.points_global.get(&a), |l| &l.ov_points),
-        field_points: &|st, off| LAYOUT.get()?.points_field.get(&(st.to_string(), off)).cloned(),
+        field_points: &|st, off| LAYOUT.get()?.points_field.get(&(st.to_string(), off)).cloned().or_else(|| field_hint(st, off)),
         structs_with: &|off| LAYOUT.get().and_then(|l| l.by_offset.get(&off).cloned()).unwrap_or_default(),
         density: &|st| LAYOUT.get().and_then(|l| l.density.get(st).copied()).unwrap_or(1.0),
         global: &|a| global_fact(segment, a, |l| l.globals.get(&a), |l| &l.ov_globals),
@@ -2271,7 +2278,11 @@ fn run() -> Result<ExitCode, String> {
                 let _ = raise_emit::take_dump();
                 raise_emit::take_types()
             });
-            for ((_, f, _, _), raise_emit::Types { calls, own_args, own_ret, callees, .. }) in jobs.iter().zip(found) {
+            let mut field_seen: HashMap<(String, u32), HashMap<String, BTreeSet<u32>>> = HashMap::new();
+            for ((_, f, _, _), raise_emit::Types { calls, own_args, own_ret, callees, field_ptrs, .. }) in jobs.iter().zip(found) {
+                for (w, off, t) in field_ptrs {
+                    field_seen.entry((w, off)).or_default().entry(t).or_default().insert(f.entry & !1);
+                }
                 if let Some(st) = own_ret {
                     rets.entry(f.entry & !1).or_default().insert(st);
                 }
@@ -2343,6 +2354,20 @@ fn run() -> Result<ExitCode, String> {
             // a round that agrees with the last one ends the rounds: the next would emit the same and find the same
             let settled = PARAM_HINTS.read().unwrap().as_ref() == Some(&hints) && RET_HINTS.read().unwrap().as_ref() == Some(&ret_hints);
             // the same agreed types go to the callers (what they pass) and to the function itself
+            // a pointer field the dictionary leaves untyped points to what every function loading it agrees on, when
+            // two or more do (a field the dictionary gives a narrower type is no pointer)
+            let field_hints: HashMap<(String, u32), String> = field_seen.into_iter().filter_map(|(k, m)| {
+                let l = LAYOUT.get()?;
+                if l.points_field.contains_key(&k) { return None; }
+                if let Some((_, ty)) = l.fields.get(&k) {
+                    if primary_access(ty).is_some_and(|a| a != ir::Access::U32) { return None; }
+                }
+                let mut it = m.into_iter();
+                let (st, who) = it.next()?;
+                (it.next().is_none() && who.len() >= 2).then_some((k, st))
+            }).collect();
+            eprintln!("mkds_gen: type round {round}: {} pointer fields typed by their uses", field_hints.len());
+            *FIELD_HINTS.write().unwrap() = Some(field_hints);
             *PARAM_HINTS.write().unwrap() = Some(hints.clone());
             *ARG_HINTS.write().unwrap() = Some(hints);
             *RET_HINTS.write().unwrap() = Some(ret_hints);
