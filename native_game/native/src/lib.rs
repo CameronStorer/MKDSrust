@@ -492,6 +492,11 @@ fn run_internal(
     if options.mods.iter().any(|m| m == "couch") && !options.mods.iter().any(|m| m == "widescreen") {
         options.mods.push("widescreen".into());
     }
+    // The console language (F10 > System): the firmware's user settings carry it, which the game reads once.
+    if std::env::var_os("MKDS_LANGUAGE").is_none() {
+        // SAFETY: before any other thread exists (as in `switch_on_mods`).
+        unsafe { std::env::set_var("MKDS_LANGUAGE", settings.language.code().to_string()) };
+    }
     if let (Some(ip), None) = (settings.wfc_dns, std::env::var_os("MKDS_WFC_DNS")) {
         // SAFETY: before any other thread exists (as in `switch_on_mods`).
         unsafe { std::env::set_var("MKDS_WFC_DNS", ip.to_string()) };

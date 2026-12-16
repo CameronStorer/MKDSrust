@@ -58,6 +58,7 @@ pub struct Menu {
     /// System tab: what TestSave and Accuracy were when this run started.
     started_test_save: bool,
     started_accuracy: bool,
+    started_language: mkds_builder::settings::Language,
     /// Until the F10 menu has been opened once: a hint at the top of the window for the first seconds of a start.
     hint_until: Option<Instant>,
     /// The online server field as typed (F10 > Mods); `settings.wfc_dns` follows it when it is valid.
@@ -576,6 +577,7 @@ impl Menu {
             save_summary: None,
             started_test_save: display.settings.test_save,
             started_accuracy: display.settings.accuracy,
+            started_language: display.settings.language,
             pad_events: Vec::new(),
             wfc_dns_text: settings.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default(),
             wfc_popup: false,
@@ -1247,6 +1249,19 @@ impl Menu {
             }
             _ => {
                 ui.heading("System");
+                egui::ComboBox::from_label("Console language")
+                    .selected_text(self.settings.language.native_name())
+                    .show_ui(ui, |ui| {
+                        for l in mkds_builder::settings::Language::ALL {
+                            ui.selectable_value(&mut self.settings.language, l, l.native_name());
+                        }
+                    })
+                    .response
+                    .on_hover_text("The DS's own language setting. The European version of the game shows its text in English, French, German, Spanish or Italian by it; the USA version is English only.");
+                if self.settings.language != self.started_language {
+                    ui.colored_label(egui::Color32::YELLOW, "Applies the next time you start the game.");
+                }
+                ui.separator();
                 ui.checkbox(&mut self.settings.verbose, "Verbose performance logging");
                 ui.checkbox(&mut self.settings.accuracy, "Exact DS hardware timing (slower; built-in mods off)")
                     .on_hover_text("For comparing with a DS when something looks wrong. Applies the next time you start the game.");
@@ -1378,6 +1393,7 @@ mod tests {
             save_summary: None,
             started_test_save: false,
             started_accuracy: false,
+            started_language: Default::default(),
             hint_until: None,
             wfc_dns_text: String::new(),
             wfc_popup: false,

@@ -93,6 +93,9 @@ pub struct Settings {
     pub player_order: Vec<String>,
     /// A Joy-Con (L) and a Joy-Con (R) together play as one controller; `false`: each is its own, held sideways.
     pub joycon_pairs: bool,
+    /// The console language the game is told (the DS's own setting). The European version shows its text in English,
+    /// French, German, Spanish or Italian by it; the USA version is English only. Applied at the next start.
+    pub language: Language,
 }
 
 impl Default for Settings {
@@ -122,6 +125,7 @@ impl Default for Settings {
             wfc_dns: None,
             player_order: vec!["auto".into(); 4],
             joycon_pairs: true,
+            language: Language::English,
         }
     }
 }
@@ -147,6 +151,51 @@ impl TouchControls {
     /// Whether the buttons show, given whether a touch screen has been used in this session.
     pub fn shown(self, touched: bool) -> bool {
         match self { TouchControls::On => true, TouchControls::Off => false, TouchControls::Auto => cfg!(target_os = "android") || touched }
+    }
+}
+
+/// The DS console's language setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Language {
+    Japanese,
+    #[default]
+    English,
+    French,
+    German,
+    Italian,
+    Spanish,
+}
+
+impl Language {
+    pub const ALL: [Language; 6] = [Language::English, Language::French, Language::German, Language::Spanish, Language::Italian, Language::Japanese];
+    pub fn name(self) -> &'static str {
+        match self {
+            Language::Japanese => "Japanese", Language::English => "English", Language::French => "French",
+            Language::German => "German", Language::Italian => "Italian", Language::Spanish => "Spanish",
+        }
+    }
+    /// The language in the game's own words, for menus.
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Language::Japanese => "日本語 (Japanese)", Language::English => "English", Language::French => "Français",
+            Language::German => "Deutsch", Language::Italian => "Italiano", Language::Spanish => "Español",
+        }
+    }
+    /// The number the DS firmware stores (user settings, offset 0x64, bits 0-2).
+    pub fn code(self) -> u8 {
+        match self {
+            Language::Japanese => 0, Language::English => 1, Language::French => 2,
+            Language::German => 3, Language::Italian => 4, Language::Spanish => 5,
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        let v = value.trim();
+        Self::ALL.into_iter().find(|l| l.name().eq_ignore_ascii_case(v) || l.native_name().eq_ignore_ascii_case(v))
+            .or_else(|| match v.to_ascii_lowercase().as_str() {
+                "en" => Some(Language::English), "fr" => Some(Language::French), "de" => Some(Language::German),
+                "es" => Some(Language::Spanish), "it" => Some(Language::Italian), "ja" | "jp" => Some(Language::Japanese),
+                _ => None,
+            })
     }
 }
 
@@ -338,6 +387,7 @@ impl Settings {
                     s.player_order = order;
                 }
                 "joyconpairs" => s.joycon_pairs = yes_no(value).ok_or_else(|| bad("JoyConPairs must be Yes or No"))?,
+                "language" => s.language = Language::parse(value).ok_or_else(|| bad("Language must be English, French, German, Spanish, Italian or Japanese"))?,
                 _ => {},
             }
         }
@@ -429,10 +479,13 @@ impl Settings {
              # Split screen, players 1-4: Auto (the next to press a button), Keyboard or a controller (F10 > Controller).\n\
              PlayerOrder = {}\n\
              # A Joy-Con (L) and (R) together as one controller (No: each plays alone, held sideways).\n\
-             JoyConPairs = {}\n",
+             JoyConPairs = {}\n\
+             # The console language: English, French, German, Spanish or Italian with the European version of the\n\
+             # game (the USA version is English only). Applied the next time the game starts.\n\
+             Language = {}\n",
             yn(self.vsync), yn(self.single_screen), yn(self.swap_screens), self.gap, self.window_size,
             yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose), yn(self.display_sync), yn(self.test_save), yn(self.achievement_popups), yn(self.accuracy),
-            self.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default(), self.player_order.join(", "), yn(self.joycon_pairs));
+            self.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default(), self.player_order.join(", "), yn(self.joycon_pairs), self.language.name());
         text += &format!(
             "# On-screen DS buttons for touch screens: Auto (Android always, elsewhere after the first touch), On or Off.
              # Touching the bottom DS screen is always the stylus. Size 50-200 %, opacity 10-100 %.
@@ -557,6 +610,19 @@ mod tests {
         assert_eq!(Settings::parse("Scale = auto").unwrap().scale, None);
         assert_eq!(Settings::default().scale, None, "the default is the sharpest that fits the window");
         assert_eq!(Settings::parse("").unwrap(), Settings::default(), "an empty file means the defaults");
+    }
+
+    #[test]
+    fn language_round_trips() {
+        assert_eq!(Settings::default().language, Language::English);
+        for l in Language::ALL {
+            let s = Settings { language: l, ..Settings::default() };
+            assert_eq!(Settings::parse(&s.to_text()).unwrap().language, l);
+        }
+        assert_eq!(Settings::parse("Language = français").unwrap().language, Language::French);
+        assert_eq!(Settings::parse("Language = de").unwrap().language, Language::German);
+        assert!(Settings::parse("Language = Klingon").is_err());
+        assert_eq!(Language::Spanish.code(), 5);
     }
 
     #[test]
