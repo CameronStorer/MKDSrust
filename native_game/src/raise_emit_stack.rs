@@ -30,6 +30,9 @@ pub fn set_stack_args(map: Option<HashMap<u32, u32>>) {
 static REASONS: std::sync::Mutex<BTreeMap<u32, Result<usize, &'static str>>> = std::sync::Mutex::new(BTreeMap::new());
 
 fn no<T>(entry: u32, why: &'static str) -> Option<T> {
+    if std::env::var_os("MKDS_STACK_DEBUG").is_some() {
+        eprintln!("stack-locals {entry:#X}: {why}");
+    }
     REASONS.lock().unwrap().insert(entry, Err(why));
     None
 }
@@ -191,14 +194,34 @@ fn frame(blocks: &BTreeMap<u32, Block>, order: &[u32], entry: u32, switches: &BT
         let mut sp = match sp_in.get(&b) { Some(&x) => x, None => return Err("block reached with unknown sp") };
         let blk = &blocks[&b];
         let mut left = false;
+        // a conditional sp change that later instructions under the same condition leave from (`addne sp, sp, #8`
+        // then `popne {r4, pc}`): (condition, sp when it does not run, sp when it does)
+        let mut pending: Option<((u8, Option<E>), i64, i64)> = None;
         for (i, ins) in blk.insts.iter().enumerate() {
             let always = ins.cond == 14 && ins.guard.is_none();
+            // the condition: its code, which reads the CPU flags (a folded guard may print the same compare through
+            // the flag locals); a guard alone when there is no code
+            let key = (ins.cond, if ins.cond == 14 { ins.guard.clone() } else { None });
+            if let Some((k, _, taken)) = &pending {
+                if always {
+                    return Err("conditional sp change (then unconditional)");
+                }
+                if *k != key {
+                    if std::env::var_os("MKDS_STACK_DEBUG").is_some() { eprintln!("stack-locals chain {:#X}: {:?} vs {:?}", ins.addr, k, key); }
+                    return Err("conditional sp change (another condition)");
+                }
+                if let Some(w) = ins.stmts.iter().find(|s| writes_flags(s)) {
+                    if std::env::var_os("MKDS_STACK_DEBUG").is_some() { eprintln!("stack-locals flags {:#X}: {w:?}", ins.addr); }
+                    return Err("conditional sp change (flags)");
+                }
+                sp = *taken;
+            }
             if let Some(g) = &ins.guard {
                 if !scan.expr(g, sp) {
                     return Err("sp used in a guard");
                 }
             }
-            let start = sp;
+            let start = pending.as_ref().map_or(sp, |p| p.1);
             let mut ins_exits = false;
             for (j, s) in ins.stmts.iter().enumerate() {
                 let mut after = None;
@@ -292,16 +315,25 @@ fn frame(blocks: &BTreeMap<u32, Block>, order: &[u32], entry: u32, switches: &BT
                 }
                 ins_exits |= leaves;
             }
-            if !always && sp != start {
-                // a conditional instruction that moves sp must leave the function when it runs
-                if !ins_exits {
-                    return Err("conditional sp change");
+            if !always && (sp != start || pending.is_some()) {
+                // a conditional instruction that moves sp must leave the function when it runs, or be followed by
+                // ones under the same condition that do
+                if ins_exits {
+                    pending = None;
+                } else {
+                    if ins.stmts.iter().any(writes_flags) {
+                        return Err("conditional sp change (sets flags)");
+                    }
+                    pending = Some((key, start, sp));
                 }
                 sp = start;
             }
             if always && ins_exits {
                 left = true;
             }
+        }
+        if pending.is_some() {
+            return Err("conditional sp change (block ends)");
         }
         if left {
             continue;
@@ -338,7 +370,17 @@ pub(super) fn to_locals(blocks: &mut BTreeMap<u32, Block>, order: &[u32], preds:
         .filter(|&k| calls.iter().all(|&(s, n)| !(s <= k && k < s + n)))
         .collect();
     if slots.is_empty() {
-        return no(entry, "no slot to take");
+        let frame: Vec<i64> = scan.words.iter().copied().filter(|&k| k < 0).collect();
+        if frame.is_empty() {
+            return no(entry, "no frame words");
+        }
+        if frame.iter().all(|&k| (k..k + 4).any(|x| scan.bad.contains(&x))) {
+            return no(entry, "frame words also accessed in part");
+        }
+        if std::env::var_os("MKDS_STACK_DEBUG").is_some() {
+            eprintln!("stack-locals args {entry:#X}: words {frame:?} calls {calls:?}");
+        }
+        return no(entry, "frame words are callees' stack arguments");
     }
     let deepest = points.iter().map(|p| p.sp.min(p.after.unwrap_or(p.sp))).min().unwrap_or(0);
     let names: BTreeMap<i64, String> = slots.iter().map(|&k| (k, format!("local_{:x}", k - deepest))).collect();
@@ -488,6 +530,23 @@ pub(super) fn to_locals(blocks: &mut BTreeMap<u32, Block>, order: &[u32], preds:
     let names = slots.iter().map(|k| (index[k] as i64, names[k].clone())).collect();
     REASONS.lock().unwrap().insert(entry, Ok(slots.len()));
     Some(Plan { names })
+}
+
+/// The statement changes the flags a later instruction's condition reads: a compare (into the flag locals `fa`, `fb`,
+/// `fz` too) or a flag set from anything but those locals (which only copies the flags into the CPU).
+fn writes_flags(s: &S) -> bool {
+    fn from_locals(e: &E) -> bool {
+        match e {
+            E::Tmp(ir::Tmp::Fa | ir::Tmp::Fb | ir::Tmp::Fz) | E::Const(_) | E::Lit(_) | E::Hex(_) | E::ConstDec(_) | E::Bool(_) => true,
+            E::Bin(_, a, b) | E::Cmp(_, _, a, b) => from_locals(a) && from_locals(b),
+            E::Not(a) | E::Msb(a) | E::Lsb(a) | E::Bit(a, _) | E::BoolU32(a) => from_locals(a),
+            _ => false,
+        }
+    }
+    matches!(s, S::SetFlag(_, e) if !from_locals(e))
+        || matches!(s, S::SetNz(_) | S::Let(ir::Tmp::Fa | ir::Tmp::Fb | ir::Tmp::Fz, _))
+        || matches!(s, S::Do(E::Call(H::Subs | H::Adds, a)) if !a[1..].iter().all(from_locals))
+        || matches!(s, S::Do(E::Call(H::Adcs | H::Sbcs | H::MulLong | H::HalfMul | H::Qalu | H::Msr | H::Swi, _)))
 }
 
 /// `sp + o`, masked as a word access is.
