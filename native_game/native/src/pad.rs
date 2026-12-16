@@ -60,7 +60,12 @@ impl Pads {
         if buttons.is_empty() {
             return false;
         }
-        g.gamepads().filter(|(_, pad)| plays(pad, g)).any(|(_, pad)| buttons.iter().any(|&b| held_at(PAD[b], |x| pad.is_pressed(x), |a| pad.value(a), deadzone)))
+        let mut playing = g.gamepads().filter(|(_, pad)| plays(pad, g)).peekable();
+        #[cfg(windows)]
+        if playing.peek().is_none() {
+            return xinput::pads().iter().any(|(_, p)| buttons.iter().any(|&b| p.held(b, deadzone)));
+        }
+        playing.any(|(_, pad)| buttons.iter().any(|&b| held_at(PAD[b], |x| pad.is_pressed(x), |a| pad.value(a), deadzone)))
     }
     /// Split screen: the keyboard is one of the shared devices (see [`shared_poll`]), not every player's.
     pub fn shared(&self) -> bool { self.shared }
@@ -104,12 +109,17 @@ fn plays(pad: &gilrs::Gamepad<'_>, g: &Gilrs) -> bool {
     keep(known(pad), steam_raw(pad.vendor_id(), pad.product_id()), other_known, other_any)
 }
 
-/// A Steam Controller's own USB or wireless-dongle device (not Steam Input's virtual pad, not a Steam Deck).
+/// Valve's own controller hardware: the Steam Controller (2015: USB, dongle, Bluetooth), the 2026 Steam Controller
+/// (USB, Bluetooth, its dongles) and the Steam Deck. Not Steam Input's virtual pad (0x11ff), which plays.
 fn steam_raw(vendor: Option<u16>, product: Option<u16>) -> bool {
-    vendor == Some(0x28de) && matches!(product, Some(0x1102 | 0x1142))
+    vendor == Some(0x28de) && product.is_some_and(|p| p != 0x11ff)
 }
 
+/// Whether a pad plays. Valve hardware speaks its own protocol, which only Steam (or Linux's hid-steam driver)
+/// reads; on Windows its raw device reads as random presses, so it never plays there: Steam Input's virtual pad,
+/// or [`xinput`] when the game only sees that, carries it (#16). Elsewhere it plays when nothing else can.
 fn keep(known: bool, steam_raw: bool, other_known: bool, other_any: bool) -> bool {
+    if steam_raw && cfg!(windows) { return false; }
     !(steam_raw && other_any) && (known || !other_known)
 }
 
@@ -216,7 +226,7 @@ pub(crate) fn shared_poll(host: &crate::window::HostLink) {
     // Player slots: the ones fixed in F10 > Controller (`PlayerOrder`) first; the rest go to devices in the order
     // they first press a button, so an idle virtual pad (Steam Input, DS4Windows and the like) never takes a
     // player's place, and its mirror of a real pad never claims one (#15). The keyboard is a device like the pads.
-    let mut claimed: Vec<String> = Vec::new();
+    let mut joiner: Joiner<String> = Joiner::new();
     let mut previous = Vec::new();
     while host.is_open() && !host.finished() {
         while g.next_event().is_some() {}
@@ -228,13 +238,18 @@ pub(crate) fn shared_poll(host: &crate::window::HostLink) {
             buttons: PAD.iter().map(|&name| held_at(name, |b| p.is_pressed(b), |a| p.value(a), 0.5)).collect(),
             x: p.value(Axis::LeftStickX), y: p.value(Axis::LeftStickY) })).collect();
         pads.sort_by_key(|(id, _, _)| usize::from(*id));
-        let mut devices = devices_from(pads.into_iter().map(|(_, guid, p)| (guid, p)).collect(), pairs, keyboard(host, &controls));
+        #[allow(unused_mut)]
+        let mut pads: Vec<(String, SharedPad)> = pads.into_iter().map(|(_, guid, p)| (guid, p)).collect();
+        #[cfg(windows)]
+        if pads.is_empty() { pads = xinput::pads().into_iter().map(|(slot, p)| (format!("xinput{slot}"), p)).collect(); }
+        let mut devices = devices_from(pads, pairs, keyboard(host, &controls));
         *DEVICES.lock().unwrap() = devices.iter().map(|d| DeviceInfo { key: d.key.clone(), name: d.pad.name.clone(), pressing: d.pad.buttons.iter().any(|&b| b) }).collect();
         // The keyboard plays with player 1, as without split screen, unless F10 > Controller gives it a player.
         if !keyboard_placed(&order) { devices.retain(|d| d.key != "keyboard"); }
         let held: Vec<_> = devices.iter().map(|d| (d.key.clone(), d.pad.buttons.clone())).collect();
-        claim(&mut claimed, &held);
-        let slots = assign(&order, &claimed, &devices.iter().map(|d| d.key.clone()).collect::<Vec<_>>());
+        let fixed: Vec<String> = order.iter().filter(|o| *o != "auto").cloned().collect();
+        joiner.poll(&held, &fixed);
+        let slots = assign(&order, &joiner.order, &devices.iter().map(|d| d.key.clone()).collect::<Vec<_>>());
         let mut states: Vec<Option<SharedPad>> = Vec::new();
         let mut devices: Vec<Option<Device>> = devices.into_iter().map(Some).collect();
         for key in &slots {
@@ -366,17 +381,87 @@ fn assign(order: &[String], claimed: &[String], connected: &[String]) -> Vec<Opt
     slots
 }
 
-/// Gives the next player slot to each device that presses a button, in order. A device pressing exactly what an
-/// already-claimed one holds is its mirror (a virtual copy of the same pad) and claims nothing.
-fn claim<K: Clone + PartialEq>(order: &mut Vec<K>, held: &[(K, Vec<bool>)]) {
-    for (id, buttons) in held {
-        if order.contains(id) || !buttons.iter().any(|&b| b) {
-            continue;
+/// How many polls (4 ms apart) a press may lead or trail its twin's and still be the same press: 100 ms.
+const TWIN_WINDOW: u64 = 25;
+
+/// Gives the next player slot to each device that presses a button, in order, and keeps mirrors out (#15).
+///
+/// A mirror is a second device for one physical pad: DS4Windows' virtual Xbox pad next to the PS4 pad it copies when
+/// HidHide is off, Steam Input's pad next to the real one, and so on. Its presses start within [`TWIN_WINDOW`] of
+/// its twin's, which a second player's presses almost never do. So a device that starts pressing waits out that
+/// window before it joins: if another player's device (or an earlier newcomer) started a press holding the same
+/// button inside the window, it is that device's mirror and joins never. A mirror that later starts a press while its
+/// twin holds nothing, and its twin starts none around it, was a second player after all and is let go.
+struct Joiner<K> {
+    /// Devices in the order they joined.
+    order: Vec<K>,
+    /// `(mirror, twin, the poll it started a press of its own)`.
+    mirrors: Vec<(K, K, Option<u64>)>,
+    /// Newcomers waiting out the window: the device and the poll its press started.
+    pending: Vec<(K, u64)>,
+    /// Each device's last held buttons and the poll its last new button went down.
+    last: Vec<(K, Vec<bool>, Option<u64>)>,
+    tick: u64,
+}
+
+impl<K: Clone + PartialEq> Joiner<K> {
+    fn new() -> Self { Joiner { order: Vec::new(), mirrors: Vec::new(), pending: Vec::new(), last: Vec::new(), tick: 0 } }
+
+    /// One poll: `held` is every connected device's buttons, `fixed` the devices F10 > Controller gives a player.
+    fn poll(&mut self, held: &[(K, Vec<bool>)], fixed: &[K]) {
+        self.tick += 1;
+        let t = self.tick;
+        // Who started holding a new button this poll.
+        for (k, b) in held {
+            match self.last.iter_mut().find(|(lk, _, _)| lk == k) {
+                Some((_, prev, rise)) => {
+                    if b.iter().zip(prev.iter()).any(|(&now, &was)| now && !was) { *rise = Some(t); }
+                    *prev = b.clone();
+                }
+                None => self.last.push((k.clone(), b.clone(), b.iter().any(|&x| x).then_some(t))),
+            }
         }
-        let mirror = held.iter().any(|(other, b)| order.contains(other) && b == buttons);
-        if !mirror {
-            order.push(id.clone());
+        self.last.retain(|(k, _, _)| held.iter().any(|(h, _)| h == k));
+        let rise = |k: &K| self.last.iter().find(|(lk, _, _)| lk == k).and_then(|(_, _, r)| *r);
+        let near = |a: Option<u64>, b: u64| a.is_some_and(|a| a.abs_diff(b) <= TWIN_WINDOW);
+        let holds = |k: &K| held.iter().find(|(h, _)| h == k).map(|(_, b)| b.clone()).unwrap_or_default();
+        let shares = |a: &[bool], b: &[bool]| a.iter().zip(b).any(|(&x, &y)| x && y);
+        // A mirror that starts a press while its twin holds nothing is a suspect; if its twin starts no press
+        // within the window either, it is a player of its own.
+        for (m, twin, suspect) in self.mirrors.iter_mut() {
+            if rise(m) == Some(t) && !holds(twin).iter().any(|&x| x) { *suspect = Some(t); }
+            if let Some(r) = *suspect {
+                if near(rise(twin), r) { *suspect = None; }
+            }
         }
+        self.mirrors.retain(|(_, _, suspect)| !suspect.is_some_and(|r| t >= r + TWIN_WINDOW));
+        // Newcomers: devices pressing that have not joined, are no mirror and are not waiting yet.
+        for (k, b) in held {
+            let known = self.order.contains(k) || fixed.contains(k) || self.mirrors.iter().any(|(m, _, _)| m == k) || self.pending.iter().any(|(p, _)| p == k);
+            if !known && b.iter().any(|&x| x) { self.pending.push((k.clone(), rise(k).unwrap_or(t))); }
+        }
+        // A newcomer twins with a player's device, or with a newcomer ahead of it, that started holding a shared
+        // button inside its window.
+        let mut i = 0;
+        while i < self.pending.len() {
+            let (k, r) = self.pending[i].clone();
+            let mine = holds(&k);
+            let players = self.order.iter().chain(fixed.iter()).filter(|o| **o != k);
+            let ahead = self.pending[..i].iter().map(|(p, _)| p);
+            let twin = players.chain(ahead).find(|o| near(rise(o), r) && (shares(&mine, &holds(o)) || mine == holds(o))).cloned();
+            if let Some(twin) = twin {
+                self.pending.remove(i);
+                self.mirrors.push((k, twin, None));
+            } else if t >= r + TWIN_WINDOW {
+                self.pending.remove(i);
+                self.order.push(k);
+            } else {
+                i += 1;
+            }
+        }
+        // Gone devices: a mirror whose twin left becomes a device like any other.
+        self.mirrors.retain(|(m, tw, _)| held.iter().any(|(h, _)| h == m) && held.iter().any(|(h, _)| h == tw));
+        self.pending.retain(|(p, _)| held.iter().any(|(h, _)| h == p));
     }
 }
 
@@ -387,10 +472,12 @@ mod plays_tests {
     #[test]
     fn steam_controller_and_unknown_pads() {
         assert!(steam_raw(Some(0x28de), Some(0x1142)) && !steam_raw(Some(0x28de), Some(0x11ff)) && !steam_raw(Some(0x045e), Some(0x028e)));
+        // The 2026 Steam Controller, wired and through its dongle.
+        assert!(steam_raw(Some(0x28de), Some(0x1302)) && steam_raw(Some(0x28de), Some(0x1304)));
         // Steam's virtual Xbox pad is there: the raw Steam Controller is left out.
         assert!(!keep(false, true, true, true));
-        // Alone, it still plays (better than nothing).
-        assert!(keep(false, true, false, false));
+        // Alone, it plays on Linux (hid-steam gives it a real layout), never on Windows (random presses).
+        assert_eq!(keep(false, true, false, false), !cfg!(windows));
         // A pad with unknown buttons next to a known one is left out; alone it plays.
         assert!(!keep(false, false, true, true));
         assert!(keep(false, false, false, false));
@@ -450,21 +537,58 @@ mod order_tests {
 
 #[cfg(test)]
 mod claim_tests {
-    use super::claim;
+    use super::{Joiner, TWIN_WINDOW};
+
+    fn run(j: &mut Joiner<u32>, polls: u64, held: &[(u32, Vec<bool>)]) {
+        for _ in 0..polls { j.poll(held, &[]); }
+    }
 
     #[test]
     fn controllers_join_in_the_order_they_press_and_mirrors_never_do() {
+        let (a, b, none) = (vec![true, false], vec![false, true], vec![false, false]);
+        let mut j = Joiner::new();
+        // An idle virtual pad first in the system's list, the real pad pressing A: it joins once the window is over.
+        run(&mut j, TWIN_WINDOW + 1, &[(0, none.clone()), (1, a.clone())]);
+        assert_eq!(j.order, [1]);
+        run(&mut j, 5, &[(0, none.clone()), (1, none.clone())]);
+        // The virtual copy of pad 1 mirrors its next press a few milliseconds late: no slot, now or later.
+        j.poll(&[(0, none.clone()), (1, a.clone())], &[]);
+        run(&mut j, 2, &[(0, a.clone()), (1, a.clone())]);
+        run(&mut j, 3 * TWIN_WINDOW, &[(0, a.clone()), (1, a.clone())]);
+        // Even when the copy reads a slightly different stick, it stays out.
+        run(&mut j, 3 * TWIN_WINDOW, &[(0, vec![true, true]), (1, a.clone())]);
+        assert_eq!(j.order, [1]);
+        // A second real pad pressing on its own joins as player 2.
+        run(&mut j, 5, &[(0, none.clone()), (1, none.clone()), (2, none.clone())]);
+        run(&mut j, TWIN_WINDOW + 1, &[(0, none.clone()), (1, none.clone()), (2, b.clone())]);
+        assert_eq!(j.order, [1, 2]);
+    }
+
+    #[test]
+    fn a_pad_and_its_copy_pressing_first_together_give_one_player() {
         let (a, none) = (vec![true, false], vec![false, false]);
-        let mut order = Vec::new();
-        // An idle virtual pad first in the system's list, the real pad pressing A.
-        claim(&mut order, &[(0, none.clone()), (1, a.clone())]);
-        assert_eq!(order, [1]);
-        // The virtual copy of pad 1 mirrors its press: no slot.
-        claim(&mut order, &[(0, a.clone()), (1, a.clone())]);
-        assert_eq!(order, [1]);
-        // A second real pad pressing something else joins as player 2.
-        claim(&mut order, &[(0, none.clone()), (1, none.clone()), (2, vec![false, true])]);
-        assert_eq!(order, [1, 2]);
+        let mut j = Joiner::new();
+        // The virtual copy is listed first and its press lands in the same poll: whichever is first joins.
+        run(&mut j, 2 * TWIN_WINDOW, &[(5, a.clone()), (6, a.clone())]);
+        assert_eq!(j.order, [5]);
+        // The copy leading by a few polls changes nothing.
+        let mut j = Joiner::new();
+        run(&mut j, 3, &[(5, none.clone()), (6, a.clone())]);
+        run(&mut j, 2 * TWIN_WINDOW, &[(5, a.clone()), (6, a.clone())]);
+        assert_eq!(j.order.len(), 1);
+    }
+
+    #[test]
+    fn two_players_pressing_together_still_both_join() {
+        let (a, none) = (vec![true, false], vec![false, false]);
+        let mut j = Joiner::new();
+        // Both press A at the same moment: the second is taken for a copy at first...
+        run(&mut j, 2 * TWIN_WINDOW, &[(1, a.clone()), (2, a.clone())]);
+        assert_eq!(j.order, [1]);
+        // ...until it presses on its own, and joins one window later.
+        run(&mut j, 5, &[(1, none.clone()), (2, none.clone())]);
+        run(&mut j, 2 * TWIN_WINDOW + 2, &[(1, none.clone()), (2, a.clone())]);
+        assert_eq!(j.order, [1, 2]);
     }
 }
 
@@ -622,5 +746,92 @@ mod steam_joydev {
         }
         SHARED.lock().unwrap().clear();
         true
+    }
+}
+
+/// XInput, read directly, for when Windows.Gaming.Input shows the game no pad that can play while XInput has one.
+/// That is the case with Steam Input on some setups: Steam hooks XInput reliably, so its virtual pad for a Steam
+/// Controller shows there even when Windows.Gaming.Input only shows the raw controller (#16). Only used while no
+/// other pad plays, so a pad never counts twice.
+#[cfg(windows)]
+mod xinput {
+    use super::{held_at, SharedPad, PAD};
+    use gilrs::{Axis, Button};
+    use std::ffi::c_void;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct Gamepad { buttons: u16, left_trigger: u8, right_trigger: u8, lx: i16, ly: i16, rx: i16, ry: i16 }
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct State { packet: u32, pad: Gamepad }
+    type GetState = unsafe extern "system" fn(u32, *mut State) -> u32;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LoadLibraryA(name: *const u8) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+    }
+
+    struct Reader { get: Option<GetState>, connected: [bool; 4], probed: Option<Instant> }
+    static READER: Mutex<Option<Reader>> = Mutex::new(None);
+
+    fn load() -> Option<GetState> {
+        for dll in [&b"xinput1_4.dll\0"[..], b"xinput1_3.dll\0", b"xinput9_1_0.dll\0"] {
+            // SAFETY: plain Win32 calls with NUL-terminated names; XInputGetState has this signature in every
+            // XInput DLL.
+            unsafe {
+                let m = LoadLibraryA(dll.as_ptr());
+                if m.is_null() { continue; }
+                let f = GetProcAddress(m, b"XInputGetState\0".as_ptr());
+                if !f.is_null() { return Some(std::mem::transmute::<*mut c_void, GetState>(f)); }
+            }
+        }
+        None
+    }
+
+    /// Whether an XInput pad button (by its gilrs name) is held.
+    fn pressed(p: &Gamepad, b: Button) -> bool {
+        let bit = match b {
+            Button::DPadUp => 0x0001, Button::DPadDown => 0x0002, Button::DPadLeft => 0x0004, Button::DPadRight => 0x0008,
+            Button::Start => 0x0010, Button::Select => 0x0020, Button::LeftThumb => 0x0040, Button::RightThumb => 0x0080,
+            Button::LeftTrigger => 0x0100, Button::RightTrigger => 0x0200,
+            Button::South => 0x1000, Button::East => 0x2000, Button::West => 0x4000, Button::North => 0x8000,
+            Button::LeftTrigger2 => return p.left_trigger > 30,
+            Button::RightTrigger2 => return p.right_trigger > 30,
+            _ => return false,
+        };
+        p.buttons & bit != 0
+    }
+
+    fn axis(p: &Gamepad, a: Axis) -> f32 {
+        let v = match a { Axis::LeftStickX => p.lx, Axis::LeftStickY => p.ly, Axis::RightStickX => p.rx, Axis::RightStickY => p.ry, _ => 0 };
+        (v as f32 / 32767.0).clamp(-1.0, 1.0)
+    }
+
+    /// The connected XInput pads, by slot. Empty slots are asked again once a second: asking an empty slot can
+    /// take a millisecond.
+    pub(super) fn pads() -> Vec<(usize, SharedPad)> {
+        let mut guard = READER.lock().unwrap();
+        let r = guard.get_or_insert_with(|| Reader { get: load(), connected: [false; 4], probed: None });
+        let Some(get) = r.get else { return Vec::new() };
+        let probe = r.probed.is_none_or(|t| t.elapsed() > Duration::from_secs(1));
+        if probe { r.probed = Some(Instant::now()); }
+        let mut out = Vec::new();
+        for slot in 0..4 {
+            if !r.connected[slot] && !probe { continue; }
+            let mut s = State::default();
+            // SAFETY: `s` is a valid XINPUT_STATE for the call to fill.
+            let was = r.connected[slot];
+            r.connected[slot] = unsafe { get(slot as u32, &mut s) } == 0;
+            if !r.connected[slot] { continue; }
+            if !was { eprintln!("Controller: XInput controller {} (Windows.Gaming.Input shows no pad that plays)", slot + 1); }
+            let p = s.pad;
+            let buttons = PAD.iter().map(|&n| held_at(n, |b| pressed(&p, b), |a| axis(&p, a), 0.5)).collect();
+            out.push((slot, SharedPad { name: format!("XInput controller {}", slot + 1), buttons, x: axis(&p, Axis::LeftStickX), y: axis(&p, Axis::LeftStickY) }));
+        }
+        out
     }
 }
