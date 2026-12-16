@@ -2726,6 +2726,84 @@ fn constant_tails(insts: &mut [ir::Ins], f: &Func, thumb: u32, block: u32, fallb
     }
 }
 
+/// Memory addresses `base + reg` where `reg` holds, wherever the access runs, a small constant set earlier in the same
+/// block become `base + constant`: the same address, so the access reads as a field of what `base` points to. Only
+/// unconditional plain register writes of constants are followed; any other write of the register, or a statement
+/// that calls out (which may change any register), forgets it. Constants that look like addresses are left alone
+/// (`table + index` is not a field).
+fn const_offsets(insts: &mut [ir::Ins]) {
+    fn has_call(e: &E) -> bool {
+        match e {
+            // a word load is no call
+            E::Call(H::Ldr, a) => a.iter().any(has_call),
+            E::Call(..) => true,
+            E::Bin(_, a, b) | E::Cmp(_, _, a, b) => has_call(a) || has_call(b),
+            E::Load { addr, .. } => has_call(addr),
+            E::Not(a) | E::Shl(a, _) | E::Lsr(a, _) | E::Asr(a, _) | E::Ror(a, _) | E::Rrx(a) | E::Bit(a, _) | E::Msb(a) | E::Lsb(a) | E::BoolU32(a) | E::Clz(a) | E::Iw(a) => has_call(a),
+            _ => false,
+        }
+    }
+    fn fix(a: &mut E, known: &HashMap<u8, u32>) {
+        match a {
+            E::Bin(ir::Bin::And, x, k) if matches!(**k, E::Not(_)) => fix(x, known),
+            E::Bin(ir::Bin::Add, x, y) => {
+                if let (E::Reg(r), E::Reg(i)) = (&**x, &**y) {
+                    if *r < 13 && !known.contains_key(r) {
+                        if let Some(&v) = known.get(i) {
+                            **y = E::Const(v);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    fn fix_e(e: &mut E, known: &HashMap<u8, u32>) {
+        match e {
+            E::Load { addr, .. } => {
+                fix(addr, known);
+                fix_e(addr, known);
+            }
+            E::Call(H::Ldr, a) if a.len() == 2 => {
+                fix(&mut a[1], known);
+                fix_e(&mut a[1], known);
+            }
+            E::Bin(_, a, b) | E::Cmp(_, _, a, b) => {
+                fix_e(a, known);
+                fix_e(b, known);
+            }
+            E::Not(a) | E::Shl(a, _) | E::Lsr(a, _) | E::Asr(a, _) | E::Ror(a, _) | E::Rrx(a) | E::Bit(a, _) | E::Msb(a) | E::Lsb(a) | E::BoolU32(a) | E::Clz(a) | E::Iw(a) => fix_e(a, known),
+            _ => {}
+        }
+    }
+    let mut known: HashMap<u8, u32> = HashMap::new();
+    for ins in insts {
+        let always = ins.cond == 14 && ins.guard.is_none();
+        for s in &mut ins.stmts {
+            match s {
+                S::Store { addr, val, .. } if !has_call(addr) && !has_call(val) => {
+                    fix(addr, &known);
+                    fix_e(addr, &known);
+                    fix_e(val, &known);
+                }
+                S::SetReg(r, e) if !has_call(e) => {
+                    fix_e(e, &known);
+                    match e {
+                        E::Const(v) if always && *v < 0x1_0000 => {
+                            known.insert(*r, *v);
+                        }
+                        _ => {
+                            known.remove(r);
+                        }
+                    }
+                }
+                S::Let(_, e) | S::SetFlag(_, e) | S::SetNz(e) if !has_call(e) => fix_e(e, &known),
+                _ => known.clear(),
+            }
+        }
+    }
+}
+
 /// [`emit_t1_annotated`] with the translation's budget cost model.
 pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost: Cost) -> Result<String, Reason> {
     let names = notes.call;
@@ -2835,6 +2913,14 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
     } else {
         Vec::new()
     };
+    // a constant offset held in a register (Thumb `movs r4, #0x5DC` then `ldr r0, [r3, r4]`) reads as `r3 + 0x5DC`
+    if cost.is_none() && crate::lift::timing_native() {
+        for b in &order {
+            if let Some(blk) = blocks.get_mut(b) {
+                const_offsets(&mut blk.insts);
+            }
+        }
+    }
     let slot_decl = if slot_names.is_empty() {
         String::new()
     } else {
