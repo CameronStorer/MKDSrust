@@ -21,5 +21,7 @@ Research methods, maintenance scripts and technical notes live in the
 
 ## Credits
 Many function names, and later struct and signature facts, come from the
-[tylzars/mkds](https://github.com/tylzars/mkds) matching decompilation (MIT, Tyler Zars and RonyxDumb). Only names, types, layouts and source-file boundaries are used; no code from it is included. Over 1,400 names that were still placeholders (an address, `getter`, `thunk`, `maybe`) were replaced by its names in December 2026. Rows taken from it say
-so in their notes. In December 2026 its struct layouts were imported too: 76 of its structs are aliases of ours (their fields fill offsets we had no name for), 837 more came in under their own names (139 as subtypes of the struct they embed, such as `Balloon` of `MapObj`), marked `tylzars/mkds layout`, along with `declared_types.csv`.
+[tylzars/mkds](https://github.com/tylzars/mkds) matching decompilation (MIT, Tyler Zars and RonyxDumb). Only names, types, layouts and source-file boundaries are used; no code from it is included. Over 1,400 names that were still placeholders (an address, `getter`, `thunk`, `maybe`) were replaced by its names in December 2026. Later in December 2026 its names replaced our
+remaining guessed names too (9,910 functions, and 170 we had not named), except the 12 we had confirmed and the 74
+that our own code refers to by name; game names are written in snake case (`UpdateKeyInput` as `update_key_input`),
+library names as they are (`OS_GetTick`). Rows taken from it say so in their notes. In December 2026 its struct layouts were imported too: 76 of its structs are aliases of ours (their fields fill offsets we had no name for), 837 more came in under their own names (139 as subtypes of the struct they embed, such as `Balloon` of `MapObj`), marked `tylzars/mkds layout`, along with `declared_types.csv`.
