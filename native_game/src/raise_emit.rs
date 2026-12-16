@@ -22,6 +22,9 @@ pub(crate) mod flag_locals;
 
 #[path = "raise_emit_poll.rs"]
 mod poll_direct;
+
+#[path = "raise_emit_stack.rs"]
+mod stack_locals;
 pub use poll_direct::{enabled as poll_direct_enabled, set_irq_preserved as set_poll_irq_preserved};
 
 pub fn flag_locals_enabled() -> bool { flag_locals::enabled() }
@@ -283,7 +286,12 @@ pub struct Facts {
     pub call_live: Vec<(u32, u16)>,
     /// Registers a call to this function may change (see [`set_clobbers`]).
     pub clobbers: u16,
+    /// The bytes above its entry sp it uses (its stack arguments), when its stack use is known (see
+    /// [`set_stack_args`]).
+    pub stack_args: Option<u32>,
 }
+
+pub use stack_locals::{set_stack_args, take_stats as take_stack_stats};
 
 /// Typed signatures (native builds, on by default, `MKDS_TYPED_SIG=0` opts out): a printing change only.
 /// Parameters and results print as `Ptr<Struct>` / `Fx32` where the type rounds or the field types say so,
@@ -2809,6 +2817,19 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
             preds.get_mut(&s).unwrap().push(b);
         }
     }
+    // stack slots as named locals (no-spill emission with suspending polls only: every way out goes through the
+    // write-backs, and nothing unwinds past them)
+    let stack_args = stack_locals::stack_args(&blocks, &order, f.entry, &switches);
+    let slot_names: Vec<String> = if cost.is_none() && crate::lift::timing_native() && nospill_enabled() && poll_direct_enabled() && stack_locals::enabled() {
+        stack_locals::to_locals(&mut blocks, &order, &preds, f.entry, &switches).map_or(Vec::new(), |p| p.names.into_values().collect())
+    } else {
+        Vec::new()
+    };
+    let slot_decl = if slot_names.is_empty() {
+        String::new()
+    } else {
+        format!("    let ({}) = ({});\n", slot_names.iter().map(|n| format!("mut {n}")).collect::<Vec<_>>().join(", "), slot_names.iter().map(|_| "0u32").collect::<Vec<_>>().join(", "))
+    };
     // dominators (Cooper, Harvey, Kennedy)
     let mut idom: BTreeMap<u32, u32> = BTreeMap::new();
     idom.insert(f.entry, f.entry);
@@ -3071,7 +3092,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         // The BIOS stub preserves volatile values, but a handler must not consume
         // them as implicit interrupted-function arguments when they remain local.
         if poll_direct_enabled() && entry_live(0, false) & VOLATILE != 0 { irq_preserved = 0; }
-        LAST_FACTS.with(|x| *x.borrow_mut() = Some(Facts { escape, calls, live_in, written: rets, preserved, boundary_params, irq_preserved, polls: has_poll, cpu: true, call_live, clobbers: potential & !own_keep.unwrap_or(0), ..Facts::default() }));
+        LAST_FACTS.with(|x| *x.borrow_mut() = Some(Facts { escape, calls, live_in, written: rets, preserved, boundary_params, irq_preserved, polls: has_poll, cpu: true, call_live, clobbers: potential & !own_keep.unwrap_or(0), stack_args, ..Facts::default() }));
         if let Some(o) = &own {
             // the signature handed in must cover what this emission found (mkds_gen iterates to a fixed point)
             if o.params & live_in != live_in || o.rets & rets != rets {
@@ -3138,6 +3159,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
     let flag_plan = if own.is_some() && flag_locals::enabled() { flag_locals::for_function(&blocks, f.entry, &order, &live, &sf, has_poll) } else { None };
     let mut ctx = Ctx { local_flags: flag_plan.is_some(), blocks: &blocks, rpo, idom, merge, header, children, names, notes, switches: &switches, fields: typed.fields, budget_flags, native_timing: cost.is_none() && crate::lift::timing_native(), nospill, selfn: own.is_some(), tail_fallback, dirty: body_written, live_after, ins: std::cell::Cell::new(0) };
     ir::set_reg_names(reg_names);
+    ir::set_slot_names(slot_names.clone());
     let (own_args, own_ret) = match own_typed {
         Some(o) => (o.args, o.ret),
         None => (typed.args.clone(), typed.ret.clone()),
@@ -3236,6 +3258,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
             }
             let _ = writeln!(d, "    let ({}) = ({});", v.iter().map(|x| format!("mut {x}")).collect::<Vec<_>>().join(", "), v.iter().map(|_| "0u32").collect::<Vec<_>>().join(", "));
         }
+        d.push_str(&slot_decl);
         let flag_init = flag_plan.map_or(String::new(), |(input, _)| flag_locals::init(input));
         let flag_exit = flag_plan.map_or(String::new(), |(_, output)| flag_locals::sync(output, false));
         if !flag_init.is_empty() { let _ = writeln!(d, "    {flag_init}"); }
@@ -3319,6 +3342,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         }
         let _ = writeln!(s, "    f_{id}(c, m, x)\n}}");
         ir::set_reg_names(Default::default());
+        ir::set_slot_names(Vec::new());
         return Ok(s);
     }
     let _ = writeln!(s, "#[allow(non_snake_case, unused_variables, unused_assignments, unused_mut, unreachable_code, unused_parens, unused_braces, unused_macros, unused_labels, clippy::all)]");
@@ -3345,6 +3369,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         }
         let _ = writeln!(s, "    let ({}) = ({});", v.iter().map(|x| format!("mut {}", x.0)).collect::<Vec<_>>().join(", "), v.iter().map(|x| x.1).collect::<Vec<_>>().join(", "));
     }
+    s.push_str(&slot_decl);
     let spill: String = written.iter().filter(|&&i| i < 15).map(|&i| format!("c.r[{i}] = {}; ", ir::reg_name(i))).collect();
     let reload: String = all.iter().map(|&i| format!("{} = c.r[{i}]; ", ir::reg_name(i))).collect();
     let _ = writeln!(s, "    macro_rules! spill {{ () => {{ {spill}}} }}");
@@ -3366,6 +3391,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
     s.push_str(&body);
     s.push_str("}\n");
     ir::set_reg_names(Default::default());
+    ir::set_slot_names(Vec::new());
     Ok(s)
 }
 

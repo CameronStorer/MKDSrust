@@ -2306,6 +2306,16 @@ fn run() -> Result<ExitCode, String> {
         poll_selected = poll_requested;
         let context_paths = if poll_requested {
             let initial: Vec<_> = par_map(jobs.len(), |i| { let (seg, f, id, src) = &jobs[i]; emit_facts(seg, f, id, src) });
+            // stack-slot locals: the stack arguments each function reads, so its callers keep only those in memory
+            // (overlays share addresses: the most any function at an address uses, unknown if any is unknown)
+            let mut stack_args: HashMap<u32, Option<u32>> = HashMap::new();
+            for ((_, f, _, _), x) in jobs.iter().zip(&initial) {
+                let n = x.as_ref().and_then(|x| x.stack_args);
+                let e = stack_args.entry(f.entry & !1).or_insert(n);
+                *e = match (*e, n) { (Some(a), Some(b)) => Some(a.max(b)), _ => None };
+            }
+            raise_emit::set_stack_args(Some(stack_args.into_iter().filter_map(|(k, v)| Some((k, v?))).collect()));
+            let _ = raise_emit::take_stack_stats();
             let paths = poll_context_paths(&jobs, &initial);
             // experiment: functions that can reach a thread switch become direct too (each guest thread runs
             // in its own fiber, which keeps their Rust frames across the switch); the switch code itself stays
@@ -3266,6 +3276,10 @@ edition = \"2024\"
     });
     if lift::timing_native() {
         report["timing"] = json!("native"); // Block 5.4: ARM9 code without the instruction budget
+    }
+    let (why, functions, slots) = raise_emit::take_stack_stats();
+    if functions > 0 || !why.is_empty() {
+        eprintln!("mkds_gen: stack-slot locals: {slots} slots in {functions} functions; the others by reason {why:?}");
     }
     put(args.out.join(MARKER), &serde_json::to_string_pretty(&report).unwrap())?;
     println!(

@@ -35,17 +35,22 @@ pub enum Tmp {
     Fa,
     Fb,
     Fz,
+    /// A stack slot held in a function-wide local (`local_14`), by its index in [`set_slot_names`].
+    Slot(u16),
 }
 
 impl Tmp {
     /// Assigned to a function-wide local (`fa = ...`) instead of bound with `let`.
     pub fn is_local(self) -> bool {
-        matches!(self, Tmp::Fa | Tmp::Fb | Tmp::Fz)
+        matches!(self, Tmp::Fa | Tmp::Fb | Tmp::Fz | Tmp::Slot(_))
     }
 }
 
 impl Tmp {
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> std::borrow::Cow<'static, str> {
+        if let Tmp::Slot(i) = self {
+            return SLOT_NAMES.with(|n| n.borrow().get(i as usize).cloned()).unwrap_or_else(|| format!("slot_{i}")).into();
+        }
         match self {
             Tmp::X => "x",
             Tmp::Sc => "sc",
@@ -62,7 +67,9 @@ impl Tmp {
             Tmp::Fa => "fa",
             Tmp::Fb => "fb",
             Tmp::Fz => "fz",
+            Tmp::Slot(_) => unreachable!(),
         }
+        .into()
     }
 }
 
@@ -644,6 +651,8 @@ thread_local! {
     static FIELDS: std::cell::RefCell<std::collections::HashMap<(u8, u32), (FieldRef, u32)>> = std::cell::RefCell::new(Default::default());
     /// Per-function local names replacing `r4` etc. (registers holding one struct pointer).
     static REG_NAMES: std::cell::RefCell<std::collections::HashMap<u8, String>> = std::cell::RefCell::new(Default::default());
+    /// Per-function names of the stack slots held in locals ([`Tmp::Slot`]).
+    static SLOT_NAMES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Registers known, at the statement being printed, to hold another register plus a constant
     /// (`r0 = kart + 0x200` earlier in the block, `kart` unchanged since): register -> (source, constant).
     static BASES: std::cell::RefCell<std::collections::HashMap<u8, (u8, u32)>> = std::cell::RefCell::new(Default::default());
@@ -756,6 +765,11 @@ pub fn set_bases(bases: std::collections::HashMap<u8, (u8, u32)>) {
     BASES.with(|b| *b.borrow_mut() = bases);
 }
 
+/// Sets the names of the function's stack-slot locals, by [`Tmp::Slot`] index (empty after the function).
+pub fn set_slot_names(names: Vec<String>) {
+    SLOT_NAMES.with(|n| *n.borrow_mut() = names);
+}
+
 /// Sets the local names of renamed registers for the function being printed (empty: `r0`..).
 pub fn set_reg_names(names: std::collections::HashMap<u8, String>) {
     REG_NAMES.with(|r| *r.borrow_mut() = names);
@@ -865,7 +879,7 @@ fn expr(out: &mut String, e: &E) {
         E::Bool(v) => {
             let _ = write!(out, "{v}");
         }
-        E::Tmp(t) => out.push_str(t.name()),
+        E::Tmp(t) => out.push_str(&t.name()),
         E::Flag(f) => out.push_str(flag(*f)),
         E::Cond(cc) => out.push_str(cond_expr(*cc)),
         E::Spsr => out.push_str("c.spsr"),
