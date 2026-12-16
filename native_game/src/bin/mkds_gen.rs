@@ -1041,6 +1041,11 @@ struct Layout {
     declared: HashMap<(u32, u8), String>,
     /// Function entry -> the struct its r0 result points to, as declared.
     declared_ret: HashMap<u32, String>,
+    /// Overlay data (`overlay_globals.csv`): the overlays share addresses, so these are by (segment, address): its
+    /// name, the struct a pointer stored there points to, the struct stored there itself.
+    ov_globals: HashMap<(String, u32), String>,
+    ov_points: HashMap<(String, u32), String>,
+    ov_is: HashMap<(String, u32), String>,
 }
 static LAYOUT: std::sync::OnceLock<Layout> = std::sync::OnceLock::new();
 
@@ -1181,7 +1186,41 @@ fn load_layout(dir: &Path) -> Layout {
             l.globals.insert(a, n.clone());
         }
     }
+    for r in rows("overlay_globals.csv") {
+        let (Some(seg), Some(a), Some(n)) = (r.first(), r.get(1).and_then(|a| hex(a)), r.get(2)) else { continue };
+        let key = (seg.trim().to_string(), a);
+        if let Some(p) = r.get(3).and_then(|t| pointee(t)).filter(|p| known.contains(p)) {
+            l.ov_points.insert(key.clone(), p);
+        } else if let Some(t) = r.get(3) {
+            let base = canon(t.trim().trim_matches('"').split('[').next().unwrap_or(""));
+            if known.contains(&base) {
+                l.ov_is.insert(key.clone(), base);
+            }
+        }
+        l.ov_globals.insert(key, n.clone());
+    }
     l
+}
+
+/// The overlays whose data the code of `segment` addresses: its own, and overlay 0's for overlay 3, which runs beside
+/// it (the decompilation's relocations: overlay 3 points into overlay 0, overlays 0 and 1 only into themselves and the
+/// static image). The static image reaches several overlays at the same addresses, so none.
+fn overlays_seen(segment: &str) -> &'static [&'static str] {
+    match segment {
+        "ov9_000" => &["ov9_000"],
+        "ov9_001" => &["ov9_001"],
+        "ov9_003" => &["ov9_003", "ov9_000"],
+        _ => &[],
+    }
+}
+
+/// A fact about the global at `a` as the code of `segment` sees it: the static image's, else an overlay's.
+fn global_fact(segment: &str, a: u32, stat: impl Fn(&Layout) -> Option<&String>, ov: impl Fn(&Layout) -> &HashMap<(String, u32), String>) -> Option<String> {
+    let l = LAYOUT.get()?;
+    if let Some(v) = stat(l) {
+        return Some(v.clone());
+    }
+    overlays_seen(segment).iter().find_map(|s| ov(l).get(&(s.to_string(), a)).cloned())
 }
 
 /// The field if the function at `entry` is known to access exactly one named field at `off`.
@@ -1443,10 +1482,6 @@ fn layout_crate(used: &BTreeSet<(ir::FieldRef, ir::Access)>) -> String {
     s
 }
 
-fn global_name(a: u32) -> Option<String> {
-    LAYOUT.get()?.globals.get(&a).cloned()
-}
-
 /// Rounds of whole-program type propagation (each passes argument types one call level further).
 const TYPE_ROUNDS: usize = 5;
 
@@ -1486,12 +1521,12 @@ fn with_notes9<T>(segment: &str, entry: u32, k: impl FnOnce(&raise_emit::Notes) 
         },
         param_of: &param_hint,
         ret_of: &ret_hint,
-        global_points: &|a| LAYOUT.get()?.points_global.get(&a).cloned(),
+        global_points: &|a| global_fact(segment, a, |l| l.points_global.get(&a), |l| &l.ov_points),
         field_points: &|st, off| LAYOUT.get()?.points_field.get(&(st.to_string(), off)).cloned(),
         structs_with: &|off| LAYOUT.get().and_then(|l| l.by_offset.get(&off).cloned()).unwrap_or_default(),
         density: &|st| LAYOUT.get().and_then(|l| l.density.get(st).copied()).unwrap_or(1.0),
-        global: &global_name,
-        global_is: &|a| LAYOUT.get()?.is_global.get(&a).cloned(),
+        global: &|a| global_fact(segment, a, |l| l.globals.get(&a), |l| &l.ov_globals),
+        global_is: &|a| global_fact(segment, a, |l| l.is_global.get(&a), |l| &l.ov_is),
     })
 }
 
