@@ -1,6 +1,9 @@
 struct Vertex { pos: vec4<f32>, color: vec4<f32>, uv: vec4<f32> }
 struct Triangle { edges: array<vec4<f32>, 3>, a: Vertex, b: Vertex, c: Vertex, flags: vec4<u32> }
-struct Frame { clear: vec4<f32>, scale: u32, tiles_x: u32, pad1: u32, pad2: u32 }
+struct Frame {
+    clear: vec4<f32>, scale: u32, tiles_x: u32, fog_mode: u32, fog_offset: u32,
+    fog_color: vec4<f32>, fog_table: array<vec4<u32>, 2>, clear_depth: f32, pad1: u32, pad2: u32, pad3: u32,
+}
 @group(0) @binding(0) var<storage, read> triangles: array<Triangle>;
 @group(0) @binding(1) var<storage, read> bins: array<u32>;
 @group(0) @binding(2) var texels: texture_2d_array<u32>;
@@ -28,6 +31,20 @@ fn replacement_axis(v: i32, wrapped: u32, sub: u32, size: u32, factor: u32, repe
     if repeat && flip && m >= i32(size) { part = factor - 1u - part; }
     return wrapped * factor + part;
 }
+fn fog_entry(i: u32) -> u32 {
+    let n = min(i, 31u);
+    return (frame.fog_table[n / 16u][(n / 4u) % 4u] >> ((n % 4u) * 8u)) & 127u;
+}
+// The fog density 0-128 at a 24-bit depth (the same rule as recomp::raster::Fog::density).
+fn fog_density(depth24: f32) -> u32 {
+    let depth = u32(clamp(depth24, 0.0, 16777215.0)) >> 9u;
+    var x = 0u;
+    if depth >= frame.fog_offset { x = (depth - frame.fog_offset) << ((frame.fog_mode >> 8u) & 15u); }
+    let id = min(x >> 10u, 31u);
+    let frac = select(x & 1023u, 0u, (x >> 10u) >= 31u);
+    let d = (fog_entry(id) * (1024u - frac) + fog_entry(id + 1u) * frac) >> 10u;
+    return select(d, 128u, d >= 127u);
+}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let pixel = (vec2<f32>(gid.xy) + 0.5) / f32(frame.scale);
@@ -38,6 +55,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var translucent_id = 255u;
     var stencil = false;
     var epoch = 0u;
+    var fogged = (frame.fog_mode & 4u) != 0u;
+    var fog_depth = frame.clear_depth * 16777216.0;
+    let w_buffer = (frame.fog_mode & 8u) != 0u;
     for (var index = bins[tile]; index < bins[tile + 1u]; index++) {
         let tri = triangles[bins[index]];
         let attr = tri.flags.x;
@@ -79,11 +99,20 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             translucent_id = id;
             if color.a != 0.0 { rgb = rgb * alpha + color.rgb * (1.0 - alpha); }
             color = floor(clamp(vec4<f32>(rgb, alpha + color.a * (1.0 - alpha)), vec4<f32>(0.0), vec4<f32>(1.0)) * 255.0 + 0.5) / 255.0;
-            if (attr & (1u << 11u)) != 0u { depth = z; }
+            if (attr & (1u << 11u)) != 0u { depth = z; fog_depth = select(z * 16777216.0, 1.0 / iw, w_buffer); }
+            fogged = fogged && (attr & 0x8000u) != 0u;
         } else {
             color = floor(clamp(vec4<f32>(rgb, 1.0), vec4<f32>(0.0), vec4<f32>(1.0)) * 255.0 + 0.5) / 255.0;
             depth = z; opaque_id = id; translucent_id = 255u;
+            fogged = (attr & 0x8000u) != 0u;
+            fog_depth = select(z * 16777216.0, 1.0 / iw, w_buffer);
         }
+    }
+    if (frame.fog_mode & 1u) != 0u && fogged {
+        let f = f32(fog_density(fog_depth)) / 128.0;
+        var fog = mix(color, frame.fog_color, f);
+        if (frame.fog_mode & 2u) != 0u { fog = vec4<f32>(color.rgb, fog.a); }
+        color = floor(fog * 255.0 + 0.5) / 255.0;
     }
     textureStore(output, vec2<i32>(gid.xy), color);
 }

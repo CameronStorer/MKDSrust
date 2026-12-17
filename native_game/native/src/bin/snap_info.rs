@@ -24,11 +24,13 @@ fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let path = args.next().ok_or("usage: snap_info <file.mksnap> [--polys] [--render OUT.ppm [--only A-B] [--skip A-B]]")?;
     let mut sprites = false;
+    let mut fog = false;
     let (mut polys, mut render, mut only, mut skip, mut order, mut pixel) = (false, None, None, None, None, None);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--polys" => polys = true,
             "--sprites" => sprites = true,
+            "--fog" => fog = true,
             "--pixel" => pixel = Some(range(args.next().map(|v| v.replace(',', "-")))?),
             "--order" => order = Some(args.next().and_then(|v| v.parse::<u32>().ok()).ok_or("--order needs a number")?),
             "--render" => render = Some(args.next().ok_or("--render needs a file")?),
@@ -56,6 +58,21 @@ fn run() -> Result<(), String> {
         snap.viewport,
         snap.polys.len()
     );
+    if fog {
+        let cnt = r16(0x60);
+        println!(
+            "fog: enabled {} alpha-only {} shift {} color {:08x} offset {:04x} table {:?} swap {:x} fog polys {}/{}",
+            cnt >> 7 & 1,
+            cnt >> 6 & 1,
+            cnt >> 8 & 15,
+            r32(0x358),
+            r16(0x35c) & 0x7fff,
+            &io[0x360..0x380],
+            io[0x540],
+            snap.polys.iter().filter(|p| p.attr >> 15 & 1 != 0).count(),
+            snap.polys.len()
+        );
+    }
     if sprites {
         println!("racer list: {}", mkds_native::arrange::racer_list(&snap.io, &snap.oam));
         println!("title cut: {}", mkds_native::arrange::title_cut(&snap.io, &snap.oam));

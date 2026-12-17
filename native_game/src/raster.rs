@@ -7,8 +7,9 @@
 //! depth buffer (less-than, or equal-within-tolerance when the polygon asks, with translucent polygons
 //! writing depth only when flagged), shadow-volume masks and polygon-ID rejection. Lighting is
 //! applied by the geometry engine; toon shading is resolved into vertex colours before rasterizing
-//! ([`crate::gx::resolve_toon`]). Not modelled: highlight shading, wireframe (alpha 0) polygons, fog,
-//! edge marking, anti-aliasing, per-pixel translucent sort order. Documented console behaviour only.
+//! ([`crate::gx::resolve_toon`]). Fog is applied afterwards by depth ([`Fog`], the same rule as the GPU
+//! renderer). Not modelled: highlight shading, wireframe (alpha 0) polygons, edge marking, anti-aliasing,
+//! per-pixel translucent sort order. Documented console behaviour only.
 use crate::gx::Polygon;
 use crate::texture::{decode, wrap, TexParams};
 use std::collections::HashMap;
@@ -70,7 +71,107 @@ fn pack(r: f64, g: f64, b: f64, a: f64) -> u32 {
 
 pub struct Frame {
     pub color: Vec<u32>,
+    /// Depth 0..1 (z/w mapped like the console's Z-buffer); infinity where only the clear plane is.
     pub depth: Vec<f64>,
+    /// The W of what each pixel shows (20.12 fixed point, as the geometry engine gives it), for W-buffered fog.
+    pub w: Vec<f64>,
+    /// The fog flag (polygon attribute bit 15) of what each pixel shows.
+    pub fog: Vec<bool>,
+}
+
+/// The SWAP_BUFFERS parameter a [`crate::machine::RenderSnapshot`] keeps in its I/O copy.
+pub fn swap_param(io: &[u8]) -> u32 {
+    io.get(0x540).map_or(0, |&b| b as u32 & 3)
+}
+
+/// The console's 24-bit depth of a 0..1 depth value.
+pub fn depth24(z: f64) -> u32 {
+    (z * 16_777_216.0).clamp(0.0, 16_777_215.0) as u32
+}
+
+/// The 3D fog (GBATEK "3D Fog"): DISP3DCNT bit 7 turns it on, bit 6 fogs alpha only, bits 8-11 the shift.
+/// A 32-step density table (0-127) over depth from FOG_OFFSET, steps of 0x400 >> shift (15-bit depth units),
+/// interpolated; each pixel whose polygon has the fog flag is blended towards FOG_COLOR by that density / 128.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fog {
+    pub enabled: bool,
+    pub alpha_only: bool,
+    pub shift: u32,
+    /// FOG_OFFSET (15 bits).
+    pub offset: u32,
+    /// FOG_COLOR: RGB555 in bits 0-14, alpha 0-31 in bits 16-20.
+    pub color: u32,
+    pub table: [u8; 32],
+    /// The clear plane's fog flag (CLEAR_COLOR bit 15) and 24-bit depth (CLEAR_DEPTH).
+    pub clear_fog: bool,
+    pub clear_depth: u32,
+    /// SWAP_BUFFERS bit 1: the depth buffer holds W (Mario Kart DS's courses), not Z.
+    pub w_buffer: bool,
+}
+
+impl Fog {
+    pub fn from_io(io: &[u8], swap_param: u32) -> Fog {
+        let r16 = |o: usize| io.get(o..o + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as u32);
+        let r32 = |o: usize| r16(o) | r16(o + 2) << 16;
+        let cnt = r16(0x60);
+        let mut table = [0u8; 32];
+        for (i, v) in table.iter_mut().enumerate() {
+            *v = io.get(0x360 + i).map_or(0, |b| b & 0x7f);
+        }
+        Fog {
+            enabled: cnt & 0x80 != 0,
+            alpha_only: cnt & 0x40 != 0,
+            shift: (cnt >> 8) & 15,
+            offset: r16(0x35c) & 0x7fff,
+            color: r32(0x358) & 0x001f_7fff,
+            table,
+            clear_fog: r32(0x350) & 0x8000 != 0,
+            clear_depth: (r16(0x354) & 0x7fff) * 0x200 + 0x1ff,
+            w_buffer: swap_param & 2 != 0,
+        }
+    }
+
+    /// The fog density 0-128 at a 24-bit depth: below FOG_OFFSET the first entry, then one entry per step,
+    /// interpolated, and the last entry beyond the table.
+    pub fn density(&self, depth: u32) -> u32 {
+        let depth = depth >> 9;
+        let x = if depth < self.offset { 0 } else { ((depth - self.offset) as u64) << self.shift };
+        let (id, frac) = ((x >> 10).min(31) as usize, if x >> 10 >= 31 { 0 } else { (x & 1023) as u32 });
+        let next = self.table[(id + 1).min(31)] as u32;
+        let d = (self.table[id] as u32 * (1024 - frac) + next * frac) >> 10;
+        if d >= 127 { 128 } else { d }
+    }
+
+    /// `rgba` (RGBA8888 as [`pack`] writes it) fogged by `density`.
+    pub fn blend(&self, rgba: u32, density: u32) -> u32 {
+        let e = |v: u32| (v & 31) << 3 | (v & 31) >> 2;
+        let fog = [e(self.color), e(self.color >> 5), e(self.color >> 10), (self.color >> 16 & 31) * 255 / 31];
+        let mix = |f: u32, s: u32| (f * density + s * (128 - density)) >> 7;
+        let ch = |i: u32| (rgba >> (24 - 8 * i)) & 255;
+        let (r, g, b) = if self.alpha_only { (ch(0), ch(1), ch(2)) } else { (mix(fog[0], ch(0)), mix(fog[1], ch(1)), mix(fog[2], ch(2))) };
+        r << 24 | g << 16 | b << 8 | mix(fog[3], ch(3))
+    }
+
+    /// Fog a rendered frame in place.
+    pub fn apply(&self, f: &mut Frame) {
+        if !self.enabled {
+            return;
+        }
+        for i in 0..f.color.len() {
+            let clear = f.depth[i].is_infinite();
+            if (clear && !self.clear_fog) || (!clear && !f.fog[i]) {
+                continue;
+            }
+            let depth = if clear {
+                self.clear_depth
+            } else if self.w_buffer {
+                f.w[i].clamp(0.0, 16_777_215.0) as u32
+            } else {
+                depth24(f.depth[i])
+            };
+            f.color[i] = self.blend(f.color[i], self.density(depth));
+        }
+    }
 }
 
 /// The console's polygon list order (GBATEK, SWAP_BUFFERS / polygon sorting): the rendering engine draws
@@ -132,7 +233,7 @@ pub fn hardware_order(polys: &mut [Polygon], viewport: [u8; 4], swap_param: u32)
 
 /// Renders `polys` into a frame cleared to `clear` (packed `0xRRGGBBAA`).
 pub fn render(polys: &[Polygon], viewport: [u8; 4], tex: &[u8], pal: &[u8], clear: u32) -> Frame {
-    let mut f = Frame { color: vec![clear; W * H], depth: vec![f64::INFINITY; W * H] };
+    let mut f = Frame { color: vec![clear; W * H], depth: vec![f64::INFINITY; W * H], w: vec![0.0; W * H], fog: vec![false; W * H] };
     let mut stencil = vec![false; W * H];
     let mut opaque_id = vec![0u8; W * H];
     // 0xff means no translucent fragment has been written since the last opaque one.
@@ -303,10 +404,14 @@ pub fn render(polys: &[Polygon], viewport: [u8; 4], tex: &[u8], pal: &[u8], clea
                         f.color[idx] = pack(mix(r, dr), mix(g, dg), mix(bl, db), out_a);
                         if write_trans_depth {
                             f.depth[idx] = z;
+                            f.w[idx] = 1.0 / iw;
                         }
+                        f.fog[idx] &= p.attr & (1 << 15) != 0;
                     } else {
                         f.color[idx] = pack(r, g, bl, 1.0);
                         f.depth[idx] = z;
+                        f.w[idx] = 1.0 / iw;
+                        f.fog[idx] = p.attr & (1 << 15) != 0;
                         opaque_id[idx] = id;
                         translucent_id[idx] = 0xff;
                     }
@@ -513,6 +618,20 @@ mod tests {
         let r = px(&f, 190, 96);
         assert_eq!(l >> 24, 255, "left is red: {l:#010X}");
         assert_eq!((r >> 8) & 0xFF, 255, "right is blue: {r:#010X}");
+    }
+
+    #[test]
+    fn fog_blends_flagged_pixels_by_depth() {
+        let mut table = [0u8; 32];
+        for (i, v) in table.iter_mut().enumerate() { *v = (i as u8 * 5).min(127); }
+        let fog = Fog { enabled: true, alpha_only: false, shift: 0, offset: 0, color: 31 | 31 << 16, table, clear_fog: false, clear_depth: 0x7fff_ff, w_buffer: false };
+        assert_eq!(fog.density(0), 0);
+        assert_eq!(fog.density(2 << 19), 10, "entry 2 two steps out");
+        assert_eq!(fog.density(5 << 18), 12, "halfway between entries 2 and 3");
+        assert_eq!(fog.density(0xff_ffff), 128, "past the table: the last entry, 127 counts as full");
+        let mut f = Frame { color: vec![0x0000_00ff, 0x0000_00ff], depth: vec![0.99, 0.99], w: vec![0.0; 2], fog: vec![true, false] };
+        fog.apply(&mut f);
+        assert_eq!(f.color, vec![0xff00_00ff, 0x0000_00ff], "only the flagged pixel turns red");
     }
 
     #[test]

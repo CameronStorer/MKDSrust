@@ -47,7 +47,16 @@ struct Frame {
     scale: u32,
     /// Tiles per row: 32, plus 2 x margin / 8 for widescreen.
     tiles_x: u32,
-    pad: [u32; 2],
+    /// Fog: bit 0 on, bit 1 alpha only, bit 2 the clear plane is fogged, bit 3 W-buffer, bits 8-11 the shift.
+    fog_mode: u32,
+    /// FOG_OFFSET (15-bit depth).
+    fog_offset: u32,
+    fog_color: [f32; 4],
+    /// The 32 densities, four to a u32.
+    fog_table: [u32; 8],
+    /// CLEAR_DEPTH as 0..1, for the fogged clear plane.
+    clear_depth: f32,
+    pad: [u32; 3],
 }
 
 // MKDS_COUCH_V12_ZOOM
@@ -191,7 +200,7 @@ impl Renderer3d {
                 1024 * 1024,
                 wgpu::BufferUsages::STORAGE,
             ),
-            uniform: buffer(&gpu.device, "3d frame", 32, wgpu::BufferUsages::UNIFORM),
+            uniform: buffer(&gpu.device, "3d frame", std::mem::size_of::<Frame>() as u64, wgpu::BufferUsages::UNIFORM),
             cache: texture_cache::TextureCache::new(&gpu.device),
         }
     }
@@ -372,6 +381,8 @@ impl Renderer3d {
             let v = (cc >> shift) & 31u32;
             ((v << 3) | (v >> 2)) as f32 / 255.0
         };
+        let fog = recomp::raster::Fog::from_io(&snap.io, recomp::raster::swap_param(&snap.io));
+        let ex = |v: u32| (((v & 31) << 3) | ((v & 31) >> 2)) as f32 / 255.0;
         let frame = Frame {
             clear: [
                 e(0),
@@ -381,7 +392,12 @@ impl Renderer3d {
             ],
             scale: self.scale,
             tiles_x: tiles_x as u32,
-            pad: [0; 2],
+            fog_mode: fog.enabled as u32 | (fog.alpha_only as u32) << 1 | (fog.clear_fog as u32) << 2 | (fog.w_buffer as u32) << 3 | fog.shift << 8,
+            fog_offset: fog.offset,
+            fog_color: [ex(fog.color), ex(fog.color >> 5), ex(fog.color >> 10), (fog.color >> 16 & 31) as f32 / 31.0],
+            fog_table: std::array::from_fn(|i| u32::from_le_bytes(fog.table[i * 4..i * 4 + 4].try_into().unwrap())),
+            clear_depth: fog.clear_depth as f32 / 16_777_216.0,
+            pad: [0; 3],
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&frame));

@@ -576,7 +576,7 @@ impl Machine<'_> {
         let mut polys = self.frame_polys.clone();
         crate::gx::resolve_toon(&mut polys, &self.hw.io);
         crate::raster::hardware_order(&mut polys, self.frame_viewport, self.frame_swap_param);
-        render_3d(&self.hw.io, &self.hw.vram, &polys, self.frame_viewport)
+        render_3d(&self.hw.io, &self.hw.vram, &polys, self.frame_viewport, self.frame_swap_param)
     }
 
     /// The host's controller state in one call: `buttons` (A B Select Start Right Left Up Down R L = bits 0-9,
@@ -959,7 +959,7 @@ impl RenderSnapshot {
 
     /// The software 3D layer alone (packed `0xRRGGBBAA`, alpha 0 = no 3D pixel): the GPU renderer's reference.
     pub fn layer3d(&self) -> Vec<u32> {
-        render_3d(&self.io, &self.vram, &self.polys, self.viewport)
+        render_3d(&self.io, &self.vram, &self.polys, self.viewport, crate::raster::swap_param(&self.io))
     }
 
     /// Texture memory as the 3D engine sees it (VRAMCNT-mapped slots) and CLEAR_COLOR as packed RGBA.
@@ -986,7 +986,7 @@ impl RenderSnapshot {
         use std::time::{Duration, Instant};
         let started = Instant::now();
         let t = Instant::now();
-        let layer = render_3d(&self.io, &self.vram, &self.polys, self.viewport);
+        let layer = render_3d(&self.io, &self.vram, &self.polys, self.viewport, crate::raster::swap_param(&self.io));
         let mut parts = [t.elapsed(), Duration::ZERO, Duration::ZERO];
         let t = Instant::now();
         let a = crate::gfx2d::render_memory(
@@ -1117,6 +1117,7 @@ fn render_3d(
     vram: &[Vec<u8>],
     polys: &[crate::gx::Polygon],
     viewport: [u8; 4],
+    swap_param: u32,
 ) -> Vec<u32> {
     let cnt: Vec<u8> = (0x240..0x247).map(|i| io[i]).collect();
     let (tex, pal) = crate::texture::assemble(&vram[..7], &cnt);
@@ -1127,7 +1128,9 @@ fn render_3d(
     };
     let alpha = ((cc >> 16) & 31) * 255 / 31;
     let clear = (e(cc) << 24) | (e(cc >> 5) << 16) | (e(cc >> 10) << 8) | alpha;
-    crate::raster::render(polys, viewport, &tex, &pal, clear).color
+    let mut frame = crate::raster::render(polys, viewport, &tex, &pal, clear);
+    crate::raster::Fog::from_io(io, swap_param).apply(&mut frame);
+    frame.color
 }
 
 impl Machine<'_> {
@@ -1159,6 +1162,9 @@ impl Machine<'_> {
         let mut io = self.hw.io.clone();
         // the capture of the frame being shown (the enable bit itself may already be cleared)
         io[0x64..0x68].copy_from_slice(&self.hw.capture_latch.to_le_bytes());
+        // SWAP_BUFFERS is a command port with nothing to read back: keep this frame's parameter there (bit 1, the
+        // W-buffer, decides the depth fog is measured in).
+        io[0x540..0x544].copy_from_slice(&swap_param.to_le_bytes());
         crate::gx::resolve_toon(&mut polys, &self.hw.io);
         crate::raster::hardware_order(&mut polys, viewport, swap_param);
         RenderSnapshot {
