@@ -741,6 +741,8 @@ fn emulate(
         }));
     }
     let mut last_frame = u64::MAX;
+    // The last frame a Select screen showed something across its title bar (see arrange::title_cut).
+    let mut title_cut_at = 0u64;
     let mut last_snapshot = u64::MAX;
     let mut watch = watch::Watch::from_env();
     let mut poke = watch::Poke::from_env();
@@ -1067,7 +1069,11 @@ fn emulate(
                             let phase = pause_watch.phase(&session.machine.hw.main);
                             // VS and Battle list the racers through the title bar; the course list puts its cup name across it.
                             let hw = &session.machine.hw;
-                            let phase = if phase & 0xFFFF == 1 && arrange::title_cut(&hw.io, &hw.oam) { phase | arrange::RACER_LIST } else { phase };
+                            // Kept for half a second: while the cup name slides in and out it only crosses the title
+                            // bar on some frames, and the layout would flicker between the two.
+                            if phase & 0xFFFF == 1 && arrange::title_cut(&hw.io, &hw.oam) { title_cut_at = frame; }
+                            let held = phase & 0xFFFF == 1 && frame.saturating_sub(title_cut_at) < 30;
+                            let phase = if held { phase | arrange::RACER_LIST } else { phase };
                             // Overlay 0 is the Nintendo Wi-Fi Connection setup and WFC screens: the game's menu
                             // scene id stays, but these are plain DS screens (no enlarged title, no zoom).
                             let utility = session.resident_overlays.contains(&arrange::WFC_OVERLAY);

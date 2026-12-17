@@ -136,6 +136,38 @@ fn background(bg: u32, x: u32, y: u32) -> u32 {
 // the positions list (its bars slide in as sprites), which the map overlay's Track style leaves out.
 const LIST_X: i32 = 116;
 fn side_of(x: u32) -> u32 { return select(select(2u, 3u, x >= 176u), 1u, x < 80u); }
+// Sprite i's box on screen (x0, y0, x1, y1), empty when it is hidden, a window or prohibited.
+fn obj_box(i: u32) -> vec4<i32> {
+    let a0 = oam(i * 8u); let a1 = oam(i * 8u + 2u);
+    let affine = (a0 & 0x100u) != 0u;
+    let shape = (a0 >> 14u) & 3u;
+    if (!affine && (a0 & 0x200u) != 0u) || ((a0 >> 10u) & 3u) == 2u || shape == 3u { return vec4<i32>(0); }
+    let dims = array<vec2<u32>,12>(vec2(8u,8u),vec2(16u,16u),vec2(32u,32u),vec2(64u,64u),
+        vec2(16u,8u),vec2(32u,8u),vec2(32u,16u),vec2(64u,32u),
+        vec2(8u,16u),vec2(8u,32u),vec2(16u,32u),vec2(32u,64u))[shape * 4u + ((a1 >> 14u) & 3u)];
+    let b = vec2<i32>(dims * select(1u,2u,affine && (a0 & 0x200u) != 0u));
+    let x = i32((a1 & 511u) << 23u) >> 23u;
+    var y = i32(a0 & 255u);
+    if y >= 192 { y -= 256; }
+    return vec4<i32>(x, y, x + b.x, y + b.y);
+}
+// The horizontal extent of the row of touching sprites that sprite i belongs to: a counter, label or word is
+// built from several sprites, and all of them must go to the same side.
+fn obj_row(i: u32) -> vec2<i32> {
+    let own = obj_box(i);
+    var lo = own.x; var hi = own.z;
+    for (var round = 0u; round < 4u; round++) {
+        var grew = false;
+        for (var j = 0u; j < 128u; j++) {
+            let b = obj_box(j);
+            if b.z <= b.x || b.y >= own.w || b.w <= own.y || b.x > hi + 2 || b.z < lo - 2 { continue; }
+            if b.x < lo { lo = b.x; grew = true; }
+            if b.z > hi { hi = b.z; grew = true; }
+        }
+        if !grew { break; }
+    }
+    return vec2<i32>(lo, hi);
+}
 fn sprite(x: u32, y: u32, window: bool) -> vec4<u32> {
     var found = vec4<u32>(4u,0u,0u,0u);
     for (var i = 0u; i < 128u; i++) {
@@ -198,15 +230,12 @@ fn sprite(x: u32, y: u32, window: bool) -> vec4<u32> {
         }
         if color != 0u {
             // HUD pieces left of column 80 hug the left edge, right of 176 the right edge; the rest (countdown,
-            // FINISH, anything spanning the middle) stays centred.
-            let middle = ox + i32(bounds.x / 2u);
-            // The lap counter's label is a row of sprites from about column 146: a longer word (Italian GIRO) puts
-            // its first letter in a sprite whose middle is left of 176, which stayed centred, cut off from the rest.
-            // In the top rows, a sprite right of the centre that reaches past 176 goes right with its row.
-            let sy = a0 & 255u;
-            let top_row = sy < 24u || sy >= 240u;
-            let right = middle > 176 || (top_row && ox > 128 && ox + i32(bounds.x) > 176);
-            let side = select(select(2u, 3u, right), 1u, middle < 80);
+            // FINISH, anything spanning the middle) stays centred. A piece is judged by the middle of its whole row
+            // of touching sprites, so the last digit of a coin counter or the first letter of a longer lap label
+            // (Italian GIRO) moves with the rest.
+            let row = obj_row(i);
+            let middle = (row.x + row.y) / 2;
+            let side = select(select(2u, 3u, middle > 176), 1u, middle < 80);
             // bit 3: smaller than a racer's 16 x 16 head (labels such as START, the start-line flag, digits).
             let small = bounds.x < 16u || bounds.y < 16u;
             found = vec4(priority,color,u32(mode == 1u),side | (u32(ox < LIST_X) << 2u) | (u32(small) << 3u));
