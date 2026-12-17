@@ -132,7 +132,9 @@ fn built_game(dir: &Path) -> Option<PathBuf> {
 /// back to its library when the program it started ends). Returns the game's exit code.
 fn play(game: &Path) -> i32 {
     // An inherited MKDS_SAVE never reaches the game: the save is chosen in its F10 menu.
-    build::launch_with_env(game, &[], &[("MKDS_SAVE", None)]).unwrap_or_else(|e| {
+    // Diagnostics the game understands, passed on from the launcher's own command line (Steam launch options).
+    let pass: Vec<String> = std::env::args().filter(|a| a == "--log-controllers").collect();
+    build::launch_with_env(game, &pass, &[("MKDS_SAVE", None)]).unwrap_or_else(|e| {
         eprintln!("{e}");
         1
     })

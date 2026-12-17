@@ -99,6 +99,8 @@ impl Options {
                     );
                 }
                 "--mute" => result.mute = true,
+                // Writes every controller press and stick movement to logs/game.log (also as Steam launch options).
+                "--log-controllers" => pad::set_logging(true),
                 "--stats" => result.stats = true,
                 "--diagnostic-arm7-interpreter" => result.diagnostic_arm7_interpreter = true,
                 "--renderer" => match args.next().as_deref() {

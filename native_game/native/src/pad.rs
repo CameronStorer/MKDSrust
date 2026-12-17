@@ -43,7 +43,11 @@ impl Pads {
     /// Brings the button states up to date; call once before a round of [`Pads::any_down_at`].
     pub fn poll(&mut self) {
         if let Some(g) = self.gilrs.as_mut() {
-            while g.next_event().is_some() {}
+            while let Some(e) = g.next_event() {
+                if LOGGING.load(std::sync::atomic::Ordering::Relaxed) {
+                    log_event(g, &e);
+                }
+            }
         }
     }
 
@@ -107,6 +111,29 @@ fn plays(pad: &gilrs::Gamepad<'_>, g: &Gilrs) -> bool {
     let (mut other_known, mut other_any) = (false, false);
     for (k, raw) in others { other_any |= !raw; other_known |= k && !raw; }
     keep(known(pad), steam_raw(pad.vendor_id(), pad.product_id()), other_known, other_any)
+}
+
+static LOGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `--log-controllers`: every press, release and stick movement past a quarter goes to the log, with the device it
+/// came from, to find out where unwanted presses come from.
+pub fn set_logging(on: bool) {
+    LOGGING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn log_event(g: &Gilrs, e: &gilrs::Event) {
+    let pad = g.gamepad(e.id);
+    let who = format!("{} [{:04x}:{:04x}] {}", pad.name(), pad.vendor_id().unwrap_or(0), pad.product_id().unwrap_or(0),
+        if plays(&pad, g) { "plays" } else { "ignored" });
+    let what = match e.event {
+        gilrs::EventType::ButtonPressed(b, c) => format!("pressed {b:?} ({c})"),
+        gilrs::EventType::ButtonReleased(b, c) => format!("released {b:?} ({c})"),
+        gilrs::EventType::AxisChanged(a, v, c) if v.abs() >= 0.25 => format!("axis {a:?} ({c}) {v:.2}"),
+        gilrs::EventType::Connected => "connected".into(),
+        gilrs::EventType::Disconnected => "disconnected".into(),
+        _ => return,
+    };
+    eprintln!("[controller] {who}: {what}");
 }
 
 /// Valve's own controller hardware: the Steam Controller (2015: USB, dongle, Bluetooth), the 2026 Steam Controller
