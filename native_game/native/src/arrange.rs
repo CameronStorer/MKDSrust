@@ -253,17 +253,18 @@ pub fn top_sprites(io: &[u8], oam: &[u8]) -> Vec<(i32, i32, i32, i32)> {
         .collect()
 }
 
-/// The top screen lists the racers down its left edge (VS, Battle and the multiplayer menus: "Player", "CPU1",
-/// ...): a column of sprites at one x from above the title bar's last row to well below it, one of them across that
-/// row, so an enlarged title bar would cut the list in two.
+/// The top screen lists the racers in a column (VS and Battle: "Player", "CPU1" ... down the left edge, or with Teams
+/// on, in a blue and a red panel): a column of sprites at one x from the title bar's rows to well below them, so an
+/// enlarged title bar would cut the list in two.
 pub fn racer_list(io: &[u8], oam: &[u8]) -> bool {
-    let sprites = top_sprites(io, oam);
+    // Name tags are rows of 16-pixel-high sprites; panels and titles are built from larger blocks.
+    let sprites: Vec<_> = top_sprites(io, oam).into_iter().filter(|&(_, _, w, h)| h == 16 && w <= 32).collect();
     let t = TITLE_ROWS as i32;
-    sprites.iter().filter(|&&(x, y, _, h)| x < 40 && y < t && y + h > t).any(|&(x0, _, _, _)| {
+    sprites.iter().filter(|&&(x, y, _, _)| x < 200 && y < t).any(|&(x0, _, _, _)| {
         let mut ys: Vec<i32> = sprites.iter().filter(|s| s.0 == x0).map(|s| s.1).collect();
         ys.sort_unstable();
         ys.dedup();
-        ys.len() >= 4 && ys.last().is_some_and(|&y| y > 100)
+        ys.len() >= 3 && ys.last().is_some_and(|&y| y > 100)
     })
 }
 
@@ -502,6 +503,8 @@ mod tests {
         assert!(!racer_list(&io, &oam), "a list that starts below the title bar is not cut");
         let (io, oam) = tags(&[(0, 32), (16, 104), (48, 104)]);
         assert!(!racer_list(&io, &oam), "a band under the title is not a list");
+        let (io, oam) = tags(&[(12, 8), (12, 75), (12, 98), (12, 121), (170, 31), (170, 54), (170, 146), (170, 169)]);
+        assert!(racer_list(&io, &oam), "Teams: a blue and a red panel");
         let mut io = io;
         io[1] = 0;
         let (_, oam) = tags(&vs);
