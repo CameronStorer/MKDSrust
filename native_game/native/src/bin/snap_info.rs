@@ -58,6 +58,7 @@ fn run() -> Result<(), String> {
     );
     if sprites {
         println!("racer list: {}", mkds_native::arrange::racer_list(&snap.io, &snap.oam));
+        println!("title cut: {}", mkds_native::arrange::title_cut(&snap.io, &snap.oam));
         for s in mkds_native::arrange::top_sprites(&snap.io, &snap.oam) {
             println!("sprite x{} y{} {}x{}", s.0, s.1, s.2, s.3);
         }

@@ -1063,9 +1063,9 @@ fn emulate(
                             let job = session.render_snapshot_shared();
                             // Combined layout: which scene this frame shows (a plain RAM read).
                             let phase = pause_watch.phase(&session.machine.hw.main);
-                            // VS and Battle list the racers down the top screen's left edge, through the title bar.
+                            // VS and Battle list the racers through the title bar; the course list puts its cup name across it.
                             let hw = &session.machine.hw;
-                            let phase = if phase & 0xFFFF == 1 && arrange::racer_list(&hw.io, &hw.oam) { phase | arrange::RACER_LIST } else { phase };
+                            let phase = if phase & 0xFFFF == 1 && arrange::title_cut(&hw.io, &hw.oam) { phase | arrange::RACER_LIST } else { phase };
                             // Overlay 0 is the Nintendo Wi-Fi Connection setup and WFC screens: the game's menu
                             // scene id stays, but these are plain DS screens (no enlarged title, no zoom).
                             let utility = session.resident_overlays.contains(&arrange::WFC_OVERLAY);

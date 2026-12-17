@@ -26,8 +26,8 @@ pub const PAUSED: u32 = 1 << 18;
 /// [`Phase`] bit: the race's HUD is up (item box, place, lap): from the countdown on, not during the course flyover,
 /// which shows only the course's name. Its sign is the race's 2D screen object ([`RACE_SCREEN_PTR`]).
 pub const HUD: u32 = 1 << 19;
-/// [`Phase`] bit, set by the game thread from the sprites ([`racer_list`]): a "Select ..." screen lists the racers
-/// down the top screen's left edge.
+/// [`Phase`] bit, set by the game thread from the sprites ([`title_cut`]): a "Select ..." screen has something across
+/// the title bar's last row (a list of racers, the course list's cup name), so it is shown whole.
 pub const RACER_LIST: u32 = 1 << 20;
 
 /// The race clock in frames (0 until GO), or `None` outside a race.
@@ -251,6 +251,13 @@ pub fn top_sprites(io: &[u8], oam: &[u8]) -> Vec<(i32, i32, i32, i32)> {
             (y < 192 && y + h * k > 0 && x < 256 && x + w * k > 0).then_some((x, y, w * k, h * k))
         })
         .collect()
+}
+
+/// Something on the top screen straddles the title bar's last row by more than a few pixels (the course list's cup
+/// name, a list of racers), so an enlarged title bar would cut it in two: the screen is shown whole instead.
+pub fn title_cut(io: &[u8], oam: &[u8]) -> bool {
+    let t = TITLE_ROWS as i32;
+    racer_list(io, oam) || top_sprites(io, oam).iter().any(|&(_, y, _, h)| y <= t - 4 && y + h >= t + 4)
 }
 
 /// The top screen lists the racers in a column (VS and Battle: "Player", "CPU1" ... down the left edge, or with Teams
@@ -505,6 +512,10 @@ mod tests {
         assert!(!racer_list(&io, &oam), "a band under the title is not a list");
         let (io, oam) = tags(&[(12, 8), (12, 75), (12, 98), (12, 121), (170, 31), (170, 54), (170, 146), (170, 169)]);
         assert!(racer_list(&io, &oam), "Teams: a blue and a red panel");
+        let (io, oam) = tags(&[(48, 30)]);
+        assert!(title_cut(&io, &oam), "the course list's cup name across the title's last row");
+        let (io, oam) = tags(&[(48, 60)]);
+        assert!(!title_cut(&io, &oam), "below the title bar");
         let mut io = io;
         io[1] = 0;
         let (_, oam) = tags(&vs);
