@@ -233,8 +233,9 @@ fn sprite(x: u32, y: u32, window: bool) -> vec4<u32> {
             // FINISH, anything spanning the middle) stays centred. A piece is judged by the middle of its whole row
             // of touching sprites, so the last digit of a coin counter or the first letter of a longer lap label
             // (Italian GIRO) moves with the rest.
-            let row = obj_row(i);
-            let middle = (row.x + row.y) / 2;
+            // (Only the main engine's HUD is spread, and only in widescreen races.)
+            var middle = ox + i32(bounds.x / 2u);
+            if maps[9].x != 0u && engine == 0u { let row = obj_row(i); middle = (row.x + row.y) / 2; }
             let side = select(select(2u, 3u, middle > 176), 1u, middle < 80);
             // bit 3: smaller than a racer's 16 x 16 head (labels such as START, the start-line flag, digits).
             let small = bounds.x < 16u || bounds.y < 16u;
