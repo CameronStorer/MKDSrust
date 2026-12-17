@@ -200,7 +200,13 @@ fn sprite(x: u32, y: u32, window: bool) -> vec4<u32> {
             // HUD pieces left of column 80 hug the left edge, right of 176 the right edge; the rest (countdown,
             // FINISH, anything spanning the middle) stays centred.
             let middle = ox + i32(bounds.x / 2u);
-            let side = select(select(2u, 3u, middle > 176), 1u, middle < 80);
+            // The lap counter's label is a row of sprites from about column 146: a longer word (Italian GIRO) puts
+            // its first letter in a sprite whose middle is left of 176, which stayed centred, cut off from the rest.
+            // In the top rows, a sprite right of the centre that reaches past 176 goes right with its row.
+            let sy = a0 & 255u;
+            let top_row = sy < 24u || sy >= 240u;
+            let right = middle > 176 || (top_row && ox > 128 && ox + i32(bounds.x) > 176);
+            let side = select(select(2u, 3u, right), 1u, middle < 80);
             // bit 3: smaller than a racer's 16 x 16 head (labels such as START, the start-line flag, digits).
             let small = bounds.x < 16u || bounds.y < 16u;
             found = vec4(priority,color,u32(mode == 1u),side | (u32(ox < LIST_X) << 2u) | (u32(small) << 3u));
