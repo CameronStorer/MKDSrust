@@ -64,11 +64,11 @@ impl Pads {
         if buttons.is_empty() {
             return false;
         }
-        let mut playing = g.gamepads().filter(|(_, pad)| plays(pad, g)).peekable();
         #[cfg(windows)]
-        if playing.peek().is_none() {
-            return xinput::pads().iter().any(|(_, p)| buttons.iter().any(|&b| p.held(b, deadzone)));
+        if read_xinput(g) && xinput::pads().iter().any(|(_, p)| buttons.iter().any(|&b| p.held(b, deadzone))) {
+            return true;
         }
+        let mut playing = g.gamepads().filter(|(_, pad)| plays(pad, g));
         playing.any(|(_, pad)| buttons.iter().any(|&b| held_at(PAD[b], |x| pad.is_pressed(x), |a| pad.value(a), deadzone)))
     }
     /// Split screen: the keyboard is one of the shared devices (see [`shared_poll`]), not every player's.
@@ -106,6 +106,7 @@ fn open() -> Result<Gilrs, gilrs::Error> {
 /// (it reads as random presses), and a Steam Controller's own device when Steam Input also shows it as a virtual
 /// Xbox pad (#16).
 fn plays(pad: &gilrs::Gamepad<'_>, g: &Gilrs) -> bool {
+    if steam_virtual(pad) { return false; }
     let known = |p: &gilrs::Gamepad<'_>| p.mapping_source() != gilrs::MappingSource::None;
     let others = g.gamepads().filter(|(id, _)| *id != pad.id()).map(|(_, p)| (known(&p), steam_raw(p.vendor_id(), p.product_id())));
     let (mut other_known, mut other_any) = (false, false);
@@ -134,6 +135,18 @@ fn log_event(g: &Gilrs, e: &gilrs::Event) {
         _ => return,
     };
     eprintln!("[controller] {who}: {what}");
+}
+
+/// Steam Input's virtual Xbox pad. On Windows it is read through [`xinput`], which Steam implements exactly:
+/// Windows.Gaming.Input reads the new Steam Controller's (2026) virtual pad as random presses (#16).
+fn steam_virtual(pad: &gilrs::Gamepad<'_>) -> bool {
+    cfg!(windows) && pad.vendor_id() == Some(0x28de) && pad.product_id() == Some(0x11ff)
+}
+
+/// Whether XInput is read as well: when no pad plays through gilrs, or Steam's virtual pad is connected.
+#[cfg(windows)]
+fn read_xinput(g: &Gilrs) -> bool {
+    g.gamepads().all(|(_, p)| !plays(&p, g)) || g.gamepads().any(|(_, p)| steam_virtual(&p))
 }
 
 /// Valve's own controller hardware: the Steam Controller (2015: USB, dongle, Bluetooth), the 2026 Steam Controller
@@ -268,7 +281,7 @@ pub(crate) fn shared_poll(host: &crate::window::HostLink) {
         #[allow(unused_mut)]
         let mut pads: Vec<(String, SharedPad)> = pads.into_iter().map(|(_, guid, p)| (guid, p)).collect();
         #[cfg(windows)]
-        if pads.is_empty() { pads = xinput::pads().into_iter().map(|(slot, p)| (format!("xinput{slot}"), p)).collect(); }
+        if read_xinput(&g) { pads.extend(xinput::pads().into_iter().map(|(slot, p)| (format!("xinput{slot}"), p))); }
         let mut devices = devices_from(pads, pairs, keyboard(host, &controls));
         *DEVICES.lock().unwrap() = devices.iter().map(|d| DeviceInfo { key: d.key.clone(), name: d.pad.name.clone(), pressing: d.pad.buttons.iter().any(|&b| b) }).collect();
         // The keyboard plays with player 1, as without split screen, unless F10 > Controller gives it a player.
@@ -854,7 +867,7 @@ mod xinput {
             let was = r.connected[slot];
             r.connected[slot] = unsafe { get(slot as u32, &mut s) } == 0;
             if !r.connected[slot] { continue; }
-            if !was { eprintln!("Controller: XInput controller {} (Windows.Gaming.Input shows no pad that plays)", slot + 1); }
+            if !was { eprintln!("Controller: XInput controller {}", slot + 1); }
             let p = s.pad;
             let buttons = PAD.iter().map(|&n| held_at(n, |b| pressed(&p, b), |a| axis(&p, a), 0.5)).collect();
             out.push((slot, SharedPad { name: format!("XInput controller {}", slot + 1), buttons, x: axis(&p, Axis::LeftStickX), y: axis(&p, Axis::LeftStickY) }));
