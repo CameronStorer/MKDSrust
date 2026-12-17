@@ -492,6 +492,11 @@ fn run_internal(
     if options.mods.iter().any(|m| m == "couch") && !options.mods.iter().any(|m| m == "widescreen") {
         options.mods.push("widescreen".into());
     }
+    // The console language (F10 > System): the firmware's user settings carry it, which the game reads once.
+    if std::env::var_os("MKDS_LANGUAGE").is_none() {
+        // SAFETY: before any other thread exists (as in `switch_on_mods`).
+        unsafe { std::env::set_var("MKDS_LANGUAGE", settings.language.code().to_string()) };
+    }
     if let (Some(ip), None) = (settings.wfc_dns, std::env::var_os("MKDS_WFC_DNS")) {
         // SAFETY: before any other thread exists (as in `switch_on_mods`).
         unsafe { std::env::set_var("MKDS_WFC_DNS", ip.to_string()) };
@@ -1022,8 +1027,12 @@ fn emulate(
                                     stats.parity_ok += 1;
                                 }
                             }
-                            w.present(done.frame);
-                            stats.presented += 1;
+                            // Backing out of the DS's Wi-Fi setup (the WFC Settings button): the WFC menu stays on
+                            // screen until the game is back on it, so its setup page never flashes up (at most 3 s).
+                            if !(w.wfc_setup.load(Ordering::Acquire) == 2 && wfc_leave < 180) {
+                                w.present(done.frame);
+                                stats.presented += 1;
+                            }
                         }
                     }
                     // Checked every frame, not only when a frame goes to the render worker: a busy worker can skip

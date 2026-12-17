@@ -35,6 +35,12 @@ pub fn touch_raw(x: u8, y: u8) -> (u16, u16) {
 pub const FIRMWARE_SIZE: usize = 0x4_0000;
 pub const USER_SETTINGS_OFFSET: usize = 0x3_FE00;
 
+/// The console language (`MKDS_LANGUAGE`, the firmware's code: 0 Japanese, 1 English, 2 French, 3 German,
+/// 4 Italian, 5 Spanish); English when unset.
+pub fn language() -> u8 {
+    std::env::var("MKDS_LANGUAGE").ok().and_then(|v| v.trim().parse::<u8>().ok()).filter(|&l| l <= 5).unwrap_or(1)
+}
+
 /// A synthetic 256 KiB firmware image: header fields the SDK reads, and two user-settings blocks
 /// (the second one is the newer copy, as on a console that has saved settings once).
 pub fn synthetic_firmware() -> Vec<u8> {
@@ -65,7 +71,7 @@ pub fn synthetic_firmware() -> Vec<u8> {
         b[0x60..0x62].copy_from_slice(&CAL_ADC2.1.to_le_bytes());
         b[0x62] = CAL_PX2.0;
         b[0x63] = CAL_PX2.1;
-        b[0x64..0x66].copy_from_slice(&1u16.to_le_bytes()); // language: English
+        b[0x64..0x66].copy_from_slice(&u16::from(language()).to_le_bytes()); // language (English by default)
         b[0x70..0x72].copy_from_slice(&counter.to_le_bytes());
         let crc = crc16(0xFFFF, &b[..0x70]);
         b[0x72..0x74].copy_from_slice(&crc.to_le_bytes());

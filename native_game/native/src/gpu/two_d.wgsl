@@ -306,7 +306,8 @@ fn split(@builtin(global_invocation_id) id: vec3<u32>) {
     if hud_pixel == 0u && hole { hud_pixel = (rgb(pal(0u)) & 0xffffff00u) | side_of(x); }
     hud[index] = hud_pixel;
     let without = fold(mask,scanned,n,false);
-    base[index] = blend_stack(mask,without[0],without[1]);
+    let composed = blend_stack(mask,without[0],without[1]);
+    base[index] = composed;
     var back = 5u; var back_key = 0u;
     for (var bg = 0u; bg < 4u; bg++) {
         if (d & (0x100u << bg)) == 0u || (bg == 0u && (d & 8u) != 0u) { continue; }
@@ -319,7 +320,10 @@ fn split(@builtin(global_invocation_id) id: vec3<u32>) {
         var layer = without[0].x + 1u;
         if without[0].x == 4u && (sp.w & 4u) != 0u { layer = 6u; }       // sprite of the positions list
         else if without[0].x == 4u && (sp.w & 8u) != 0u { layer = 7u; }  // small sprite (label, marker)
-        top[index] = (without[0].y & 0xffffff00u) | layer;
+        // A sprite keeps its colour effects (brightness, semi-transparency): the star's rainbow on a racer's head
+        // is one, and the bare sprite colour lost it.
+        let colour = select(without[0].y, composed, without[0].x == 4u);
+        top[index] = (colour & 0xffffff00u) | layer;
     }
     if (d & 0x108u) != 0x108u || (mask & 1u) == 0u { return; }
     let stack3 = fold(mask,scanned,n,true);
