@@ -42,6 +42,8 @@ pub fn apply(card: &mut Vec<u8>, game: &Path, log: &mut dyn FnMut(String)) -> Re
         .map(|p| (p.into(), fs.file(p).unwrap().to_vec()))
         .collect();
     let mut current = originals.clone();
+    // mods are made for the USA version; on the European version each applies where its files match
+    let europe = modpkg::europe::is_europe(card);
     let all = modpkg::installed(game);
     let enabled = modpkg::enabled(game);
     let requested: Vec<_> = all
@@ -70,6 +72,17 @@ pub fn apply(card: &mut Vec<u8>, game: &Path, log: &mut dyn FnMut(String)) -> Re
             log(format!("[mods] skipped {id}: {}", issues.join("; ")));
             continue;
         }
+        let adapted;
+        let m = if europe {
+            let a = modpkg::europe::adapt(m, &originals);
+            for note in &a.notes {
+                log(format!("[mods] {id} (European version): {note}"));
+            }
+            adapted = a.manifest;
+            &adapted
+        } else {
+            m
+        };
         let result = (|| -> Result<BTreeMap<String, Vec<u8>>> {
             let mods = game.join("mods").canonicalize()?;
             let root = mods.join(&id).canonicalize()?;

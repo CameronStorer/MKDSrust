@@ -391,7 +391,22 @@ pub fn run_from_assets(
     let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(path.join("manifest.json")).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     options.save_rom_sha1 = Some(manifest["rom"]["sha1"].as_str().ok_or("Assets lack original ROM SHA-1; rebuild the bundle")?.to_string());
     eprintln!("Verified loose assets; manifest sha256={}", assets.manifest_sha256);
-    run_with_signatures(&assets.card, &assets.arm9, table, signatures, options)
+    restart_if_asked(run_with_signatures(&assets.card, &assets.arm9, table, signatures, options))
+}
+
+/// F10 > System > ROM hacks > Restart into it: the game closes and tells the launcher (by its exit code) to start
+/// the game chosen there.
+static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn ask_restart() {
+    RESTART.store(true, std::sync::atomic::Ordering::Release);
+}
+
+fn restart_if_asked(result: Result<RunReport, String>) -> Result<RunReport, String> {
+    if result.is_ok() && RESTART.load(std::sync::atomic::Ordering::Acquire) {
+        std::process::exit(mkds_builder::settings::RESTART_EXIT_CODE);
+    }
+    result
 }
 
 pub fn run(
@@ -418,7 +433,7 @@ pub fn run_from_assets_dual(
     let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(path.join("manifest.json")).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     options.save_rom_sha1 = Some(manifest["rom"]["sha1"].as_str().ok_or("Assets lack original ROM SHA-1; rebuild the bundle")?.to_string());
     eprintln!("Verified loose assets; manifest sha256={}", assets.manifest_sha256);
-    run_with_dual_tables(&assets.card, &assets.arm9, table, signatures, table7, options)
+    restart_if_asked(run_with_dual_tables(&assets.card, &assets.arm9, table, signatures, table7, options))
 }
 
 pub fn run_with_dual_tables(

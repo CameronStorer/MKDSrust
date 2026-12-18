@@ -96,6 +96,9 @@ pub struct Settings {
     /// The console language the game is told (the DS's own setting). The European version shows its text in English,
     /// French, German, Spanish or Italian by it; the USA version is English only. Applied at the next start.
     pub language: Language,
+    /// The ROM hack to play: a patch file's name in the data folder's `romhacks/` (see [`romhacks_dir`]); `None`
+    /// plays the game itself. The launcher builds the patched game once and starts it.
+    pub rom_hack: Option<String>,
 }
 
 impl Default for Settings {
@@ -126,6 +129,7 @@ impl Default for Settings {
             player_order: vec!["auto".into(); 4],
             joycon_pairs: true,
             language: Language::English,
+            rom_hack: None,
         }
     }
 }
@@ -387,6 +391,7 @@ impl Settings {
                     s.player_order = order;
                 }
                 "joyconpairs" => s.joycon_pairs = yes_no(value).ok_or_else(|| bad("JoyConPairs must be Yes or No"))?,
+                "romhack" => s.rom_hack = (!value.is_empty() && !value.eq_ignore_ascii_case("none")).then(|| value.to_string()),
                 "language" => s.language = Language::parse(value).ok_or_else(|| bad("Language must be English, French, German, Spanish, Italian or Japanese"))?,
                 _ => {},
             }
@@ -482,10 +487,13 @@ impl Settings {
              JoyConPairs = {}\n\
              # The console language: English, French, German, Spanish or Italian with the European version of the\n\
              # game (the USA version is English only). Applied the next time the game starts.\n\
-             Language = {}\n",
+             Language = {}\n\
+             # ROM hack to play: a patch file (.xdelta, .bps or .ips) in the romhacks folder next to this file, or\n\
+             # empty for the game itself. Starting MKDSrust builds the patched game once (several minutes).\n\
+             RomHack = {}\n",
             yn(self.vsync), yn(self.single_screen), yn(self.swap_screens), self.gap, self.window_size,
             yn(self.fps), self.fps_position, yn(self.frame_limiter), self.speed, self.volume, yn(self.mute), self.deadzone, yn(self.touch_mouse), yn(self.verbose), yn(self.display_sync), yn(self.test_save), yn(self.achievement_popups), yn(self.accuracy),
-            self.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default(), self.player_order.join(", "), yn(self.joycon_pairs), self.language.name());
+            self.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default(), self.player_order.join(", "), yn(self.joycon_pairs), self.language.name(), self.rom_hack.as_deref().unwrap_or(""));
         text += &format!(
             "# On-screen DS buttons for touch screens: Auto (Android always, elsewhere after the first touch), On or Off.
              # Touching the bottom DS screen is always the stylus. Size 50-200 %, opacity 10-100 %.
@@ -549,6 +557,28 @@ pub fn steam_deck() -> bool {
     cfg!(target_os = "linux")
         && read("board_vendor").trim() == "Valve"
         && matches!(read("product_name").trim(), "Jupiter" | "Galileo")
+}
+
+/// The game's exit code for "Restart into it" (F10 > System > ROM hacks): the launcher starts the chosen game.
+pub const RESTART_EXIT_CODE: i32 = 75;
+
+/// Where ROM-hack patches go: `romhacks/` beside `settings.txt`.
+pub fn romhacks_dir(settings_dir: &std::path::Path) -> PathBuf {
+    settings_dir.join("romhacks")
+}
+
+/// The patch files in a `romhacks/` folder, by name.
+pub fn rom_hacks(dir: &std::path::Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.rsplit_once('.').is_some_and(|(_, ext)| crate::patch::EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(ext))))
+        .collect();
+    v.sort_by_key(|n| n.to_ascii_lowercase());
+    v
 }
 
 /// `settings.txt` in the same folder as `controls.txt`.
@@ -623,6 +653,9 @@ mod tests {
         assert_eq!(Settings::parse("Language = de").unwrap().language, Language::German);
         assert!(Settings::parse("Language = Klingon").is_err());
         assert_eq!(Language::Spanish.code(), 5);
+        let h = Settings { rom_hack: Some("CTGP Nitro 1.0.xdelta".into()), ..Settings::default() };
+        assert_eq!(Settings::parse(&h.to_text()).unwrap().rom_hack, h.rom_hack);
+        assert_eq!(Settings::parse("RomHack = ").unwrap().rom_hack, None);
     }
 
     #[test]

@@ -1041,6 +1041,17 @@ struct Layout {
     declared: HashMap<(u32, u8), String>,
     /// Function entry -> the struct its r0 result points to, as declared.
     declared_ret: HashMap<u32, String>,
+    /// Overlay data (`overlay_globals.csv`): the overlays share addresses, so these are by (segment, address): its
+    /// name, the struct a pointer stored there points to, the struct stored there itself.
+    ov_globals: HashMap<(String, u32), String>,
+    ov_points: HashMap<(String, u32), String>,
+    ov_is: HashMap<(String, u32), String>,
+    /// Global variables by (segment for overlay data, else none; address): their accessor name in the `globals`
+    /// module (unique) and the access their type implies.
+    global_vars: HashMap<(Option<String>, u32), (String, Option<ir::Access>)>,
+    /// The online area's functions (`online_functions.csv`, by segment and address): outside the readable-source
+    /// work, so never direct. `None` without the table (then the names decide, see [`area_of`]).
+    online: Option<HashSet<(String, u32)>>,
 }
 static LAYOUT: std::sync::OnceLock<Layout> = std::sync::OnceLock::new();
 
@@ -1181,7 +1192,68 @@ fn load_layout(dir: &Path) -> Layout {
             l.globals.insert(a, n.clone());
         }
     }
+    for r in rows("overlay_globals.csv") {
+        let (Some(seg), Some(a), Some(n)) = (r.first(), r.get(1).and_then(|a| hex(a)), r.get(2)) else { continue };
+        let key = (seg.trim().to_string(), a);
+        if let Some(p) = r.get(3).and_then(|t| pointee(t)).filter(|p| known.contains(p)) {
+            l.ov_points.insert(key.clone(), p);
+        } else if let Some(t) = r.get(3) {
+            let base = canon(t.trim().trim_matches('"').split('[').next().unwrap_or(""));
+            if known.contains(&base) {
+                l.ov_is.insert(key.clone(), base);
+            }
+        }
+        l.ov_globals.insert(key, n.clone());
+    }
+    let online: HashSet<(String, u32)> = rows("online_functions.csv").iter().filter_map(|r| Some((r.first()?.trim().to_string(), hex(r.get(1)?)? & !1))).collect();
+    l.online = (!online.is_empty()).then_some(online);
+    // accessor names: the variable's name in snake case; one taken by another variable gets the address
+    let mut typed: BTreeMap<(Option<String>, u32), (String, String)> = BTreeMap::new();
+    for r in rows("globals.csv") {
+        if let (Some(a), Some(n)) = (r.first().and_then(|a| hex(a)), r.get(1)) {
+            typed.insert((None, a), (n.clone(), r.get(2).cloned().unwrap_or_default()));
+        }
+    }
+    for r in rows("overlay_globals.csv") {
+        if let (Some(seg), Some(a), Some(n)) = (r.first(), r.get(1).and_then(|a| hex(a)), r.get(2)) {
+            typed.insert((Some(seg.trim().to_string()), a), (n.clone(), r.get(3).cloned().unwrap_or_default()));
+        }
+    }
+    let mut taken: HashMap<String, (u32, Option<ir::Access>)> = HashMap::new();
+    for ((seg, a), (n, ty)) in typed {
+        let primary = primary_access(&ty);
+        let mut id = rust_ident(&snake_case(&n));
+        if taken.get(&id).is_some_and(|&t| t != (a, primary)) {
+            id = format!("{id}_{a:x}");
+        }
+        if taken.get(&id).is_some_and(|&t| t != (a, primary)) {
+            continue;
+        }
+        taken.insert(id.clone(), (a, primary));
+        l.global_vars.insert((seg, a), (id, primary));
+    }
     l
+}
+
+/// The overlays whose data the code of `segment` addresses: its own, and overlay 0's for overlay 3, which runs beside
+/// it (the decompilation's relocations: overlay 3 points into overlay 0, overlays 0 and 1 only into themselves and the
+/// static image). The static image reaches several overlays at the same addresses, so none.
+fn overlays_seen(segment: &str) -> &'static [&'static str] {
+    match segment {
+        "ov9_000" => &["ov9_000"],
+        "ov9_001" => &["ov9_001"],
+        "ov9_003" => &["ov9_003", "ov9_000"],
+        _ => &[],
+    }
+}
+
+/// A fact about the global at `a` as the code of `segment` sees it: the static image's, else an overlay's.
+fn global_fact(segment: &str, a: u32, stat: impl Fn(&Layout) -> Option<&String>, ov: impl Fn(&Layout) -> &HashMap<(String, u32), String>) -> Option<String> {
+    let l = LAYOUT.get()?;
+    if let Some(v) = stat(l) {
+        return Some(v.clone());
+    }
+    overlays_seen(segment).iter().find_map(|s| ov(l).get(&(s.to_string(), a)).cloned())
 }
 
 /// The field if the function at `entry` is known to access exactly one named field at `off`.
@@ -1434,6 +1506,24 @@ fn layout_crate(used: &BTreeSet<(ir::FieldRef, ir::Access)>) -> String {
         }
         s.push_str("}\n");
     }
+    // global variables: their addresses, and the reads and writes the raised code uses (`globals::g_race(m)`)
+    let globals: Vec<&(ir::FieldRef, ir::Access)> = used.iter().filter(|(f, _)| f.strukt == ir::GLOBALS).collect();
+    s.push_str("\n/// The game's global variables (names from the dictionary): each accessor reads or writes the variable at its\n/// fixed address.\npub mod globals {\n    #[allow(unused_imports)] use recomp::rt as R;\n    #[allow(unused_imports)] use recomp::rt::Mem;\n");
+    let mut consts = BTreeSet::new();
+    for (f, _) in &globals {
+        if consts.insert((f.name.clone(), f.off)) {
+            let _ = writeln!(s, "    pub const {}: u32 = {:#X};", f.name.to_ascii_uppercase(), f.off);
+        }
+    }
+    for (f, a) in &globals {
+        let at = f.name.to_ascii_uppercase();
+        if a.is_store() {
+            let _ = writeln!(s, "    #[inline(always)] pub fn {}<M: Mem + ?Sized>(m: &mut M, v: u32) {{ R::{}(m, {at}, v) }}", f.accessor(*a), a.helper());
+        } else {
+            let _ = writeln!(s, "    #[inline(always)] pub fn {}<M: Mem + ?Sized>(m: &mut M) -> u32 {{ R::{}(m, {at}) }}", f.accessor(*a), a.helper());
+        }
+    }
+    s.push_str("}\n");
     // root aliases of the marker types: `Ptr<Kart>` for `Ptr<kart::T>`
     for st in &seen_structs {
         if let Some(a) = raise_emit::marker_alias(st) {
@@ -1441,10 +1531,6 @@ fn layout_crate(used: &BTreeSet<(ir::FieldRef, ir::Access)>) -> String {
         }
     }
     s
-}
-
-fn global_name(a: u32) -> Option<String> {
-    LAYOUT.get()?.globals.get(&a).cloned()
 }
 
 /// Rounds of whole-program type propagation (each passes argument types one call level further).
@@ -1462,6 +1548,13 @@ static RET_HINTS: std::sync::RwLock<Option<HashMap<u32, String>>> = std::sync::R
 
 fn ret_hint(entry: u32) -> Option<String> {
     RET_HINTS.read().unwrap().as_ref()?.get(&(entry & !1)).cloned()
+}
+
+/// What untyped pointer fields point to, as the code agrees (see the type rounds): (struct, offset) -> struct.
+static FIELD_HINTS: std::sync::RwLock<Option<HashMap<(String, u32), String>>> = std::sync::RwLock::new(None);
+
+fn field_hint(st: &str, off: u32) -> Option<String> {
+    FIELD_HINTS.read().unwrap().as_ref()?.get(&(st.to_string(), off)).cloned()
 }
 
 /// The agreed argument types (see the type rounds), for the callers: what they pass.
@@ -1486,12 +1579,16 @@ fn with_notes9<T>(segment: &str, entry: u32, k: impl FnOnce(&raise_emit::Notes) 
         },
         param_of: &param_hint,
         ret_of: &ret_hint,
-        global_points: &|a| LAYOUT.get()?.points_global.get(&a).cloned(),
-        field_points: &|st, off| LAYOUT.get()?.points_field.get(&(st.to_string(), off)).cloned(),
+        global_points: &|a| global_fact(segment, a, |l| l.points_global.get(&a), |l| &l.ov_points),
+        field_points: &|st, off| LAYOUT.get()?.points_field.get(&(st.to_string(), off)).cloned().or_else(|| field_hint(st, off)),
         structs_with: &|off| LAYOUT.get().and_then(|l| l.by_offset.get(&off).cloned()).unwrap_or_default(),
         density: &|st| LAYOUT.get().and_then(|l| l.density.get(st).copied()).unwrap_or(1.0),
-        global: &global_name,
-        global_is: &|a| LAYOUT.get()?.is_global.get(&a).cloned(),
+        global: &|a| global_fact(segment, a, |l| l.globals.get(&a), |l| &l.ov_globals),
+        global_is: &|a| global_fact(segment, a, |l| l.is_global.get(&a), |l| &l.ov_is),
+        global_var: &|a| {
+            let l = LAYOUT.get()?;
+            l.global_vars.get(&(None, a)).or_else(|| overlays_seen(segment).iter().find_map(|s| l.global_vars.get(&(Some(s.to_string()), a)))).cloned()
+        },
     })
 }
 
@@ -2181,7 +2278,11 @@ fn run() -> Result<ExitCode, String> {
                 let _ = raise_emit::take_dump();
                 raise_emit::take_types()
             });
-            for ((_, f, _, _), raise_emit::Types { calls, own_args, own_ret, callees, .. }) in jobs.iter().zip(found) {
+            let mut field_seen: HashMap<(String, u32), HashMap<String, BTreeSet<u32>>> = HashMap::new();
+            for ((_, f, _, _), raise_emit::Types { calls, own_args, own_ret, callees, field_ptrs, .. }) in jobs.iter().zip(found) {
+                for (w, off, t) in field_ptrs {
+                    field_seen.entry((w, off)).or_default().entry(t).or_default().insert(f.entry & !1);
+                }
                 if let Some(st) = own_ret {
                     rets.entry(f.entry & !1).or_default().insert(st);
                 }
@@ -2253,6 +2354,20 @@ fn run() -> Result<ExitCode, String> {
             // a round that agrees with the last one ends the rounds: the next would emit the same and find the same
             let settled = PARAM_HINTS.read().unwrap().as_ref() == Some(&hints) && RET_HINTS.read().unwrap().as_ref() == Some(&ret_hints);
             // the same agreed types go to the callers (what they pass) and to the function itself
+            // a pointer field the dictionary leaves untyped points to what every function loading it agrees on, when
+            // two or more do (a field the dictionary gives a narrower type is no pointer)
+            let field_hints: HashMap<(String, u32), String> = field_seen.into_iter().filter_map(|(k, m)| {
+                let l = LAYOUT.get()?;
+                if l.points_field.contains_key(&k) { return None; }
+                if let Some((_, ty)) = l.fields.get(&k) {
+                    if primary_access(ty).is_some_and(|a| a != ir::Access::U32) { return None; }
+                }
+                let mut it = m.into_iter();
+                let (st, who) = it.next()?;
+                (it.next().is_none() && who.len() >= 2).then_some((k, st))
+            }).collect();
+            eprintln!("mkds_gen: type round {round}: {} pointer fields typed by their uses", field_hints.len());
+            *FIELD_HINTS.write().unwrap() = Some(field_hints);
             *PARAM_HINTS.write().unwrap() = Some(hints.clone());
             *ARG_HINTS.write().unwrap() = Some(hints);
             *RET_HINTS.write().unwrap() = Some(ret_hints);
@@ -2306,6 +2421,16 @@ fn run() -> Result<ExitCode, String> {
         poll_selected = poll_requested;
         let context_paths = if poll_requested {
             let initial: Vec<_> = par_map(jobs.len(), |i| { let (seg, f, id, src) = &jobs[i]; emit_facts(seg, f, id, src) });
+            // stack-slot locals: the stack arguments each function reads, so its callers keep only those in memory
+            // (overlays share addresses: the most any function at an address uses, unknown if any is unknown)
+            let mut stack_args: HashMap<u32, Option<u32>> = HashMap::new();
+            for ((_, f, _, _), x) in jobs.iter().zip(&initial) {
+                let n = x.as_ref().and_then(|x| x.stack_args);
+                let e = stack_args.entry(f.entry & !1).or_insert(n);
+                *e = match (*e, n) { (Some(a), Some(b)) => Some(a.max(b)), _ => None };
+            }
+            raise_emit::set_stack_args(Some(stack_args.into_iter().filter_map(|(k, v)| Some((k, v?))).collect()));
+            let _ = raise_emit::take_stack_stats();
             let paths = poll_context_paths(&jobs, &initial);
             // experiment: functions that can reach a thread switch become direct too (each guest thread runs
             // in its own fiber, which keeps their Rust frames across the switch); the switch code itself stays
@@ -2413,8 +2538,12 @@ fn run() -> Result<ExitCode, String> {
                     if let Some(x) = x { x.escape = Some("thread-context reachability (full spill)"); }
                     continue;
                 }
-                let net = CALL_NAMES.get().and_then(|n| n.get(&(jobs[i].0.clone(), jobs[i].1.entry & !1)))
-                    .is_some_and(|n| area_of(n, false) == "net");
+                let key = (jobs[i].0.clone(), jobs[i].1.entry & !1);
+                let net = match LAYOUT.get().and_then(|l| l.online.as_ref()) {
+                    // a fixed list: renaming a function never moves it in or out
+                    Some(set) => set.contains(&key),
+                    None => CALL_NAMES.get().and_then(|n| n.get(&key)).is_some_and(|n| area_of(n, false) == "net"),
+                };
                 if net && !poll_before_entries[boundary_pass].contains(&i) {
                     if let Some(x) = x { x.escape = Some("online area (out of scope)"); }
                 }
@@ -3266,6 +3395,10 @@ edition = \"2024\"
     });
     if lift::timing_native() {
         report["timing"] = json!("native"); // Block 5.4: ARM9 code without the instruction budget
+    }
+    let (why, functions, slots) = raise_emit::take_stack_stats();
+    if functions > 0 || !why.is_empty() {
+        eprintln!("mkds_gen: stack-slot locals: {slots} slots in {functions} functions; the others by reason {why:?}");
     }
     put(args.out.join(MARKER), &serde_json::to_string_pretty(&report).unwrap())?;
     println!(

@@ -35,17 +35,22 @@ pub enum Tmp {
     Fa,
     Fb,
     Fz,
+    /// A stack slot held in a function-wide local (`local_14`), by its index in [`set_slot_names`].
+    Slot(u16),
 }
 
 impl Tmp {
     /// Assigned to a function-wide local (`fa = ...`) instead of bound with `let`.
     pub fn is_local(self) -> bool {
-        matches!(self, Tmp::Fa | Tmp::Fb | Tmp::Fz)
+        matches!(self, Tmp::Fa | Tmp::Fb | Tmp::Fz | Tmp::Slot(_))
     }
 }
 
 impl Tmp {
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> std::borrow::Cow<'static, str> {
+        if let Tmp::Slot(i) = self {
+            return SLOT_NAMES.with(|n| n.borrow().get(i as usize).cloned()).unwrap_or_else(|| format!("slot_{i}")).into();
+        }
         match self {
             Tmp::X => "x",
             Tmp::Sc => "sc",
@@ -62,7 +67,9 @@ impl Tmp {
             Tmp::Fa => "fa",
             Tmp::Fb => "fb",
             Tmp::Fz => "fz",
+            Tmp::Slot(_) => unreachable!(),
         }
+        .into()
     }
 }
 
@@ -644,6 +651,8 @@ thread_local! {
     static FIELDS: std::cell::RefCell<std::collections::HashMap<(u8, u32), (FieldRef, u32)>> = std::cell::RefCell::new(Default::default());
     /// Per-function local names replacing `r4` etc. (registers holding one struct pointer).
     static REG_NAMES: std::cell::RefCell<std::collections::HashMap<u8, String>> = std::cell::RefCell::new(Default::default());
+    /// Per-function names of the stack slots held in locals ([`Tmp::Slot`]).
+    static SLOT_NAMES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Registers known, at the statement being printed, to hold another register plus a constant
     /// (`r0 = kart + 0x200` earlier in the block, `kart` unchanged since): register -> (source, constant).
     static BASES: std::cell::RefCell<std::collections::HashMap<u8, (u8, u32)>> = std::cell::RefCell::new(Default::default());
@@ -663,6 +672,9 @@ pub fn set_ptr_regs(m: std::collections::HashMap<u8, (String, String)>) {
 pub fn ptr_var(i: u8, strukt: &str) -> Option<String> {
     PTR_REGS.with(|r| r.borrow().get(&i).filter(|(_, st)| st == strukt).map(|(n, _)| n.clone()))
 }
+
+/// The [`FieldRef::strukt`] of global variables: `off` is the variable's address, `module` is `globals`.
+pub const GLOBALS: &str = "#globals";
 
 /// A named struct field: T1 prints `base + off` memory accesses as accessors
 /// (`kart::racer_index(m, r4)`, `kart::set_racer_index(m, r4, r0)`), defined in the `layout` crate.
@@ -756,6 +768,11 @@ pub fn set_bases(bases: std::collections::HashMap<u8, (u8, u32)>) {
     BASES.with(|b| *b.borrow_mut() = bases);
 }
 
+/// Sets the names of the function's stack-slot locals, by [`Tmp::Slot`] index (empty after the function).
+pub fn set_slot_names(names: Vec<String>) {
+    SLOT_NAMES.with(|n| *n.borrow_mut() = names);
+}
+
 /// Sets the local names of renamed registers for the function being printed (empty: `r0`..).
 pub fn set_reg_names(names: std::collections::HashMap<u8, String>) {
     REG_NAMES.with(|r| *r.borrow_mut() = names);
@@ -778,6 +795,12 @@ fn field_access(out: &mut String, addr: &E, a: Access) -> bool {
         _ => return false,
     };
     let Some((f, bias)) = FIELDS.with(|m| m.borrow().get(&(r, off)).cloned()) else { return false };
+    // a global variable: its base register holds the variable's fixed address, so the accessor takes none
+    if f.strukt == GLOBALS {
+        let _ = write!(out, "globals::{}(m", f.accessor(a));
+        FIELD_USES.with(|u| u.borrow_mut().push((f, a)));
+        return true;
+    }
     // a typed pointer parameter, unchanged: `kart.racer_index(m)` (the same access as `kart::racer_index(m, kart)`)
     if bias == 0 && matches!(base, E::Reg(_)) && f.accessor(a) != "new" {
         if let Some(v) = ptr_var(r, &f.strukt) {
@@ -865,7 +888,7 @@ fn expr(out: &mut String, e: &E) {
         E::Bool(v) => {
             let _ = write!(out, "{v}");
         }
-        E::Tmp(t) => out.push_str(t.name()),
+        E::Tmp(t) => out.push_str(&t.name()),
         E::Flag(f) => out.push_str(flag(*f)),
         E::Cond(cc) => out.push_str(cond_expr(*cc)),
         E::Spsr => out.push_str("c.spsr"),

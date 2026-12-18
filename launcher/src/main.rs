@@ -32,8 +32,60 @@ struct State {
     /// Unset: chosen from the memory free when the build starts (see `build::default_jobs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     build_jobs: Option<usize>,
+    /// ROM hacks built so far, by patch file name.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    hacks: std::collections::BTreeMap<String, HackBuild>,
     #[serde(flatten)]
     other: serde_json::Map<String, serde_json::Value>,
+}
+
+/// A ROM hack's built game: where, from which patch (its SHA-256) and by which MKDSrust.
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct HackBuild {
+    output: PathBuf,
+    patch_sha256: String,
+    fingerprint: String,
+}
+
+/// A ROM hack to play (F10 > System > ROM hacks): its patch file's name and path.
+#[derive(Clone)]
+pub struct Hack {
+    pub name: String,
+    pub patch: PathBuf,
+}
+
+/// The ROM hack chosen in the game's settings, when its patch file is there.
+fn chosen_hack() -> Option<Hack> {
+    let path = mkds_builder::settings::default_path()?;
+    let settings = mkds_builder::settings::Settings::parse(&std::fs::read_to_string(&path).ok()?).ok()?;
+    let name = settings.rom_hack?;
+    let patch = mkds_builder::settings::romhacks_dir(path.parent()?).join(&name);
+    patch.is_file().then_some(Hack { name, patch })
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    rom::hex(&Sha256::digest(bytes))
+}
+
+/// Where a hack's game is built: `Hacks/<name>/` beside the game in a portable install, else beside the default
+/// builds.
+fn hack_output(dir: &Path, info: &rom::RomInfo, name: &str) -> PathBuf {
+    let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "-_. ".contains(c) { c } else { '_' }).collect();
+    match dir.parent().filter(|_| dir.file_name().is_some_and(|n| n == mkds_builder::paths::SYSTEM)) {
+        Some(install) => install.join("Hacks").join(safe.trim()),
+        None => build::default_output(info).with_file_name(format!("hack-{}", &info.sha256[..16])),
+    }
+}
+
+/// The built game for `hack`, when this version built it from this patch.
+fn built_hack(dir: &Path, hack: &Hack) -> Option<PathBuf> {
+    let built = State::load(dir).hacks.get(&hack.name)?.clone();
+    let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(built.output.join("manifest.json")).ok()?).ok()?;
+    let exe = built.output.join(manifest["executable"].as_str()?);
+    let patch = std::fs::read(&hack.patch).ok()?;
+    (exe.is_file() && built.fingerprint == fingerprint() && built.patch_sha256 == sha256_hex(&patch)).then_some(built.output)
 }
 
 /// The player's choice of compile parallelism: `--jobs=<n>`, else `build_jobs` in launcher.json.
@@ -128,6 +180,9 @@ fn built_game(dir: &Path) -> Option<PathBuf> {
     (exe.is_file() && state.fingerprint == fingerprint()).then_some(state.output)
 }
 
+/// The game's exit code when the player asked to restart into another ROM hack (F10 > System > ROM hacks).
+pub const RESTART: i32 = mkds_builder::settings::RESTART_EXIT_CODE;
+
 /// Starts the built game and waits for it (RecompLauncher and Steam time the session, and Steam's Gaming Mode goes
 /// back to its library when the program it started ends). Returns the game's exit code.
 fn play(game: &Path) -> i32 {
@@ -146,6 +201,8 @@ pub enum Failure {
     WrongRom(String),
     /// The build stopped (download, disk space, compiler): try again.
     Stopped(String),
+    /// A ROM hack could not be applied or built: the game itself still plays.
+    Hack(String),
 }
 
 /// Checks `rom_path` and builds the game into the install's `Game/` folder. Build steps go to `say` (0-1 and a
@@ -154,6 +211,7 @@ pub enum Failure {
 pub fn build_game(
     dir: &Path,
     rom_path: &Path,
+    hack: Option<&Hack>,
     say: &mut dyn FnMut(f32, &str),
     log: &mut dyn FnMut(String),
 ) -> Result<PathBuf, Failure> {
@@ -172,7 +230,27 @@ pub fn build_game(
         }
         Err(e) => return Err(Failure::WrongRom(format!("This file is not a Nintendo DS ROM ({e}). Choose your Mario Kart DS (USA or Europe) .nds."))),
     };
-    let output = build::default_output(&info);
+    // A ROM hack: the patch applied to the player's own (verified) ROM, built like it.
+    let original = rom_path.clone();
+    let mut patch_sha = String::new();
+    let (rom_path, info, output) = match hack {
+        None => (rom_path.clone(), info.clone(), build::default_output(&info)),
+        Some(h) => {
+            step(0.02, &format!("Applying {}", h.name));
+            let patch = std::fs::read(&h.patch).map_err(|e| Failure::Stopped(format!("Cannot read {}: {e}", h.patch.display())))?;
+            patch_sha = sha256_hex(&patch);
+            let source = std::fs::read(&original).map_err(|e| Failure::Stopped(format!("Cannot read your ROM: {e}")))?;
+            let patched = mkds_builder::patch::apply(&source, &patch)
+                .map_err(|e| Failure::Hack(format!("{} cannot be applied to your ROM: {e}.", h.name)))?;
+            let file = dir.join("cache").join("romhack.nds");
+            std::fs::create_dir_all(file.parent().unwrap()).map_err(|e| Failure::Stopped(e.to_string()))?;
+            std::fs::write(&file, &patched).map_err(|e| Failure::Stopped(format!("Cannot write the patched ROM: {e}")))?;
+            let hinfo = rom::inspect_rom(&file).map_err(|e| Failure::Hack(format!("{} does not make a Mario Kart DS ROM MKDSrust can build ({e}).", h.name)))?;
+            let output = hack_output(dir, &hinfo, &h.name);
+            (file, hinfo, output)
+        }
+    };
+    let rom_path = &rom_path;
     // Compile progress inside step 4 (0.63-0.79): exact with a precompiled runtime ("Compiled x (k/n)"), else
     // Cargo's "Compiling x" lines against a typical first build (about 470 crates).
     let mut cargo_crates = 0u32;
@@ -218,7 +296,7 @@ pub fn build_game(
     let opts = build::RecompileOptions {
         source,
         output: output.clone(),
-        allow_unverified: false,
+        allow_unverified: hack.is_some(),
         offline: false,
         allow_incomplete: false,
         keep_source: false,
@@ -235,6 +313,17 @@ pub fn build_game(
     // The record of a finished build goes first, so a build cut short never looks finished.
     step(0.12, "Building the game from your cartridge (the first build takes several minutes)");
     let mut state = State::load(dir);
+    if let Some(h) = hack {
+        state.hacks.remove(&h.name);
+        state.save(dir);
+        let built = build::recompile_with_toolchain(&info, &opts, Some(&toolchain), &mut lines);
+        let _ = std::fs::remove_file(rom_path); // made again from the kept ROM whenever it is needed
+        built.map_err(|e| Failure::Hack(format!("{} could not be built: {e}", h.name)))?;
+        let mut state = State::load(dir);
+        state.hacks.insert(h.name.clone(), HackBuild { output: output.clone(), patch_sha256: patch_sha, fingerprint: fingerprint() });
+        state.save(dir);
+        return Ok(output);
+    }
     state.fingerprint.clear();
     state.save(dir);
     build::recompile_with_toolchain(&info, &opts, Some(&toolchain), &mut lines)
@@ -284,7 +373,7 @@ fn recomp_prepare() -> i32 {
             return 0;
         }
     }
-    let result = build_game(&dir, &rom_path, &mut |p, t| say(p, t), &mut |line| {
+    let result = build_game(&dir, &rom_path, None, &mut |p, t| say(p, t), &mut |line| {
         println!("{line}");
         let _ = std::io::stdout().flush();
     });
@@ -297,7 +386,7 @@ fn recomp_prepare() -> i32 {
             println!("wrong-input game {why}");
             1
         }
-        Err(Failure::Stopped(why)) => {
+        Err(Failure::Stopped(why) | Failure::Hack(why)) => {
             println!("{why}");
             1
         }
@@ -492,18 +581,28 @@ fn main() {
         std::process::exit(android());
     }
     let dir = data_dir();
-    if let Some(game) = built_game(&dir) {
-        std::process::exit(play(&game));
-    }
-    // Under RecompLauncher, its own setup step builds (and rebuilds after updates).
-    if std::env::var("RECOMPLAUNCHER").as_deref() == Ok("1") {
-        eprintln!("The game is not built yet: set it up again in RecompLauncher.");
-        std::process::exit(NOT_BUILT);
-    }
-    // First start, or the first after an update: build (asking for the ROM only when there is no copy), then play.
-    match setup::run(dir, known_rom(&data_dir())) {
-        Some(game) => std::process::exit(play(&game)),
-        None => std::process::exit(0),
+    // Play, and after "Restart into it" in F10 > System > ROM hacks, play again: the ROM hack chosen there (its game
+    // built once from the kept ROM), or the game itself.
+    loop {
+        let game = match chosen_hack() {
+            Some(hack) => built_hack(&dir, &hack).or_else(|| setup::run_hack(dir.clone(), hack)),
+            None => match built_game(&dir) {
+                Some(game) => Some(game),
+                // Under RecompLauncher, its own setup step builds (and rebuilds after updates).
+                None if std::env::var("RECOMPLAUNCHER").as_deref() == Ok("1") => {
+                    eprintln!("The game is not built yet: set it up again in RecompLauncher.");
+                    std::process::exit(NOT_BUILT);
+                }
+                // First start, or the first after an update: build (asking for the ROM only when there is no
+                // copy), then play.
+                None => setup::run(dir.clone(), known_rom(&dir)),
+            },
+        };
+        let Some(game) = game else { std::process::exit(0) };
+        let code = play(&game);
+        if code != RESTART {
+            std::process::exit(code);
+        }
     }
 }
 

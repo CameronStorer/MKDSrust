@@ -59,6 +59,7 @@ pub struct Menu {
     started_test_save: bool,
     started_accuracy: bool,
     started_language: mkds_builder::settings::Language,
+    started_rom_hack: Option<String>,
     /// Until the F10 menu has been opened once: a hint at the top of the window for the first seconds of a start.
     hint_until: Option<Instant>,
     /// The online server field as typed (F10 > Mods); `settings.wfc_dns` follows it when it is valid.
@@ -370,6 +371,33 @@ impl Menu {
         if !t.status.is_empty() { ui.label(&t.status); }
     }
 
+    /// ROM hacks: patch files (.xdelta, .bps, .ips) in `romhacks/` beside settings.txt, one of them or the game itself
+    /// chosen to play. Returns whether the player asked to restart into the choice now.
+    fn rom_hacks_section(&mut self, ui: &mut egui::Ui) -> bool {
+        ui.heading("ROM hacks");
+        let Some(dir) = mkds_builder::settings::default_path().and_then(|p| p.parent().map(mkds_builder::settings::romhacks_dir)) else {
+            ui.label("ROM hacks need the game's settings folder.");
+            return false;
+        };
+        let _ = std::fs::create_dir_all(&dir);
+        ui.label(format!(
+            "Put a ROM hack's patch file (.xdelta, .bps or .ips, such as CTGP Nitro or Ermii Kart) in {} and choose it here. \
+             MKDSrust applies it to your own ROM and builds the hacked game once (several minutes), then starts it. Each hack keeps its own save.",
+            dir.display()
+        ));
+        if self.settings.rom_hack.is_some() {
+            ui.label(egui::RichText::new("Hacks that change the game's code a lot may not build yet, and built-in mods may not work in them.").small());
+        }
+        ui.radio_value(&mut self.settings.rom_hack, None, "The game itself (no hack)");
+        for name in mkds_builder::settings::rom_hacks(&dir) {
+            ui.radio_value(&mut self.settings.rom_hack, Some(name.clone()), name);
+        }
+        if self.settings.rom_hack != self.started_rom_hack {
+            return ui.button("Restart into it").on_hover_text("Closes the game; MKDSrust builds the choice if it needs to and starts it.").clicked();
+        }
+        false
+    }
+
     fn saves_section(&mut self, ui: &mut egui::Ui) {
         ui.heading("Saves");
         let Some(info) = crate::saves::INFO.get() else {
@@ -578,6 +606,7 @@ impl Menu {
             started_test_save: display.settings.test_save,
             started_accuracy: display.settings.accuracy,
             started_language: display.settings.language,
+            started_rom_hack: display.settings.rom_hack.clone(),
             pad_events: Vec::new(),
             wfc_dns_text: settings.wfc_dns.map(|ip| ip.to_string()).unwrap_or_default(),
             wfc_popup: false,
@@ -1269,6 +1298,13 @@ impl Menu {
                     ui.colored_label(egui::Color32::YELLOW, "Applies the next time you start the game.");
                 }
                 ui.separator();
+                if !cfg!(target_os = "android") {
+                    if self.rom_hacks_section(ui) {
+                        crate::ask_restart();
+                        link.close();
+                    }
+                    ui.separator();
+                }
                 self.saves_section(ui);
                 ui.separator();
                 self.cache_section(ui);
@@ -1394,6 +1430,7 @@ mod tests {
             started_test_save: false,
             started_accuracy: false,
             started_language: Default::default(),
+            started_rom_hack: None,
             hint_until: None,
             wfc_dns_text: String::new(),
             wfc_popup: false,

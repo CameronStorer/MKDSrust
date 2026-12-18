@@ -22,6 +22,9 @@ pub(crate) mod flag_locals;
 
 #[path = "raise_emit_poll.rs"]
 mod poll_direct;
+
+#[path = "raise_emit_stack.rs"]
+mod stack_locals;
 pub use poll_direct::{enabled as poll_direct_enabled, set_irq_preserved as set_poll_irq_preserved};
 
 pub fn flag_locals_enabled() -> bool { flag_locals::enabled() }
@@ -283,7 +286,12 @@ pub struct Facts {
     pub call_live: Vec<(u32, u16)>,
     /// Registers a call to this function may change (see [`set_clobbers`]).
     pub clobbers: u16,
+    /// The bytes above its entry sp it uses (its stack arguments), when its stack use is known (see
+    /// [`set_stack_args`]).
+    pub stack_args: Option<u32>,
 }
+
+pub use stack_locals::{set_stack_args, take_stats as take_stack_stats};
 
 /// Typed signatures (native builds, on by default, `MKDS_TYPED_SIG=0` opts out): a printing change only.
 /// Parameters and results print as `Ptr<Struct>` / `Fx32` where the type rounds or the field types say so,
@@ -1981,11 +1989,14 @@ pub struct Notes<'a> {
     pub global: &'a dyn Fn(u32) -> Option<String>,
     /// The struct stored at a global address itself (not a pointer to it).
     pub global_is: &'a dyn Fn(u32) -> Option<String>,
+    /// A named global variable that starts at an address: its accessor name in the `globals` module and the
+    /// access its type implies (a scalar or a pointer), for its reads and writes.
+    pub global_var: &'a dyn Fn(u32) -> Option<(String, Option<ir::Access>)>,
 }
 
 impl Notes<'static> {
     /// No comments, no field names.
-    pub const NONE: Notes<'static> = Notes { call: &|_| None, field: &|_| None, fields_of: &|_| Vec::new(), field_in: &|_, _| None, module_of: &|_| None, arg_hint: &|_| None, declared: &|_| None, param_of: &|_, _| None, ret_of: &|_| None, global_points: &|_| None, field_points: &|_, _| None, structs_with: &|_| Vec::new(), density: &|_| 1.0, global: &|_| None, global_is: &|_| None };
+    pub const NONE: Notes<'static> = Notes { call: &|_| None, field: &|_| None, fields_of: &|_| Vec::new(), field_in: &|_, _| None, module_of: &|_| None, arg_hint: &|_| None, declared: &|_| None, param_of: &|_, _| None, ret_of: &|_| None, global_points: &|_| None, field_points: &|_, _| None, structs_with: &|_| Vec::new(), density: &|_| 1.0, global: &|_| None, global_is: &|_| None, global_var: &|_| None };
 }
 
 /// [`emit_t1`]; `names(target)` gives a call target's name for a comment.
@@ -2146,6 +2157,9 @@ struct Typed {
     ret: Option<String>,
     /// Every function called with a constant target.
     callees: BTreeSet<u32>,
+    /// Pointers loaded from a field of a typed value that are typed themselves: (struct, field offset, struct the
+    /// loaded pointer is).
+    field_ptrs: Vec<(String, u32, String)>,
 }
 
 /// The types the last [`emit_t1_full`] found, for whole-program propagation.
@@ -2161,6 +2175,8 @@ pub struct Types {
     pub own_ret: Option<String>,
     /// Every function it calls with a constant target.
     pub callees: BTreeSet<u32>,
+    /// What pointers loaded from struct fields point to: (struct, field offset, struct).
+    pub field_ptrs: Vec<(String, u32, String)>,
 }
 
 thread_local! {
@@ -2584,6 +2600,13 @@ fn infer_fields(blocks: &BTreeMap<u32, Block>, order: &[u32], preds: &BTreeMap<u
             Some(st) => (notes.field_in)(st, at),
             None => (notes.field)(at),
         };
+        // the base holds one constant wherever it is read: an access at the start of a named global variable is
+        // that variable's (`globals::g_race(m)`)
+        let f = f.or_else(|| {
+            let a = gconst.get(&g)?.wrapping_add(at);
+            let (name, primary) = (notes.global_var)(a)?;
+            Some(ir::FieldRef { strukt: ir::GLOBALS.to_string(), module: "globals".to_string(), name, off: a, primary, fx: false })
+        });
         if dumping() {
             let k = KINDS[kind as usize];
             if let Some(&v) = gconst.get(&g) {
@@ -2623,7 +2646,15 @@ fn infer_fields(blocks: &BTreeMap<u32, Block>, order: &[u32], preds: &BTreeMap<u
         _ => None,
     };
     let callees = call_rets.iter().map(|&(t, _)| t & !1).collect();
-    Typed { fields: map, regs, args, calls, ret, callees }
+    let mut field_ptrs = Vec::new();
+    for (d, from) in &loads {
+        if let Err((g, off)) = source(from, &mut parent) {
+            if let (Some(w), Some(t)) = (winner.get(&g), winner.get(&find(&mut parent, *d))) {
+                field_ptrs.push((w.clone(), off, t.clone()));
+            }
+        }
+    }
+    Typed { fields: map, regs, args, calls, ret, callees, field_ptrs }
 }
 
 /// Local names for the struct-typed registers: the struct's module name (`kart`), numbered when
@@ -2703,6 +2734,84 @@ fn constant_tails(insts: &mut [ir::Ins], f: &Func, thumb: u32, block: u32, fallb
                     temps.clear();
                 }
                 _ => {}
+            }
+        }
+    }
+}
+
+/// Memory addresses `base + reg` where `reg` holds, wherever the access runs, a small constant set earlier in the same
+/// block become `base + constant`: the same address, so the access reads as a field of what `base` points to. Only
+/// unconditional plain register writes of constants are followed; any other write of the register, or a statement
+/// that calls out (which may change any register), forgets it. Constants that look like addresses are left alone
+/// (`table + index` is not a field).
+fn const_offsets(insts: &mut [ir::Ins]) {
+    fn has_call(e: &E) -> bool {
+        match e {
+            // a word load is no call
+            E::Call(H::Ldr, a) => a.iter().any(has_call),
+            E::Call(..) => true,
+            E::Bin(_, a, b) | E::Cmp(_, _, a, b) => has_call(a) || has_call(b),
+            E::Load { addr, .. } => has_call(addr),
+            E::Not(a) | E::Shl(a, _) | E::Lsr(a, _) | E::Asr(a, _) | E::Ror(a, _) | E::Rrx(a) | E::Bit(a, _) | E::Msb(a) | E::Lsb(a) | E::BoolU32(a) | E::Clz(a) | E::Iw(a) => has_call(a),
+            _ => false,
+        }
+    }
+    fn fix(a: &mut E, known: &HashMap<u8, u32>) {
+        match a {
+            E::Bin(ir::Bin::And, x, k) if matches!(**k, E::Not(_)) => fix(x, known),
+            E::Bin(ir::Bin::Add, x, y) => {
+                if let (E::Reg(r), E::Reg(i)) = (&**x, &**y) {
+                    if *r < 13 && !known.contains_key(r) {
+                        if let Some(&v) = known.get(i) {
+                            **y = E::Const(v);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    fn fix_e(e: &mut E, known: &HashMap<u8, u32>) {
+        match e {
+            E::Load { addr, .. } => {
+                fix(addr, known);
+                fix_e(addr, known);
+            }
+            E::Call(H::Ldr, a) if a.len() == 2 => {
+                fix(&mut a[1], known);
+                fix_e(&mut a[1], known);
+            }
+            E::Bin(_, a, b) | E::Cmp(_, _, a, b) => {
+                fix_e(a, known);
+                fix_e(b, known);
+            }
+            E::Not(a) | E::Shl(a, _) | E::Lsr(a, _) | E::Asr(a, _) | E::Ror(a, _) | E::Rrx(a) | E::Bit(a, _) | E::Msb(a) | E::Lsb(a) | E::BoolU32(a) | E::Clz(a) | E::Iw(a) => fix_e(a, known),
+            _ => {}
+        }
+    }
+    let mut known: HashMap<u8, u32> = HashMap::new();
+    for ins in insts {
+        let always = ins.cond == 14 && ins.guard.is_none();
+        for s in &mut ins.stmts {
+            match s {
+                S::Store { addr, val, .. } if !has_call(addr) && !has_call(val) => {
+                    fix(addr, &known);
+                    fix_e(addr, &known);
+                    fix_e(val, &known);
+                }
+                S::SetReg(r, e) if !has_call(e) => {
+                    fix_e(e, &known);
+                    match e {
+                        E::Const(v) if always && *v < 0x1_0000 => {
+                            known.insert(*r, *v);
+                        }
+                        _ => {
+                            known.remove(r);
+                        }
+                    }
+                }
+                S::Let(_, e) | S::SetFlag(_, e) | S::SetNz(e) if !has_call(e) => fix_e(e, &known),
+                _ => known.clear(),
             }
         }
     }
@@ -2809,6 +2918,27 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
             preds.get_mut(&s).unwrap().push(b);
         }
     }
+    // stack slots as named locals (no-spill emission with suspending polls only: every way out goes through the
+    // write-backs, and nothing unwinds past them)
+    let stack_args = stack_locals::stack_args(&blocks, &order, f.entry, &switches);
+    let slot_names: Vec<String> = if cost.is_none() && crate::lift::timing_native() && nospill_enabled() && poll_direct_enabled() && stack_locals::enabled() {
+        stack_locals::to_locals(&mut blocks, &order, &preds, f.entry, &switches).map_or(Vec::new(), |p| p.names.into_values().collect())
+    } else {
+        Vec::new()
+    };
+    // a constant offset held in a register (Thumb `movs r4, #0x5DC` then `ldr r0, [r3, r4]`) reads as `r3 + 0x5DC`
+    if cost.is_none() && crate::lift::timing_native() {
+        for b in &order {
+            if let Some(blk) = blocks.get_mut(b) {
+                const_offsets(&mut blk.insts);
+            }
+        }
+    }
+    let slot_decl = if slot_names.is_empty() {
+        String::new()
+    } else {
+        format!("    let ({}) = ({});\n", slot_names.iter().map(|n| format!("mut {n}")).collect::<Vec<_>>().join(", "), slot_names.iter().map(|_| "0u32").collect::<Vec<_>>().join(", "))
+    };
     // dominators (Cooper, Harvey, Kennedy)
     let mut idom: BTreeMap<u32, u32> = BTreeMap::new();
     idom.insert(f.entry, f.entry);
@@ -3071,7 +3201,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         // The BIOS stub preserves volatile values, but a handler must not consume
         // them as implicit interrupted-function arguments when they remain local.
         if poll_direct_enabled() && entry_live(0, false) & VOLATILE != 0 { irq_preserved = 0; }
-        LAST_FACTS.with(|x| *x.borrow_mut() = Some(Facts { escape, calls, live_in, written: rets, preserved, boundary_params, irq_preserved, polls: has_poll, cpu: true, call_live, clobbers: potential & !own_keep.unwrap_or(0), ..Facts::default() }));
+        LAST_FACTS.with(|x| *x.borrow_mut() = Some(Facts { escape, calls, live_in, written: rets, preserved, boundary_params, irq_preserved, polls: has_poll, cpu: true, call_live, clobbers: potential & !own_keep.unwrap_or(0), stack_args, ..Facts::default() }));
         if let Some(o) = &own {
             // the signature handed in must cover what this emission found (mkds_gen iterates to a fixed point)
             if o.params & live_in != live_in || o.rets & rets != rets {
@@ -3138,11 +3268,12 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
     let flag_plan = if own.is_some() && flag_locals::enabled() { flag_locals::for_function(&blocks, f.entry, &order, &live, &sf, has_poll) } else { None };
     let mut ctx = Ctx { local_flags: flag_plan.is_some(), blocks: &blocks, rpo, idom, merge, header, children, names, notes, switches: &switches, fields: typed.fields, budget_flags, native_timing: cost.is_none() && crate::lift::timing_native(), nospill, selfn: own.is_some(), tail_fallback, dirty: body_written, live_after, ins: std::cell::Cell::new(0) };
     ir::set_reg_names(reg_names);
+    ir::set_slot_names(slot_names.clone());
     let (own_args, own_ret) = match own_typed {
         Some(o) => (o.args, o.ret),
         None => (typed.args.clone(), typed.ret.clone()),
     };
-    LAST_TYPES.with(|t| *t.borrow_mut() = Types { args: typed.args.clone(), calls: typed.calls.clone(), own_args, own_ret, callees: typed.callees.clone() });
+    LAST_TYPES.with(|t| *t.borrow_mut() = Types { args: typed.args.clone(), calls: typed.calls.clone(), own_args, own_ret, callees: typed.callees.clone(), field_ptrs: typed.field_ptrs.clone() });
     ir::take_field_uses();
     let mut body = String::new();
     let local_flags = ctx.local_flags;
@@ -3236,6 +3367,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
             }
             let _ = writeln!(d, "    let ({}) = ({});", v.iter().map(|x| format!("mut {x}")).collect::<Vec<_>>().join(", "), v.iter().map(|_| "0u32").collect::<Vec<_>>().join(", "));
         }
+        d.push_str(&slot_decl);
         let flag_init = flag_plan.map_or(String::new(), |(input, _)| flag_locals::init(input));
         let flag_exit = flag_plan.map_or(String::new(), |(_, output)| flag_locals::sync(output, false));
         if !flag_init.is_empty() { let _ = writeln!(d, "    {flag_init}"); }
@@ -3319,6 +3451,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         }
         let _ = writeln!(s, "    f_{id}(c, m, x)\n}}");
         ir::set_reg_names(Default::default());
+        ir::set_slot_names(Vec::new());
         return Ok(s);
     }
     let _ = writeln!(s, "#[allow(non_snake_case, unused_variables, unused_assignments, unused_mut, unreachable_code, unused_parens, unused_braces, unused_macros, unused_labels, clippy::all)]");
@@ -3345,6 +3478,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
         }
         let _ = writeln!(s, "    let ({}) = ({});", v.iter().map(|x| format!("mut {}", x.0)).collect::<Vec<_>>().join(", "), v.iter().map(|x| x.1).collect::<Vec<_>>().join(", "));
     }
+    s.push_str(&slot_decl);
     let spill: String = written.iter().filter(|&&i| i < 15).map(|&i| format!("c.r[{i}] = {}; ", ir::reg_name(i))).collect();
     let reload: String = all.iter().map(|&i| format!("{} = c.r[{i}]; ", ir::reg_name(i))).collect();
     let _ = writeln!(s, "    macro_rules! spill {{ () => {{ {spill}}} }}");
@@ -3366,6 +3500,7 @@ pub fn emit_t1_full(f: &Func, id: &str, img: Option<&Image>, notes: &Notes, cost
     s.push_str(&body);
     s.push_str("}\n");
     ir::set_reg_names(Default::default());
+    ir::set_slot_names(Vec::new());
     Ok(s)
 }
 

@@ -4,6 +4,7 @@
 pub use qbsdiff;
 pub mod archive_delta;
 pub mod bspatch;
+pub mod europe;
 pub mod overlay;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -383,10 +384,9 @@ pub struct RetailIndex {
 }
 impl RetailIndex {
     pub fn from_rom(rom: &[u8]) -> Result<Self> {
-        // mods are made against the USA version's files; the European version's differ (its languages)
-        if rom.get(0x0C..0x10) == Some(b"AMCP") {
-            return Err("Mods are made for the USA version of Mario Kart DS; this game is the European version.".into());
-        }
+        // mods are made against the USA version's files; on the European version they are screened against its own
+        // files and applied in part (europe::adapt)
+        let game = if europe::is_europe(rom) { "AMCP" } else { "AMCE" };
         let fs = crate::rom::NitroFs::parse(rom)?;
         let mut paths: Vec<_> = fs.paths().collect();
         paths.sort();
@@ -445,7 +445,7 @@ impl RetailIndex {
         }
         Ok(Self {
             format: 1,
-            game: "AMCE".into(),
+            game: game.into(),
             system_files,
             files: paths
                 .into_iter()
@@ -614,9 +614,12 @@ impl Package {
     /// site holds for review become warnings here, and everything the site rejects is rejected.
     pub fn validate(contents: BTreeMap<String, Vec<u8>>, retail: &RetailIndex) -> Result<Self> {
         use crate::dsfiles;
-        if retail.format != 1 || retail.game != "AMCE" {
+        if retail.format != 1 || !matches!(retail.game.as_str(), "AMCE" | "AMCP") {
             return Err("Unsupported retail index".into());
         }
+        // a USA mod screened against the European files: what the European version lacks or already has is left
+        // out when the mod is applied (europe::adapt), not a reason to refuse it
+        let europe = retail.game == "AMCP";
         let manifest = Manifest::parse(
             contents
                 .get("manifest.json")
@@ -746,13 +749,14 @@ impl Package {
                                     Ok(p) if p.hint_target_size() > archive_delta::MAX_MEMBER as u64 => reject(format!("{target}/{path}: member patch output exceeds 64 MiB")),
                                     Ok(_) => {}
                                 }
-                                if !retail.files.iter().any(|f| f.path == *target) {
+                                if !europe && !retail.files.iter().any(|f| f.path == *target) {
                                     reject(format!("{target}/{path}: archive target is not a file in the game ROM"));
                                 }
                             }
                             continue;
                         }
                         match retail.files.iter().find(|f| f.path.eq_ignore_ascii_case(target)) {
+                            None if europe => warnings.push(format!("{target} is not in the European version; this change is left out")),
                             None => reject(format!("patch target {target} is not a file in the game ROM")),
                             Some(f) if f.size >= 65536 && bytes.len() as u64 * 100 >= f.size * 60 => warnings.push(format!(
                                 "{name}: patch is {}% of {target} (over 60%); the site holds such packages for a moderator",
@@ -770,7 +774,7 @@ impl Package {
                         if dsfiles::ext_of(target) != dsfiles::ext_of(name) {
                             reject(format!("added file must keep its extension at {target} (.{})", dsfiles::ext_of(name)));
                         }
-                        if retail.files.iter().any(|f| f.path.eq_ignore_ascii_case(target)) {
+                        if !europe && retail.files.iter().any(|f| f.path.eq_ignore_ascii_case(target)) {
                             reject(format!("\"add\" target {target} already exists in the ROM; existing files may only be changed with a patch"));
                         }
                     }
