@@ -36,7 +36,7 @@ pub fn source_hash(source: &Path) -> Result<String, BuildError> {
                 if !matches!(name.to_str(), Some("target" | ".git" | "tests")) {
                     walk(root, &p, out)?;
                 }
-            } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| matches!(x, "rs" | "toml" | "lock" | "wgsl" | "csv" | "json" | "png" | "ico")) {
+            } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| matches!(x, "rs" | "toml" | "lock" | "wgsl" | "csv" | "tsv" | "json" | "png" | "ico")) {
                 out.push(p.strip_prefix(root).unwrap().to_path_buf());
             }
         }

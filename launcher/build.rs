@@ -20,7 +20,7 @@ fn files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
             }
         } else if matches!(
             p.extension().and_then(|e| e.to_str()),
-            Some("rs" | "toml" | "lock" | "csv" | "wgsl" | "md" | "json")
+            Some("rs" | "toml" | "lock" | "csv" | "tsv" | "wgsl" | "md" | "json")
         ) {
             println!("cargo:rerun-if-changed={}", p.display());
             out.push(p.strip_prefix(root).unwrap().to_owned());
