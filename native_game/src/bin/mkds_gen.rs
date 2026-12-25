@@ -1873,6 +1873,8 @@ fn run() -> Result<ExitCode, String> {
         (i > 0 && a < v[i - 1].1).then(|| v[i - 1].2)
     };
     let in_gap = |a: u32| fixed_seg(a).is_some_and(|s| listed(&s, a).is_none());
+    // a section the original game does not have (see `extract::arm9_sections`)
+    let added_section = |a: u32| fixed_seg(a).is_some_and(|s| s != "arm9_main" && s != "arm9_autoload1_itcm" && s != "arm9_autoload2_dtcm");
     // overlays: the same discovery inside each overlay's own image (its gaps hold code only while
     // it is resident, so its discovered functions belong to it and dispatch only with it)
     let mut ov_names: Vec<String> = images.keys().filter(|k| k.starts_with("ov9_")).cloned().collect();
@@ -1941,7 +1943,12 @@ fn run() -> Result<ExitCode, String> {
                         // every gap candidate must lift with no undecodable site: literals often point at
                         // read-only data in gaps, fall-throughs can be literal pools, and a few listed
                         // "functions" are data themselves (e.g. in the crt0 header area)
-                        let _ = (ptr, trusted, fall);
+                        let _ = fall;
+                        // but what listed code calls in a section a ROM hack added is code, even where a part of it
+                        // does not decode (`bkpt`, or data after a call that never returns)
+                        if trusted && !ptr && added_section(t) {
+                            gaps.0.insert(t);
+                        }
                         gaps.2.insert(t);
                     }
                     None => {}
@@ -1997,8 +2004,17 @@ fn run() -> Result<ExitCode, String> {
         let strong: Vec<u32> = gaps.1.iter().copied().collect();
         let seeds: Vec<u32> = gaps.0.iter().copied().collect();
         gap_funcs = lift::discover_program_with(&img9, &seeds, &strong, &weak, &in_gap, MAX_FUNCTION_INSTRUCTIONS);
-        for f in gap_funcs.values() {
-            note(None, false, false, lift::references(f, &img9), &mut pending, &mut changed, &mut gaps, &mut ov_gaps);
+        // A ROM hack hooks a listed function by branching to its own code, which branches back behind the hook: into
+        // instructions the function's discovery no longer reaches. Discovered code that listed code leads to is
+        // code for certain, so there its references count like a listed function's. (The original game has no such
+        // hooks; its output does not depend on this.)
+        let reached = if info.reference_match { BTreeSet::new() } else { reached_functions(&pending, &gap_funcs, &img9, &|p| images[&p.segment].clone()) };
+        if !info.reference_match {
+            let skips = skipped_returns(pending.iter().map(|p| &p.func).chain(gap_funcs.values()));
+            note(None, true, false, skips.into_iter().map(|t| (t, false)).collect(), &mut pending, &mut changed, &mut gaps, &mut ov_gaps);
+        }
+        for (e, f) in &gap_funcs {
+            note(None, reached.contains(e), false, lift::references(f, &img9), &mut pending, &mut changed, &mut gaps, &mut ov_gaps);
             note(None, false, true, lift::fall_exits(f).into_iter().map(|t| (t, true)).collect(), &mut pending, &mut changed, &mut gaps, &mut ov_gaps);
         }
         let ov_count: usize = ov_gap_funcs.values().map(|m| m.len()).sum();
@@ -2029,6 +2045,18 @@ fn run() -> Result<ExitCode, String> {
         }
         eprintln!("mkds_gen: ARM9 discovery round {round}: {} functions gained entry points, {} gap functions, {ov_now} overlay gap functions", changed.len(), gap_funcs.len());
     }
+    if !info.reference_match {
+        // what is left: branches and calls of a hack's code that nothing generated answers (the game would stop there)
+        let starts: HashSet<u32> = pending.iter().map(|p| &p.func).chain(gap_funcs.values()).chain(ov_gap_funcs.values().flat_map(|m| m.values())).flat_map(|f| f.blocks.iter().copied()).collect();
+        let reached = reached_functions(&pending, &gap_funcs, &img9, &|p| images[&p.segment].clone());
+        let mut open = BTreeSet::new();
+        for f in pending.iter().filter(|p| !p.segment.starts_with("ov9_")).map(|p| &p.func).chain(reached.iter().map(|e| &gap_funcs[e])) {
+            open.extend(lift::references(f, &img9).into_iter().filter(|(t, ptr)| !ptr && !starts.contains(t) && fixed_seg(*t).is_some()).map(|(t, _)| (f.entry, t)));
+        }
+        for (from, to) in &open {
+            eprintln!("mkds_gen: no code for {to:#010X}, which {from:#010X} branches to");
+        }
+    }
     // ARM9 functions to raise: (segment, function, id, image segment; None = the fixed sections)
     let mut jobs: Vec<(String, &lift::Func, String, Option<String>)> = Vec::new();
     for p in &pending {
@@ -2045,6 +2073,21 @@ fn run() -> Result<ExitCode, String> {
 
     if let Some(path) = &args.signatures {
         write_signatures(path, &pending, &gap_funcs, &ov_gap_funcs, &|a| fixed_seg(a))?;
+    }
+
+    // A ROM hack may rewrite any function in memory while it runs (the original game never does): the main program's
+    // code signatures have one range per function, code found by the generator included, to tell which one.
+    if !info.reference_match {
+        spans.retain(|seg, _| seg.starts_with("ov9_"));
+        let found = gap_funcs.iter().filter_map(|(&e, f)| Some((fixed_seg(e)?, f)));
+        for (seg, f) in pending.iter().filter(|p| !p.segment.starts_with("ov9_")).map(|p| (p.segment.clone(), &p.func)).chain(found) {
+            let words = f.insts.iter().map(|(&a, d)| (a & !1, (a & !1) + d.size)).chain(lift::literal_addresses(f).into_iter().map(|a| (a, a + 4)));
+            let (base, data) = &images[&seg];
+            let (lo, hi) = words.filter(|w| w.0 >= *base && w.1 <= base + data.len() as u32).fold((u32::MAX, 0), |r, w| (r.0.min(w.0), r.1.max(w.1)));
+            if lo < hi {
+                spans.entry(seg).or_default().push((lo, hi));
+            }
+        }
     }
 
     // code with no metadata, found by the generator: our own IRQ vector stubs (rt.rs) and the
@@ -3241,10 +3284,12 @@ fn run() -> Result<ExitCode, String> {
     // overlay residency signatures: hash of every lifted function's bytes, merged into runs
     table.push_str("/// Overlay code signatures: an overlay is resident only if guest RAM matches all ranges.\npub static SEGMENT_SIGS: &[recomp::residency::SegmentSig] = &[\n");
     let mut sig_ranges = 0usize;
-    for (seg, list) in spans.iter_mut().filter(|(seg, _)| seg.starts_with("ov9_")) {
+    // A ROM hack: every function apart, the main program's too (see where `spans` is rebuilt).
+    let hack = !info.reference_match;
+    for (seg, list) in spans.iter_mut().filter(|(seg, _)| seg.starts_with("ov9_") || hack) {
         let (base, data) = &images[seg];
         let _ = writeln!(table, "    recomp::residency::SegmentSig {{ segment: {seg:?}, ranges: &[");
-        for (lo, hi) in merge(list) {
+        for (lo, hi) in if hack { list.iter().copied().collect::<BTreeSet<_>>().into_iter().collect() } else { merge(list) } {
             let hash = fnv(&data[(lo - base) as usize..(hi - base) as usize]);
             let _ = writeln!(table, "        recomp::residency::CodeRange {{ start: {lo:#X}, len: {}, hash: {hash:#X} }},", hi - lo);
             sig_ranges += 1;
@@ -3411,6 +3456,54 @@ edition = \"2024\"
     Ok(if complete || args.allow_incomplete { ExitCode::SUCCESS } else { ExitCode::from(2) })
 }
 
+/// The discovered functions that listed functions lead to, directly or through each other.
+fn reached_functions(listed: &[Pending], found: &BTreeMap<u32, lift::Func>, img9: &lift::Image, image: &dyn Fn(&Pending) -> (u32, Vec<u8>)) -> BTreeSet<u32> {
+    let mut images: HashMap<&str, (u32, Vec<u8>)> = HashMap::new();
+    let mut work: Vec<u32> = Vec::new();
+    for p in listed {
+        let (base, data) = images.entry(p.segment.as_str()).or_insert_with(|| image(p));
+        work.extend(lift::references(&p.func, &lift::Image::new(*base, data)).into_iter().map(|r| r.0));
+    }
+    let mut reached = BTreeSet::new();
+    while let Some(t) = work.pop() {
+        if let Some(f) = found.get(&t) {
+            if reached.insert(t) {
+                work.extend(lift::references(f, img9).into_iter().map(|r| r.0));
+            }
+        }
+    }
+    reached
+}
+
+/// Where calls return to when the called function moves its return address on (`add lr, lr, #n`, a hook that skips
+/// some of its caller's instructions): each such call's return address plus `n`.
+fn skipped_returns<'a>(funcs: impl Iterator<Item = &'a lift::Func> + Clone) -> Vec<u32> {
+    let mut skips: HashMap<u32, Vec<u32>> = HashMap::new();
+    for f in funcs.clone() {
+        for d in f.insts.values() {
+            if let arm::Inst::Dp { op: 4, rn: 14, rd: 14, op2, .. } = d.inst {
+                let n = match op2 {
+                    arm::Op2::Imm { imm8, rot } => imm8.rotate_right(rot * 2),
+                    arm::Op2::Const(n) => n,
+                    _ => continue,
+                };
+                skips.entry(f.entry).or_default().push(n);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for f in funcs {
+        for (&pc, d) in &f.insts {
+            if let arm::Inst::Call { target } = d.inst {
+                for n in skips.get(&target).into_iter().flatten() {
+                    out.push(lift::Func::next(pc, d).wrapping_add(*n));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Coverage row for a function found by the generator (no metadata entry): size = code span.
 fn discovered_row(segment: &str, f: &lift::Func) -> Row {
     let lo = f.insts.keys().next().copied().unwrap_or(f.entry) & !1;
@@ -3464,6 +3557,31 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A listed function hooked twice: `b` to the hack's code (which branches back) and `bl` to code that skips one
+    /// of the caller's instructions on return.
+    #[test]
+    fn rom_hack_hooks_lead_back_into_the_hooked_function() {
+        let (main, hack) = (0x0200_0000u32, 0x021D_A340u32);
+        let branch = |op: u32, from: u32, to: u32| op | (to.wrapping_sub(from + 8) >> 2 & 0x00FF_FFFF);
+        let bytes = |words: &[u32]| words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        // main: bl hack; mov (skipped); b hack + 8; bx lr
+        let m = bytes(&[branch(0xEB00_0000, main, hack), 0xE1A0_0000, branch(0xEA00_0000, main + 8, hack + 8), 0xE12F_FF1E]);
+        // hack: add lr, lr, #4; bx lr / b main + 12
+        let h = bytes(&[0xE28E_E004, 0xE12F_FF1E, branch(0xEA00_0000, hack + 8, main + 12)]);
+        let func = lift::discover(&lift::Image::new(main, &m), main, Some((main, main + 16)), 100).unwrap();
+        assert!(!func.insts.contains_key(&(main + 12)), "nothing in the function itself reaches the code behind the hook");
+        let hack_img = lift::Image::new(hack, &h);
+        let mut found: BTreeMap<u32, lift::Func> =
+            [hack, hack + 8].into_iter().map(|e| (e, lift::discover(&hack_img, e, None, 100).unwrap())).collect();
+        found.insert(hack + 4, lift::discover(&hack_img, hack + 4, None, 100).unwrap()); // led to by nothing
+        assert_eq!(skipped_returns([&func].into_iter().chain(found.values())), [main + 8]);
+        let listed = [Pending { row: 0, segment: "arm9_main".into(), lo: main, hi: main + 16, func, extra: BTreeSet::new() }];
+        let all = lift::Image { segs: vec![(main, &m), (hack, &h)] };
+        let reached = reached_functions(&listed, &found, &all, &|_| (main, m.clone()));
+        assert_eq!(reached.into_iter().collect::<Vec<_>>(), [hack, hack + 8]);
+        assert!(lift::references(&found[&(hack + 8)], &all).contains(&(main + 12, false)));
+    }
 
     #[test]
     fn direct_bus_use_reaches_callers_through_cycles() {

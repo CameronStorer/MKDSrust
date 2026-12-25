@@ -625,10 +625,19 @@ pub fn bad_return(x: u32, ret: u32) -> ! {
     panic!("direct call returned to {x:#010x}, not to its return address {ret:#010x} (MKDS_SPILL=keep builds without direct calls)")
 }
 
+/// Set by `dispatch::interpret_unlifted`: this is a ROM hack's game.
+pub static INTERPRETS_UNLIFTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Block 4B: whether the raised (T1) version of the function at `entry` runs (else its exact T0
 /// translation does). `MKDS_T1` unset or `all`: every T1; `off`: none; otherwise a file of entry
 /// addresses (hex, one per line) for bisecting.
+///
+/// Never in a ROM hack's game (`dispatch::interpret_unlifted`): raised functions call each other directly, so
+/// a function the hack rewrites in memory would still run as it was.
 pub fn t1_enabled(entry: u32) -> bool {
+    if INTERPRETS_UNLIFTED.load(std::sync::atomic::Ordering::Relaxed) {
+        return false;
+    }
     use std::sync::OnceLock;
     static SET: OnceLock<Option<std::collections::HashSet<u32>>> = OnceLock::new();
     let set = SET.get_or_init(|| match std::env::var("MKDS_T1").ok().as_deref() {

@@ -224,7 +224,7 @@ pub fn build_game(
         Ok(i) if i.reference_match => i,
         Ok(i) => {
             return Err(Failure::WrongRom(format!(
-                "This is not the cartridge MKDSrust needs ({}). Choose a clean dump of Mario Kart DS (USA or Europe), revision 0, game code AMCE or AMCP.",
+                "This is not the cartridge MKDSrust needs ({}). Choose a clean dump of Mario Kart DS (USA or Europe), revision 0, game code AMCE or AMCP. To play a ROM hack, build the original game first, then add the hack's patch file in F10 > System > ROM hacks.",
                 i.compatibility
             )))
         }
@@ -298,7 +298,8 @@ pub fn build_game(
         output: output.clone(),
         allow_unverified: hack.is_some(),
         offline: false,
-        allow_incomplete: false,
+        // a hack may put data where the original game has a function: only the code that is there is needed
+        allow_incomplete: hack.is_some(),
         keep_source: false,
         mods: Vec::new(),
         with_acceptance: false,

@@ -1044,7 +1044,9 @@ pub fn recompile_with_toolchain(
         gen_cmd.arg("--timing").arg("native");
         log("Timing: native (Block 5.4): ARM9 code without the instruction budget; MKDS_HW_*=native at run time.".into());
     }
+    // A ROM hack may load code of its own while it runs: its game may interpret what was not generated.
     let with_timing = |main: String| {
+        let main = if info.reference_match { main } else { main.replacen("fn main() {\n", &format!("fn main() {{\n{HACK_MAIN}"), 1) };
         if timing_native {
             main.replacen(
                 "fn main() {\n",
@@ -1533,6 +1535,10 @@ fn main() {
 
 /// Start of `main` in a `MKDS_TIMING=native` build (Block 5.4): the ARM9 code has no instruction budget, so
 /// time may only come from the native services; they are switched on unless the caller chose otherwise.
+const HACK_MAIN: &str = "    // Built from a ROM hack: code it loads from its own files runs on the interpreter.
+    recomp::dispatch::interpret_unlifted();
+";
+
 const NATIVE_TIMING_MAIN: &str = "    // Block 5.4: built with --timing native
     unsafe { std::env::set_var(\"MKDS_TIMING\", \"native\") };
     for k in [\"MKDS_HW_TIME\", \"MKDS_HW_ARM7\", \"MKDS_HW_FS\", \"MKDS_HW_SND\"] {

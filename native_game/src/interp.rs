@@ -373,6 +373,24 @@ pub fn run(c: &mut Cpu, m: &mut dyn Bus, blocks: &[u32], insts: &[u32], entry: u
 /// The pc of the last instruction the interpreter executed (diagnostics: where a stuck boot is).
 pub static LAST_PC: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// Runs guest code that was not lifted, in place of a lifted function (see
+/// [`crate::dispatch::interpret_unlifted`]): from `pc` up to and including the next jump, call that returns elsewhere,
+/// or the end of the slice's budget. Returns where execution continues, which the dispatch loop looks up as usual.
+pub fn unlifted(c: &mut Cpu, m: &mut dyn Bus, mut pc: u32) -> u32 {
+    loop {
+        let d = fetch(m, pc);
+        if let Inst::Undecoded(w) = d.inst {
+            panic!("undecodable instruction {w:#010X} at {pc:#010X} in code the game loaded itself");
+        }
+        c.budget = c.budget.saturating_sub(1);
+        let next = exec(&d, pc, c, m);
+        if next != pc.wrapping_add(d.size) || c.budget == 0 {
+            return next;
+        }
+        pc = next;
+    }
+}
+
 /// Interprets from `pc` until `stop(pc)` holds (the dispatcher's fallback); returns that pc.
 pub fn run_until(c: &mut Cpu, m: &mut dyn Bus, mut pc: u32, stop: &dyn Fn(u32) -> bool) -> u32 {
     loop {

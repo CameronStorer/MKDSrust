@@ -308,16 +308,8 @@ pub fn inspect_rom(path: &Path) -> Result<RomInfo, BuildError> {
             "Unsupported ROM: game code {code:?}, revision {revision}; expected AMCE (USA) or AMCP (Europe) revision 0."
         ));
     }
-    let missing: Vec<&str> = ["data/Course/cross_course.carc", "data/KartModelMain.carc"]
-        .into_iter()
-        .filter(|r| !names.iter().any(|n| n == r))
-        .collect();
-    if !missing.is_empty() {
-        return err(format!(
-            "Required game assets missing: {}",
-            missing.join(", ")
-        ));
-    }
+    // No file is required to be there: ROM hacks rename and replace the game's own files (CTGP Nitro has no
+    // data/KartModelMain.carc, Ermii Kart no data/Course/cross_course.carc either) and patch the code that loads them.
     let mut courses: Vec<String> = names
         .iter()
         .filter_map(|n| {

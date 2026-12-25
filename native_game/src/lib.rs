@@ -12,8 +12,8 @@ pub mod ds_mem;
 pub mod gfx2d;
 pub mod gx;
 pub mod hle7;
-/// Reference interpreter: tests, differential checks and diagnostics only; never in a shipped game.
-#[cfg(feature = "interpreter")]
+/// Reference interpreter: tests, differential checks and diagnostics. A shipped game runs it only when it was built
+/// from a ROM hack, for code the hack loads from its own files ([`dispatch::interpret_unlifted`]).
 pub mod interp;
 pub mod ir;
 pub mod input;

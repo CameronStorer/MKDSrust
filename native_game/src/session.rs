@@ -30,6 +30,9 @@ pub struct Session<'a> {
     /// `code_epoch` at the last periodic residency check: unchanged code needs no re-hash.
     residency_epoch: u64,
     pub resident_overlays: Vec<&'static str>,
+    reported_overlays: Vec<&'static str>,
+    /// ROM hacks only: the main program's lifted functions and which of them were rewritten in memory.
+    fixed_code: Vec<FixedCode>,
     /// Residency checks made because `FS_AfterLoadOverlay` was entered (Block 5.4 condition 4).
     pub residency_rechecks: u64,
     /// Continue into the next lifted block within a slice (default). Off: every call, return or
@@ -48,6 +51,17 @@ pub struct Session<'a> {
     /// `MKDS_TRACE_FRAME=<n>` also lists that frame's slices. Compares flat and fiber runs.
     trace: Option<(std::io::BufWriter<std::fs::File>, u64, u64, u64)>,
 }
+
+/// One lifted function of the main program in a ROM hack's game ([`Session::update_fixed_code`]).
+struct FixedCode {
+    segment: &'static str,
+    range: &'static crate::residency::CodeRange,
+    replaced: bool,
+    changes: u32,
+}
+
+/// A function whose bytes change this often holds a variable: it stays on the interpreter and is not watched any more.
+const FIXED_CODE_CHANGES: u32 = 200;
 
 impl<'a> Session<'a> {
     /// `image` is the whole decompressed ARM9 binary, including autoload sources.
@@ -128,6 +142,8 @@ impl<'a> Session<'a> {
             residency_frame: u64::MAX,
             residency_epoch: u64::MAX,
             resident_overlays: Vec::new(),
+            reported_overlays: Vec::new(),
+            fixed_code: Vec::new(),
             residency_rechecks: 0,
             chain: true,
             overlay_windows: Vec::new(),
@@ -168,6 +184,15 @@ impl<'a> Session<'a> {
         self.machine.hw.watch_overlay_code(signatures)?;
         self.dispatcher.configure_residency(signatures);
         self.signatures = signatures;
+        if self.dispatcher.code_may_be_replaced() {
+            self.fixed_code = signatures
+                .iter()
+                .filter(|s| !crate::residency::is_overlay(s.segment))
+                .flat_map(|s| s.ranges.iter().map(|range| FixedCode { segment: s.segment, range, replaced: false, changes: 0 }))
+                .filter(|f| f.range.start >> 24 == 2)
+                .collect();
+            self.machine.hw.watch_fixed_code(self.fixed_code.iter().map(|f| (f.range.start, f.range.len)), true);
+        }
         self.overlay_windows = signatures
             .iter()
             .filter(|s| crate::residency::is_overlay(s.segment))
@@ -189,7 +214,39 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
+    /// ROM hacks only: compares the main program's functions that were written since the last slice with their lifted
+    /// code. A rewritten one runs on the interpreter until the original bytes are back.
+    fn update_fixed_code(&mut self) {
+        let written = std::mem::take(&mut self.machine.hw.fixed_code_written);
+        let (hw, mut changed, mut buf) = (&mut self.machine.hw, false, Vec::new());
+        for f in &mut self.fixed_code {
+            let lo = (f.range.start - crate::ds_mem::MAIN_RAM) as usize;
+            let hi = lo + f.range.len as usize;
+            if f.changes >= FIXED_CODE_CHANGES || !written.iter().any(|w| w.0 < hi && w.1 > lo) {
+                continue;
+            }
+            f.changes += 1;
+            buf.resize(hi - lo, 0);
+            let same = hw.peek_into(f.range.start, &mut buf) && crate::residency::fnv1a64(&buf) == f.range.hash;
+            let replaced = if f.changes == FIXED_CODE_CHANGES {
+                hw.watch_fixed_code(std::iter::once((f.range.start, f.range.len)), false);
+                true
+            } else {
+                !same
+            };
+            changed |= replaced != f.replaced;
+            f.replaced = replaced;
+        }
+        if changed {
+            let list: Vec<_> = self.fixed_code.iter().filter(|f| f.replaced).map(|f| (f.segment, f.range.start, f.range.start + f.range.len)).collect();
+            self.dispatcher.set_replaced(&list);
+        }
+    }
+
     fn update_residency(&mut self) {
+        if !self.machine.hw.fixed_code_written.is_empty() {
+            self.update_fixed_code();
+        }
         if self.signatures.is_empty() {
             return;
         }
@@ -217,7 +274,10 @@ impl<'a> Session<'a> {
                     self.machine.hw.peek_into(address, bytes)
                 });
             self.residency_frame = frame;
-            if self.resident_overlays != before {
+            // (a hack that keeps rewriting an overlay's code would repeat the line every frame)
+            let repeated = self.dispatcher.code_may_be_replaced() && self.resident_overlays == self.reported_overlays;
+            if self.resident_overlays != before && !repeated {
+                self.reported_overlays = self.resident_overlays.clone();
                 eprintln!(
                     "Frame {frame}: verified overlays {:?}",
                     self.resident_overlays
