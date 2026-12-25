@@ -109,7 +109,21 @@ pub fn arm9_main(rom: &[u8]) -> Result<Vec<u8>, BuildError> {
     if arm9.len() >= 12 && arm9[arm9.len() - 12..arm9.len() - 4] == magic {
         arm9 = &arm9[..arm9.len() - 12];
     }
+    // The start-up code unpacks the image only when the module parameters name a compressed end. ROM hacks keep the
+    // image unpacked and clear it; their last bytes are then code or data, not a BLZ footer.
+    if module_params(arm9).and_then(|p| u32_at(arm9, p + 0x14)) == Some(0) {
+        return Ok(arm9.to_vec());
+    }
     decompress_blz(arm9).ok_or_else(bad)
+}
+
+/// Offset of the SDK's module-params block in the ARM9 image (its start is never compressed).
+fn module_params(image: &[u8]) -> Option<usize> {
+    let magic = [0x21, 0x06, 0xC0, 0xDE, 0xDE, 0xC0, 0x06, 0x21];
+    image[..image.len().min(0x8000)]
+        .windows(magic.len())
+        .position(|w| w == magic)
+        .and_then(|p| p.checked_sub(0x1C))
 }
 
 /// Splits the expanded ARM9 into its main image and SDK-declared autoload sections.
@@ -118,13 +132,7 @@ pub fn arm9_sections(rom: &[u8]) -> Result<Vec<Arm9Section>, BuildError> {
     let bad = || BuildError("ARM9 module parameters are malformed.".into());
     let image = arm9_main(rom)?;
     let base = u32_at(rom, 0x28).ok_or_else(bad)?;
-    let magic = [0x21, 0x06, 0xC0, 0xDE, 0xDE, 0xC0, 0x06, 0x21];
-    let limit = image.len().min(0x8000);
-    let module_params = image[..limit]
-        .windows(magic.len())
-        .position(|w| w == magic)
-        .and_then(|p| p.checked_sub(0x1C));
-    let Some(module_params) = module_params else {
+    let Some(module_params) = module_params(&image) else {
         return Ok(vec![Arm9Section {
             name: "arm9_main".into(),
             ram_address: base,
@@ -156,7 +164,9 @@ pub fn arm9_sections(rom: &[u8]) -> Result<Vec<Arm9Section>, BuildError> {
         return Err(bad());
     }
     let mut data_pos = main_len;
-    let mut section_index = 1usize;
+    // The original game's sections keep their names (the function dictionary and the runtime go by them) wherever a
+    // ROM hack puts its own in the table: CTGP Nitro's code is an autoload section ahead of ITCM and DTCM.
+    let (mut itcm, mut dtcm, mut added) = (false, false, 3usize);
     while table_pos < table_end {
         let rec_end = table_pos.checked_add(12).ok_or_else(bad)?;
         let rec = image.get(table_pos..rec_end).ok_or_else(bad)?;
@@ -166,14 +176,21 @@ pub fn arm9_sections(rom: &[u8]) -> Result<Vec<Arm9Section>, BuildError> {
         table_pos = rec_end;
         let data_end = data_pos.checked_add(size).ok_or_else(bad)?;
         let data = image.get(data_pos..data_end).ok_or_else(bad)?;
+        let name = match arm9_region(ram_address) {
+            "itcm" if !std::mem::replace(&mut itcm, true) => "arm9_autoload1_itcm".into(),
+            "dtcm" if !std::mem::replace(&mut dtcm, true) => "arm9_autoload2_dtcm".into(),
+            region => {
+                added += 1;
+                format!("arm9_autoload{}_{region}", added - 1)
+            }
+        };
         sections.push(Arm9Section {
-            name: format!("arm9_autoload{section_index}_{}", arm9_region(ram_address)),
+            name,
             ram_address,
             bss_size,
             data: data.to_vec(),
         });
         data_pos = data_end;
-        section_index += 1;
     }
     Ok(sections)
 }
@@ -387,6 +404,48 @@ mod tests {
                 t.name
             );
         }
+    }
+
+    /// A ROM hack's ARM9 kept unpacked: the module parameters name no compressed end, and the last bytes, which look
+    /// like a BLZ footer, are the image's own.
+    #[test]
+    fn an_unpacked_arm9_is_not_decompressed() {
+        let mut arm9 = vec![0u8; 0x80];
+        arm9[0x3C..0x44].copy_from_slice(&[0x21, 0x06, 0xC0, 0xDE, 0xDE, 0xC0, 0x06, 0x21]);
+        arm9.extend_from_slice(&[0x10, 0, 0, 8, 0x40, 0, 0, 0]);
+        let mut rom = vec![0u8; 0x200];
+        rom[0x20..0x24].copy_from_slice(&0x200u32.to_le_bytes());
+        rom[0x2C..0x30].copy_from_slice(&(arm9.len() as u32).to_le_bytes());
+        rom.extend_from_slice(&arm9);
+        assert_eq!(arm9_main(&rom).unwrap(), arm9);
+    }
+
+    #[test]
+    fn a_rom_hacks_autoload_section_does_not_rename_the_games_own() {
+        let base = 0x0200_0000u32;
+        let mut arm9 = vec![0u8; 0x60];
+        arm9[0x3C..0x44].copy_from_slice(&[0x21, 0x06, 0xC0, 0xDE, 0xDE, 0xC0, 0x06, 0x21]);
+        // autoload list (after the three sections' data), end of the main image, no BSS, not compressed
+        for (i, v) in [base + 0x6C, base + 0x6C + 36, base + 0x60, base + 0x60, base + 0x60, 0].into_iter().enumerate() {
+            arm9[0x20 + i * 4..0x24 + i * 4].copy_from_slice(&v.to_le_bytes());
+        }
+        arm9.extend_from_slice(b"hackitcmdtcm");
+        for (at, bss) in [(0x021D_A340u32, 60u32), (0x01FF_8000, 0), (0x027E_0000, 0)] {
+            for v in [at, 4, bss] {
+                arm9.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        let mut rom = vec![0u8; 0x200];
+        rom[0x20..0x24].copy_from_slice(&0x200u32.to_le_bytes());
+        rom[0x28..0x2C].copy_from_slice(&base.to_le_bytes());
+        rom[0x2C..0x30].copy_from_slice(&(arm9.len() as u32).to_le_bytes());
+        rom.extend_from_slice(&arm9);
+        let sections = arm9_sections(&rom).unwrap();
+        let named: Vec<_> = sections[1..].iter().map(|s| (s.name.as_str(), s.data.as_slice())).collect();
+        assert_eq!(
+            named,
+            [("arm9_autoload3_main", &b"hack"[..]), ("arm9_autoload1_itcm", b"itcm"), ("arm9_autoload2_dtcm", b"dtcm")]
+        );
     }
 
     #[test]

@@ -327,6 +327,10 @@ pub struct Bus {
     /// The ARM9 wrote IPCSYNC with bit 13 (IRQ request to the ARM7) since the ARM7 last looked.
     pub sync_irq_to_arm7: bool,
     watched_main_code: Option<(usize, usize)>,
+    /// One bit per word of main RAM that holds lifted code of the main program, in a ROM hack's game only
+    /// ([`Bus::watch_fixed_code`]). Writes to it are listed in `fixed_code_written` (byte offsets) and bump `code_epoch`.
+    fixed_code: Option<Box<[u64]>>,
+    pub fixed_code_written: Vec<(usize, usize)>,
     /// Changes whenever either CPU or DMA writes a watched physical main-RAM byte.
     pub code_epoch: u64,
     /// Block 5.0 oracle (`acceptance --record`): read-only observation of PXI, SPU writes, polled I/O and
@@ -518,6 +522,8 @@ impl Bus {
             sync_irq_to_arm7: false,
             sync_responder: None,
             watched_main_code: None,
+            fixed_code: None,
+            fixed_code_written: Vec::new(),
             code_epoch: 0,
             probe: None,
             vtime: None,
@@ -632,6 +638,37 @@ impl Bus {
         Ok(())
     }
 
+    /// Watches the main program's lifted code: a ROM hack may rewrite the original game's code while it runs.
+    /// `on = false` stops watching those ranges.
+    pub fn watch_fixed_code(&mut self, ranges: impl Iterator<Item = (u32, u32)>, on: bool) {
+        let words = self.fixed_code.get_or_insert_with(|| vec![0u64; MAIN_RAM_SIZE / 4 / 64].into_boxed_slice());
+        for (start, len) in ranges {
+            let lo = (start.wrapping_sub(MAIN_RAM) as usize).min(MAIN_RAM_SIZE);
+            let hi = lo.saturating_add(len as usize).min(MAIN_RAM_SIZE);
+            for w in lo / 4..hi.div_ceil(4) {
+                if on {
+                    words[w / 64] |= 1 << (w % 64);
+                } else {
+                    words[w / 64] &= !(1 << (w % 64));
+                }
+            }
+        }
+    }
+
+    #[cold]
+    fn note_fixed_code_write(&mut self, offset: usize, bytes: usize) {
+        let Some(words) = &self.fixed_code else { return };
+        let hit = (offset / 4..(offset + bytes).div_ceil(4)).map(|w| w % (MAIN_RAM_SIZE / 4)).any(|w| words[w / 64] >> (w % 64) & 1 != 0);
+        if !hit {
+            return;
+        }
+        self.code_epoch = self.code_epoch.wrapping_add(1);
+        match self.fixed_code_written.last_mut() {
+            Some(last) if (last.0..=last.1).contains(&offset) => last.1 = last.1.max(offset + bytes),
+            _ => self.fixed_code_written.push((offset, offset + bytes)),
+        }
+    }
+
     /// Side-effect-free code verification; never reads MMIO or consumes FIFOs.
     pub fn peek_into(&self, address: u32, output: &mut [u8]) -> bool {
         if address >> 24 != 2 {
@@ -657,6 +694,9 @@ impl Bus {
     /// ARM7 main RAM bypasses ARM9's DTCM view, so it notifies using physical offsets.
     #[inline]
     pub(crate) fn note_main_write(&mut self, offset: usize, bytes: usize) {
+        if self.fixed_code.is_some() {
+            self.note_fixed_code_write(offset, bytes);
+        }
         if let Some((lo, hi)) = self.watched_main_code {
             if (offset < hi && offset.saturating_add(bytes) > lo)
                 || (offset.saturating_add(bytes) > MAIN_RAM_SIZE

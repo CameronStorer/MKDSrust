@@ -5,7 +5,7 @@
 use crate::rom::{BuildError, err, hex, list_files_with_ids};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 pub const FORMAT_VERSION: u32 = 1;
@@ -36,6 +36,17 @@ fn safe_name(name: &str) -> Result<(), BuildError> {
         return err(format!("Refusing unsafe file name in ROM: {name:?}"));
     }
     Ok(())
+}
+
+/// Whether every platform can store `name` under `assets/files/` as it is (Windows has reserved names and characters,
+/// and drops trailing dots and spaces). ROM hacks may use names the original game does not.
+fn portable_name(name: &str) -> bool {
+    name.split('/').all(|part| {
+        let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
+        let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit());
+        !device && !part.ends_with(['.', ' ']) && !part.contains(['<', '>', '"', '|', '?', '*'])
+    })
 }
 
 /// Overlay ids and their FAT file ids from a y9/y7 table (32-byte records).
@@ -111,9 +122,15 @@ pub fn rip(rom: &[u8], rom_sha256: &str, out: &Path, log: &mut dyn FnMut(String)
         }
         Ok((s, e))
     };
+    // names that differ only in case (`data/course/`, `data/Course/`) are one file on Windows and macOS
+    let mut stored: HashSet<String> = HashSet::new();
     for (name, id) in list_files_with_ids(fnt, fat_entries)? {
         safe_name(&name)?;
-        let path = format!("files/{name}");
+        let path = if portable_name(&name) && stored.insert(name.to_lowercase()) {
+            format!("files/{name}")
+        } else {
+            format!("system/renamed/fat_{id:05}.bin")
+        };
         by_id.insert(id, Entry { id, kind: "file", name: Some(name), overlay: None, path, data_range: fat_range(id)? });
     }
     for (kind, prefix, table) in [("arm9_overlay", "arm9", y9), ("arm7_overlay", "arm7", y7)] {
@@ -325,6 +342,28 @@ mod tests {
         assert_eq!(files[0]["kind"], "arm9_overlay");
         assert_eq!(files[2]["name"], "d/b");
         assert_eq!(files[2]["sha256"], hex(&Sha256::digest(b"abc")));
+    }
+
+    #[test]
+    fn names_a_platform_cannot_store_apart_go_by_file_id() {
+        // the root's file "a" and a second root file "A" (its id follows: 2, the subdirectory's "b" moves to 3)
+        assert!(portable_name("data/Course/x.carc") && portable_name("data/console.bin"));
+        for n in ["data/con.bin", "a/COM1", "a.", "dir /b", "a?b"] {
+            assert!(!portable_name(n), "{n}");
+        }
+        let mut rom = sample_rom();
+        let at = rom.windows(4).position(|w| w == [1, b'b', 0, b'o']).unwrap();
+        // the subdirectory becomes a second file of the root, "A"
+        let root = at - 7;
+        rom[root..root + 5].copy_from_slice(&[1, b'a', 1, b'A', 0]);
+        let d = tempfile::tempdir().unwrap();
+        let out = d.path().join("rip");
+        let r = rip(&rom, "00", &out, &mut |_| {}).unwrap();
+        let a = out.join("assets");
+        assert_eq!(std::fs::read(a.join("files/a")).unwrap(), b"xy");
+        assert_eq!(std::fs::read(a.join("system/renamed/fat_00002.bin")).unwrap(), b"abc");
+        assert_eq!(r.manifest["files"][2]["name"], "A");
+        verify(&a).unwrap();
     }
 
     #[test]

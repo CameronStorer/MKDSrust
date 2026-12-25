@@ -48,6 +48,31 @@ pub fn resident_overlays(sigs: &'static [SegmentSig], read: &dyn Fn(u32, &mut [u
     sigs.iter().filter(|s| is_overlay(s.segment) && verify(s, read)).map(|s| s.segment).collect()
 }
 
+/// The ranges of `sig` that guest memory does not hold as they were lifted.
+pub fn replaced(sig: &SegmentSig, read: &dyn Fn(u32, &mut [u8]) -> bool) -> Vec<(u32, u32)> {
+    let mut buf = Vec::new();
+    sig.ranges
+        .iter()
+        .filter(|r| {
+            buf.resize(r.len as usize, 0);
+            !read(r.start, &mut buf) || fnv1a64(&buf) != r.hash
+        })
+        .map(|r| (r.start, r.start + r.len))
+        .collect()
+}
+
+/// As [`resident_overlays`] for a ROM hack's game, whose own code may have rewritten some functions of a loaded
+/// overlay: at most one range in ten differs (another overlay at the same address differs almost everywhere).
+/// Returns each resident overlay with its rewritten ranges.
+pub fn resident_overlays_with_replaced(sigs: &'static [SegmentSig], read: &dyn Fn(u32, &mut [u8]) -> bool) -> Vec<(&'static str, Vec<(u32, u32)>)> {
+    sigs.iter()
+        .filter(|s| is_overlay(s.segment) && !s.ranges.is_empty())
+        .map(|s| (s, replaced(s, read)))
+        .filter(|(s, bad)| bad.len() * 10 <= s.ranges.len())
+        .map(|(s, bad)| (s.segment, bad))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,6 +98,20 @@ mod tests {
                 None => false,
             }
         }
+    }
+
+    #[test]
+    fn a_rewritten_function_does_not_hide_its_overlay_from_a_rom_hack() {
+        static MEMORY: [u8; 80] = [7; 80];
+        let ranges: Vec<CodeRange> = (0..20)
+            .map(|i| CodeRange { start: 0x100 + i * 4, len: 4, hash: fnv1a64(if i == 3 { &[1, 2, 3, 4] } else { &[7; 4] }) })
+            .collect();
+        let sigs: &'static [SegmentSig] = Box::leak(Box::new([
+            SegmentSig { segment: "ov9_000", ranges: Box::leak(ranges.into_boxed_slice()) },
+            sig_of("ov9_001", B),
+        ]));
+        assert!(resident_overlays(sigs, &ram(&MEMORY)).is_empty());
+        assert_eq!(resident_overlays_with_replaced(sigs, &ram(&MEMORY)), [("ov9_000", vec![(0x10C, 0x110)])]);
     }
 
     #[test]

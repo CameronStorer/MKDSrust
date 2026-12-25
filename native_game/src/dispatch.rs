@@ -8,10 +8,11 @@ use crate::interp;
 use crate::mem::{Lifted, LiftedFn};
 use crate::native::Native;
 use crate::residency::SegmentSig;
-use crate::rt::{Bus, Cpu, BUDGET_EXHAUSTED};
+use crate::rt::{Bus, Cpu, BUDGET_EXHAUSTED, INTERPRETS_UNLIFTED};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
+use std::sync::atomic::Ordering;
 
 /// Fast hasher for block addresses (SipHash showed up in profiles: the map is probed on every
 /// dispatch and every call). Keys are plain u32 code addresses, not attacker-controlled.
@@ -62,9 +63,24 @@ pub struct Dispatcher {
     /// Every change to `fixed` or `overlay` bumps `cache_gen`, which makes all entries stale at once.
     cache: Box<[Cell<(u32, u32, Option<LiftedFn>)>]>,
     cache_gen: Cell<u32>,
+    /// ROM hacks only: blocks of `fixed` whose function the hack has rewritten in memory
+    /// ([`Dispatcher::set_replaced`]), and the rewritten ranges of each resident overlay (left out of `overlay`).
+    replaced: RefCell<HashSet<u32, BuildHasherDefault<AddrHasher>>>,
+    overlay_replaced: RefCell<Vec<Vec<(u32, u32)>>>,
+    /// [`interpret_unlifted`] was on when this dispatcher was made.
+    interpret: bool,
 }
 
 const CACHE_SLOTS: usize = 4096;
+
+/// Dispatchers made from now on run code in RAM that was not lifted on the interpreter, instead of stopping with an
+/// error. For games built from a ROM hack: some load code of their own from a file while they run (CTGP Nitro), which
+/// the generator never sees, and that code rewrites functions of the original game in memory. Those run on the
+/// interpreter too while they are rewritten, which needs every call to go through the dispatcher
+/// ([`crate::rt::t1_enabled`]). The original game does none of this and never turns this on.
+pub fn interpret_unlifted() {
+    INTERPRETS_UNLIFTED.store(true, Ordering::Relaxed);
+}
 
 impl Dispatcher {
     /// Code of the segments in `loaded` (`arm9_main`, `arm9_autoload1_itcm`, and the overlays
@@ -85,6 +101,9 @@ impl Dispatcher {
             error: RefCell::new(None),
             natives: Cell::new(&[]),
             fixed_loaded: RefCell::new(Vec::new()),
+            replaced: RefCell::new(HashSet::default()),
+            overlay_replaced: RefCell::new(Vec::new()),
+            interpret: INTERPRETS_UNLIFTED.load(Ordering::Relaxed),
         };
         d.set_loaded(loaded);
         d
@@ -109,6 +128,37 @@ impl Dispatcher {
             map.insert(n.entry, n.f);
         }
         map
+    }
+
+    /// Whether this game's own code may rewrite lifted code in memory (a ROM hack's game).
+    pub fn code_may_be_replaced(&self) -> bool {
+        self.interpret
+    }
+
+    /// The blocks of every function of `segment` with an instruction in one of `ranges`.
+    fn blocks_in<'s>(&'s self, segment: &'s str, ranges: &'s [(u32, u32)]) -> impl Iterator<Item = u32> + 's {
+        let hit = |l: &Lifted| {
+            ranges.iter().any(|&(lo, hi)| {
+                let i = l.insts.partition_point(|&a| a & !1 < lo);
+                l.insts.get(i).is_some_and(|&a| a & !1 < hi) || (lo..hi).contains(&(l.entry & !1))
+            })
+        };
+        self.table.iter().filter(move |l| l.segment == segment && !ranges.is_empty() && hit(l)).flat_map(|l| l.blocks.iter().copied())
+    }
+
+    /// The main program's functions in `ranges` (segment, start, end) are not in memory as they were lifted: they run
+    /// on the interpreter from now on. Every other one runs lifted.
+    pub fn set_replaced(&self, ranges: &[(&'static str, u32, u32)]) {
+        let mut segments: Vec<&str> = ranges.iter().map(|r| r.0).collect();
+        segments.sort();
+        segments.dedup();
+        let mut out = HashSet::default();
+        for s in segments {
+            let list: Vec<(u32, u32)> = ranges.iter().filter(|r| r.0 == s).map(|r| (r.1, r.2)).collect();
+            out.extend(self.blocks_in(s, &list));
+        }
+        *self.replaced.borrow_mut() = out;
+        self.stale();
     }
 
     /// The lifted functions this dispatcher was made from.
@@ -209,15 +259,26 @@ impl Dispatcher {
         if let Some(f) = self.get(pc) {
             return Some(f);
         }
-        let a = (pc & !1) as u64;
-        if self.miss_refresh.get() == self.generation.get()
-            || !self.windows.borrow().iter().any(|&(lo, hi)| a >= lo as u64 && a < hi)
-        {
+        if !self.may_be_unverified(pc) {
             return None;
         }
         self.miss_refresh.set(self.generation.get());
         self.refresh_residency(self.sigs.get(), read);
         self.get(pc)
+    }
+
+    /// Whether `pc` may be code of an overlay whose residency was not verified since the last invalidation.
+    fn may_be_unverified(&self, pc: u32) -> bool {
+        let a = (pc & !1) as u64;
+        self.miss_refresh.get() != self.generation.get() && self.windows.borrow().iter().any(|&(lo, hi)| a >= lo as u64 && a < hi)
+    }
+
+    /// What runs a `pc` with no lifted code: the interpreter in a ROM hack's game ([`interpret_unlifted`]), for ITCM
+    /// and main RAM. An overlay is verified first, so its lifted code is used once it is known to be there.
+    #[cold]
+    fn unlifted(&self, pc: u32) -> Option<LiftedFn> {
+        let ram = (0x01FF_8000..0x0240_0000).contains(&pc);
+        (self.interpret && ram && !self.may_be_unverified(pc)).then_some(crate::interp::unlifted as LiftedFn)
     }
 
     /// [`Dispatcher::resolve`] reading guest memory through the bus (main RAM reads have no side effects).
@@ -286,14 +347,24 @@ impl Dispatcher {
         sigs: &'static [crate::residency::SegmentSig],
         read: &dyn Fn(u32, &mut [u8]) -> bool,
     ) -> Vec<&'static str> {
-        let resident = crate::residency::resident_overlays(sigs, read);
+        let (resident, replaced) = if self.interpret {
+            crate::residency::resident_overlays_with_replaced(sigs, read).into_iter().unzip()
+        } else {
+            (crate::residency::resident_overlays(sigs, read), Vec::new())
+        };
         let unchanged = {
             let cur = self.resident.borrow();
-            cur.len() == resident.len() && cur.iter().zip(&resident).all(|(a, b)| a == b)
+            cur.len() == resident.len() && cur.iter().zip(&resident).all(|(a, b)| a == b) && *self.overlay_replaced.borrow() == replaced
         };
         if !unchanged {
             self.stale(); *self.overlay.borrow_mut() = self.build(&resident, true);
+            for (segment, ranges) in resident.iter().zip(&replaced) {
+                for b in self.blocks_in(segment, ranges) {
+                    self.overlay.borrow_mut().remove(&b);
+                }
+            }
             *self.resident.borrow_mut() = resident.clone();
+            *self.overlay_replaced.borrow_mut() = replaced;
         }
         resident
     }
@@ -304,16 +375,16 @@ impl Dispatcher {
         let slot = &self.cache[(pc as usize >> 1) & (CACHE_SLOTS - 1)];
         let (key, stamp, f) = slot.get();
         if key == pc && stamp == self.cache_gen.get() {
-            return f;
+            return f.or_else(|| self.unlifted(pc));
         }
         let f = self.get_uncached(pc);
         slot.set((pc, self.cache_gen.get(), f));
-        f
+        f.or_else(|| self.unlifted(pc))
     }
 
     fn get_uncached(&self, pc: u32) -> Option<LiftedFn> {
         if let Some(&f) = self.fixed.borrow().get(&pc) {
-            return Some(f);
+            return (!self.interpret || !self.replaced.borrow().contains(&pc)).then_some(f);
         }
         self.overlay.borrow().get(&pc).copied()
     }
@@ -334,7 +405,7 @@ impl Dispatcher {
 
     #[inline]
     pub fn is_lifted(&self, pc: u32) -> bool {
-        self.fixed.borrow().contains_key(&pc) || self.overlay.borrow().contains_key(&pc)
+        self.get_uncached(pc).is_some()
     }
 
     /// Runs from `target` until control returns to `ret` with the stack pointer back where it was
@@ -473,6 +544,43 @@ mod tests {
     }
     #[cfg(feature = "interpreter")]
     static CALL_TABLE: [Lifted; 1] = [Lifted { segment: "ov9_000", entry: 0x0210_0000, blocks: &[0x0210_0000], insts: &[0x0210_0000], f: f_ov }];
+
+    /// A ROM hack's game: code the hack put in RAM itself runs, an overlay is still verified before anything else.
+    #[test]
+    fn unlifted_code_runs_only_where_it_was_asked_for() {
+        use crate::rt::Mem;
+        let plain = Dispatcher::with_loaded(&TABLE, &["arm9_main"]);
+        assert!(plain.get(0x0220_0000).is_none());
+        let mut d = Dispatcher::with_loaded(&TABLE, &["arm9_main"]);
+        d.interpret = true;
+        d.configure_residency(sigs());
+        assert!(d.get(0x0210_0000).is_none(), "an overlay's window: residency comes first");
+        assert!(d.get(0x0400_0000).is_none(), "not RAM");
+        let run = d.get(0x0220_0000).unwrap();
+        let mut ram = crate::mem::Ram::new(&[], 0, 0);
+        ram.w32(0x0220_0000, 0xE3A0_0005); // mov r0, #5
+        ram.w32(0x0220_0004, 0xE12F_FF1E); // bx lr
+        let mut c = Cpu { budget: 10, ..Default::default() };
+        c.r[14] = 0x0200_0000;
+        assert_eq!(run(&mut c, &mut ram, 0x0220_0000), 0x0200_0000);
+        assert_eq!((c.r[0], c.budget), (5, 8));
+        assert!(d.resolve(0x0210_0000, &|_, _| false).is_some(), "no overlay is there: the hack's own code");
+    }
+
+    /// A ROM hack's game: a function the hack rewrote in memory leaves its lifted version until the bytes are back.
+    #[test]
+    fn a_function_rewritten_in_memory_runs_on_the_interpreter() {
+        let mut d = Dispatcher::with_loaded(&TABLE, &["arm9_main"]);
+        d.interpret = true;
+        let entry = TABLE.iter().find(|l| l.segment == "arm9_main").unwrap().entry;
+        let (lifted, interpreter) = (d.get(entry).unwrap() as usize, crate::interp::unlifted as LiftedFn as usize);
+        assert_ne!(lifted, interpreter);
+        d.set_replaced(&[("arm9_main", entry & !1, (entry & !1) + 4)]);
+        assert_eq!(d.get(entry).unwrap() as usize, interpreter);
+        assert!(!d.is_lifted(entry));
+        d.set_replaced(&[]);
+        assert_eq!(d.get(entry).unwrap() as usize, lifted);
+    }
 
     #[test]
     #[cfg(feature = "interpreter")]
