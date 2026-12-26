@@ -163,3 +163,19 @@ jobs:
             gh release create "$TAG" $files --draft --title "$TAG" \
               --notes "Windows and Linux launchers for $TAG. Edit these notes before publishing." --repo "$GITHUB_REPOSITORY"
           fi
+
+  # The ready-to-play APKs are added to the release by hand (see the script): this fails when they are forgotten.
+  android-apks:
+    needs: draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: The release has its Android APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)
+          PATH="$tools:$PATH" .github/scripts/check-android-apks.sh "$TAG" 90
