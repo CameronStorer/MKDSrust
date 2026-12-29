@@ -498,7 +498,8 @@ impl Gx {
                                 >> 12) as i16;
                         }
                     }
-                    _ => {}
+                    // sources normal and vertex: the coordinate itself until one of them is sent
+                    _ => self.st = self.raw_st,
                 }
             }
             0x23 => {
@@ -654,12 +655,14 @@ impl Gx {
         });
     }
 
+    /// Texture coordinate from a NORMAL or a vertex (both 1.19.12 here): 1.0 through a 1.0 matrix adds one unit of
+    /// the coordinate, 1/16 texel (the game scales the matrix by 16 times the texture's size).
     fn texture_from_vector(&mut self, vector: [i32; 3]) {
         for c in 0..2 {
             let value = (0..3)
                 .map(|j| vector[j] as i64 * self.tex[j][c] as i64)
                 .sum::<i64>();
-            self.st[c] = ((value >> 20) + self.raw_st[c] as i64) as i16;
+            self.st[c] = ((value >> 24) + self.raw_st[c] as i64) as i16;
         }
     }
 
@@ -747,7 +750,7 @@ mod tests {
         g.exec(0x2a, &[1 << 30]);
         g.exec(0x22, &[32 | (48 << 16)]);
         assert_eq!(g.st, [80, 48]);
-        g.tex[0][0] = 4096;
+        g.tex[0][0] = 16 * 4096;
         g.exec(0x2a, &[2 << 30]);
         g.exec(0x22, &[32 | (48 << 16)]);
         g.exec(0x21, &[256]); // +0.5 X -> +8 in fx4
@@ -756,6 +759,21 @@ mod tests {
         g.exec(0x40, &[0]);
         g.exec(0x23, &[4096, 0]);
         assert_eq!(g.verts[0].st, [48, 48]);
+    }
+
+    /// An environment map's matrix: half the texture's size, in 1/16 texels. Normals from one edge of the view to the
+    /// other span a 64-texel texture once, not 16 times.
+    #[test]
+    fn an_environment_map_spans_its_texture_once() {
+        let mut g = Gx::new();
+        g.tex[0][0] = 64 / 2 * 16 * 4096;
+        g.exec(0x2a, &[2 << 30]);
+        g.exec(0x22, &[64 / 2 * 16]);
+        assert_eq!(g.st, [512, 0], "the texture's middle");
+        g.exec(0x21, &[0x200]); // -1.0 X
+        assert_eq!(g.st, [0, 0]);
+        g.exec(0x21, &[0x1FF]); // just under +1.0 X
+        assert_eq!(g.st, [1023, 0]);
     }
 
     #[test]

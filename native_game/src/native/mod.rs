@@ -165,6 +165,54 @@ pub fn selected() -> &'static [Native] {
     Box::leak(all.into_boxed_slice())
 }
 
+/// The original function behind each native a game installs: entry, bytes of code, their [`fnv1a64`]. These functions
+/// are the same, at the same address, in both supported versions.
+///
+/// [`fnv1a64`]: crate::residency::fnv1a64
+const ORIGINALS: &[(u32, usize, u64)] = &[
+    (0x0200_5064, 68, 0x7724_5A0D_FCDB_5222), // FSi_ReadRomCallback
+    (0x0200_FE74, 8, 0x66E9_44EC_1352_41AF),  // MATH_CountLeadingZeros
+    (0x0213_3048, 32, 0x3327_F0E2_E6B6_736E), // msl_multiply_u64
+    (0x0213_A434, 28, 0xB314_2A5B_80CB_5E15), // strlen
+    (0x0214_7D88, 44, 0xD27A_F32F_5E9C_F5CA), // FX_DivAsync
+    (0x0214_7DC0, 36, 0xCAC0_AEE5_89D5_3E74), // FX_GetSqrtResult
+    (0x0214_7E28, 52, 0x9373_9E22_2E78_936D), // FX_GetDivResult
+    (0x0214_CFE4, 24, 0x5C14_DBFE_B382_54C4), // MIi_CpuClear16
+    (0x0214_CFFC, 28, 0xD1D0_FFD7_496F_A581), // MIi_CpuCopy16
+    (0x0214_D05C, 76, 0x67AE_B546_3E27_42B3), // MIi_CpuClearFast
+    (0x0214_D168, 148, 0x3372_2ECC_02DF_68DA), // MI_CpuFill8
+];
+
+/// The natives to install for a game whose ARM9 program is `image`, loaded at `base`. In a ROM hack's game a native
+/// stands in only for a function the hack left as it was: Ermii Kart DS branches from `FSi_ReadRomCallback` to its own
+/// file reader, which must run. The original game's natives are always [`selected`].
+pub fn selected_for(image: &[u8], base: u32) -> &'static [Native] {
+    let all = selected();
+    if !rt::INTERPRETS_UNLIFTED.load(std::sync::atomic::Ordering::Relaxed) {
+        return all;
+    }
+    let kept: Vec<Native> = all
+        .iter()
+        .filter(|n| {
+            let same = is_original(n.entry, image, base);
+            if !same {
+                eprintln!("ROM hack: it has its own {}; that runs instead of the native one.", n.name);
+            }
+            same
+        })
+        .map(|n| Native { segment: n.segment, entry: n.entry, name: n.name, f: n.f })
+        .collect();
+    Box::leak(kept.into_boxed_slice())
+}
+
+/// Whether `image` holds the original code of the function at `entry` ([`ORIGINALS`]); `false` for one not listed.
+fn is_original(entry: u32, image: &[u8], base: u32) -> bool {
+    ORIGINALS.iter().find(|o| o.0 == entry).is_some_and(|&(_, len, hash)| {
+        let at = entry.wrapping_sub(base) as usize;
+        at.checked_add(len).and_then(|end| image.get(at..end)).is_some_and(|code| crate::residency::fnv1a64(code) == hash)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,6 +240,26 @@ mod tests {
         Native { segment: "arm9_main", entry: 0x0200_0000, name: "double", f: native_double },
         Native { segment: "ov9_000", entry: 0x0200_0000, name: "elsewhere", f: native_double },
     ];
+
+    /// Every native a game installs by default has its original listed; without that a ROM hack's game would lose it.
+    #[test]
+    fn every_installed_native_has_its_original() {
+        for n in VERIFIED.iter().chain(fs::NATIVES) {
+            assert!(ORIGINALS.iter().any(|o| o.0 == n.entry), "{}", n.name);
+        }
+    }
+
+    /// `MATH_CountLeadingZeros` is `clz r0, r0; bx lr`: a hack that branches away from it, or cuts it off, is seen.
+    #[test]
+    fn a_hooked_function_is_not_the_original() {
+        let (entry, base) = (0x0200_FE74u32, 0x0200_FE70u32);
+        let image = |w: [u32; 3]| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        let original = image([0, 0xE16F_0F10, 0xE12F_FF1E]);
+        assert!(is_original(entry, &original, base));
+        assert!(!is_original(entry, &image([0, 0xEA00_0100, 0xE12F_FF1E]), base));
+        assert!(!is_original(entry, &original[..8], base));
+        assert!(!is_original(entry, &original, entry + 4));
+    }
 
     #[test]
     fn natives_replace_only_the_entry_of_their_own_segment() {
