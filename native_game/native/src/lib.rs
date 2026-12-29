@@ -612,7 +612,8 @@ fn emulate(
         .filter(|s| *s == "arm9_main" || *s == "bios9" || s.starts_with("arm9_autoload"))
         .collect();
     let dispatcher = Dispatcher::with_loaded(table, &resident);
-    dispatcher.set_natives(recomp::native::selected());
+    let base = rom.get(0x28..0x2C).map_or(0x0200_0000, |b| u32::from_le_bytes(b.try_into().unwrap()));
+    dispatcher.set_natives(recomp::native::selected_for(image, base));
     let slot = window.as_ref().map_or(0, |w| w.slot);
     // MKDS_COUCH_V09_SFX: never touch the shared assets or J1's ROM.
     let guest_rom = if couch_native::enabled() && slot != 0 && !options.mute && !options.headless {
