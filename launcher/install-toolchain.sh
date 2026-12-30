@@ -59,6 +59,25 @@ if [ -n "$missing" ]; then
     exit 3
 fi
 
+# Downloads $1 to $2, resuming a partial file. A connection that goes quiet for 30 seconds is dropped and resumed:
+# without that limit curl waits for ever (issue #26). Gives up after 4 tries in a row that bring nothing new.
+size_of() { if [ -f "$1" ]; then wc -c < "$1" | tr -d ' '; else echo 0; fi; }
+fetch() {
+    useless=0
+    while :; do
+        before=$(size_of "$2")
+        code=0
+        curl --fail --location --connect-timeout 30 --speed-limit 1000 --speed-time "${MKDS_STALL_SECONDS:-30}" --continue-at - --output "$2" "$1" || code=$?
+        [ "$code" -ne 0 ] || return 0
+        # The server refuses this range (33/36, or the same HTTP error, 22, twice): only a fresh start can help.
+        case "$code/$useless" in 33/*|36/*|22/[1-9]) rm -f "$2" ;; esac
+        if [ "$(size_of "$2")" -gt "$before" ]; then useless=0; else useless=$((useless + 1)); fi
+        [ "$useless" -lt 4 ] || return 1
+        echo "The download stopped (curl error $code). Going on from $(size_of "$2") bytes."
+        sleep 3
+    done
+}
+
 downloads="$DEST/downloads"
 mkdir -p "$downloads"
 rm -f "$DEST/complete"
@@ -66,18 +85,15 @@ for component in rustc cargo rust-std; do
     name="$component-$VERSION-$TARGET"
     archive="$downloads/$name.tar.xz"
     url="https://static.rust-lang.org/dist/$name.tar.xz"
-    expected=$(curl --fail --silent --show-error --location --retry 3 "$url.sha256" | cut -d' ' -f1)
+    expected=$(curl --fail --silent --show-error --location --retry 3 --connect-timeout 30 --max-time 60 "$url.sha256" | cut -d' ' -f1)
     case "$expected" in
         [0-9a-f]*) [ ${#expected} -eq 64 ] || { echo "Invalid SHA-256 for $name"; exit 1; } ;;
         *) echo "Could not read the SHA-256 for $name. Check your internet connection and retry."; exit 1 ;;
     esac
     if [ ! -f "$archive" ] || [ "$(sha256 "$archive")" != "$expected" ]; then
         echo "Downloading $component $VERSION. Progress below: transferred bytes / total bytes. Retry resumes partial files."
-        if ! curl --fail --location --retry 3 --connect-timeout 30 --continue-at - --output "$archive" "$url"; then
-            echo "Resume failed; retrying a fresh download (the server may not support this partial range)."
-            curl --fail --location --retry 3 --connect-timeout 30 --output "$archive" "$url" ||
-                { echo "Download failed. Check your internet connection and retry to resume $component."; exit 1; }
-        fi
+        fetch "$url" "$archive" ||
+            { echo "Download failed. Check your internet connection and retry to resume $component."; exit 1; }
         if [ "$(sha256 "$archive")" != "$expected" ]; then
             rm -f "$archive"
             echo "SHA-256 mismatch for $component. Corrupt archive removed; retry to download again."

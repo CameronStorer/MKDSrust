@@ -732,36 +732,10 @@ pub fn fetch(url: &str, dir: &Path, log: &mut dyn FnMut(String)) -> Result<PathB
     if dir.join("manifest.json").is_file() {
         return Ok(dir.to_path_buf());
     }
-    let curl = |args: &[&str]| {
-        let mut c = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            c.creation_flags(0x08000000);
-        }
-        c.args(["--fail", "--location", "--proto", "=https", "--proto-redir", "=https", "--retry", "3", "--connect-timeout", "30"])
-            .args(["--user-agent", concat!("MKDSrust/", env!("CARGO_PKG_VERSION"))])
-            .args(args);
-        c
-    };
-    let sha_url = format!("{url}.sha256");
-    let out = curl(&["--silent", "--show-error", &sha_url]).output()?;
-    let expected = String::from_utf8_lossy(&out.stdout).split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-    if !out.status.success() || expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return err(format!("no precompiled runtime for this version ({})", String::from_utf8_lossy(&out.stderr).trim()));
-    }
+    let expected = crate::download::published_sha256(url).map_err(|e| BuildError(format!("no precompiled runtime for this version: {e}")))?;
     let part = parent.join(format!("{}.zip.part", dir.file_name().unwrap().to_string_lossy()));
     log("Downloading the precompiled runtime (first build of this version only, about 250 MB).".into());
-    let mut c = curl(&["--silent", "--show-error", "--continue-at", "-", "--output"]);
-    let status = c.arg(&part).arg(url).status()?;
-    if !status.success() {
-        // A server that refuses to resume: start over once.
-        let _ = std::fs::remove_file(&part);
-        let mut c = curl(&["--silent", "--show-error", "--output"]);
-        if !c.arg(&part).arg(url).status()?.success() {
-            return err("the precompiled runtime could not be downloaded");
-        }
-    }
+    crate::download::file(url, &part, "the precompiled runtime", log)?;
     let actual = {
         use sha2::Digest;
         let mut h = sha2::Sha256::new();

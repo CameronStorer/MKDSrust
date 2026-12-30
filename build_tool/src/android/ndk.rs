@@ -5,7 +5,6 @@ use mkds_builder::rom::{BuildError, err};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 pub const RELEASE: &str = "r28c";
 /// The terms you agree to before the download (Google's Android SDK License Agreement covers the NDK).
@@ -54,28 +53,7 @@ pub fn install(log: &mut dyn FnMut(String)) -> Result<PathBuf, BuildError> {
     let url = format!("https://dl.google.com/android/repository/{file}");
     if std::fs::metadata(&zip_path).map_or(0, |m| m.len()) != size {
         log(format!("Downloading the Android NDK {RELEASE} from Google ({} MB, once): {url}", size / 1_000_000));
-        let mut child = Command::new(super::system_tool("curl"))
-            .args(["--fail", "--location", "--retry", "5", "--continue-at", "-", "--silent", "--show-error", "--output"])
-            .arg(&zip_path)
-            .arg(&url)
-            .spawn()
-            .map_err(|e| BuildError(format!("Cannot run curl: {e}")))?;
-        let mut shown = 0;
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            let have = std::fs::metadata(&zip_path).map_or(0, |m| m.len());
-            let pct = have * 100 / size;
-            if pct >= shown + 5 {
-                shown = pct - pct % 5;
-                log(format!("Android NDK: {pct}% ({} / {} MB)", have / 1_000_000, size / 1_000_000));
-            }
-            std::thread::sleep(std::time::Duration::from_millis(500));
-        };
-        if !status.success() {
-            return err(format!("The NDK download stopped ({url}). Check the internet connection and try again; it resumes."));
-        }
+        mkds_builder::download::file(&url, &zip_path, "the Android NDK", log)?;
     }
     log("Checking the NDK download.".into());
     let mut hasher = Sha256::new();
