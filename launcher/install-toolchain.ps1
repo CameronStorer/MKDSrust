@@ -33,18 +33,33 @@ function Remove-Tree([string]$dir) {
     Remove-Item -LiteralPath $empty, $dir -Recurse -Force
 }
 
+$curl = "$env:SystemRoot\System32\curl.exe"
+function Get-Size([string]$file) { if (Test-Path -LiteralPath $file) { (Get-Item -LiteralPath $file).Length } else { 0 } }
+# Downloads $url to $file, resuming a partial file. A connection that goes quiet for 30 seconds is dropped and
+# resumed: without that limit curl waits for ever (issue #26). Gives up after 4 tries in a row that bring nothing new.
+function Get-Resumed([string]$label, [string]$url, [string]$file) {
+    $useless = 0
+    while ($true) {
+        $before = Get-Size $file
+        & $curl --fail --location --connect-timeout 30 --speed-limit 1000 --speed-time 30 --continue-at - --output $file $url
+        $code = $LASTEXITCODE
+        if ($code -eq 0) { return }
+        # The server refuses this range (33/36, or the same HTTP error, 22, twice): only a fresh start can help.
+        if (@(33, 36) -contains $code -or ($code -eq 22 -and $useless -gt 0)) { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue }
+        if ((Get-Size $file) -gt $before) { $useless = 0 } else { $useless++ }
+        if ($useless -ge 4) { throw "Download failed (curl error $code). Check your internet connection and retry to resume $label." }
+        Write-Output "The download stopped (curl error $code). Going on from $(Get-Size $file) bytes."
+        Start-Sleep -Seconds 3
+    }
+}
+
 # Downloads $url to $archive (resuming a partial file) unless it already has SHA-256 $expected.
 function Get-Verified([string]$label, [string]$url, [string]$archive, [string]$expected) {
     if ($expected -notmatch '^[0-9a-fA-F]{64}$') { throw "Invalid SHA-256 for $label" }
     $valid = (Test-Path -LiteralPath $archive) -and ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -eq $expected)
     if (!$valid) {
         Write-Output "Downloading $label. Progress below: transferred bytes / total bytes. Retry resumes partial files."
-        & "$env:SystemRoot\System32\curl.exe" --fail --location --retry 3 --connect-timeout 30 --continue-at - --output $archive $url
-        if ($LASTEXITCODE -ne 0) {
-            Write-Output 'Resume failed; retrying a fresh download (the server may not support this partial range).'
-            & "$env:SystemRoot\System32\curl.exe" --fail --location --retry 3 --connect-timeout 30 --output $archive $url
-            if ($LASTEXITCODE -ne 0) { throw "Download failed. Check your internet connection and retry to resume $label." }
-        }
+        Get-Resumed $label $url $archive
         if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
             Remove-Item -LiteralPath $archive
             throw "SHA-256 mismatch for $label. Corrupt archive removed; retry to download again."
@@ -64,7 +79,7 @@ foreach ($component in @('rustc','cargo','rust-std','rust-mingw') | Where-Object
     foreach ($ext in $exts) {
         $archive = Join-Path $downloads "$name.$ext"
         $url = "https://static.rust-lang.org/dist/$name.$ext"
-        $checksum = (Invoke-WebRequest -UseBasicParsing -Uri "$url.sha256").Content
+        $checksum = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri "$url.sha256").Content
         if ($checksum -is [byte[]]) { $checksum = [Text.Encoding]::UTF8.GetString($checksum) }
         Get-Verified "$component $Version" $url $archive ($checksum.Trim() -split '\s+')[0]
         # Each part is extracted by tar straight into the toolchain folder. (Copy-Item from an extracted copy failed

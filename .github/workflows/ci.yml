@@ -40,6 +40,17 @@ jobs:
         run: cargo test --locked --manifest-path build_tool/Cargo.toml
       - name: Launcher tests
         run: cargo test --locked --manifest-path launcher/Cargo.toml
+      # The player's own compiler setup, for real: downloads, checks and probes, in the Windows PowerShell 5.1 it uses.
+      - name: Compiler setup (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        timeout-minutes: 15
+        run: |
+          $src = Get-Content -Raw launcher/src/portable.rs
+          function Pinned($name) { [regex]::Match($src, "const ${name}: &str = `"([^`"]+)`"").Groups[1].Value }
+          & powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File launcher/install-toolchain.ps1 -Destination "$env:RUNNER_TEMP\toolchain" -Version (Pinned VERSION) -LlvmMingw (Pinned LLVM_MINGW) -LlvmMingwSha256 (Pinned LLVM_MINGW_SHA256)
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (!(Test-Path "$env:RUNNER_TEMP\toolchain\complete")) { throw 'not complete' }
       - name: Game host compiles
         run: cargo check --locked --manifest-path native_game/native/Cargo.toml
 

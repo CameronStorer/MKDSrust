@@ -254,8 +254,24 @@ pub fn build_game(
     // Compile progress inside step 4 (0.63-0.79): exact with a precompiled runtime ("Compiled x (k/n)"), else
     // Cargo's "Compiling x" lines against a typical first build (about 470 crates).
     let mut cargo_crates = 0u32;
+    // What is downloading, and the last percentage shown: a slow download must not look like a hang (issue #26).
+    let (mut download, mut percent) = (String::new(), None);
     let mut lines = |line: String| {
         let t = line.trim_start();
+        // The installer script: "Downloading rustc 1.96.0. Progress below: ...", then curl's own meter.
+        if let Some((name, _)) = t.strip_prefix("Downloading ").and_then(|r| r.split_once(". Progress below")) {
+            download = name.to_string();
+            percent = None;
+        } else if let Some(p) = mkds_builder::download::meter_percent(t) {
+            if percent != Some(p) {
+                percent = Some(p);
+                step(0.08, &format!("Getting the Rust compiler (first time only): {download}, {p}%"));
+            }
+            return;
+        } else if t.starts_with("Downloading the precompiled runtime: ") {
+            step(0.05, t);
+            return;
+        }
         if let Some(rest) = t.strip_prefix("Compiled ") {
             if let Some((name, count)) = rest.rsplit_once(" (") {
                 if let Some((k, n)) = count.trim_end_matches(')').split_once('/') {

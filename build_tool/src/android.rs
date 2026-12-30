@@ -240,18 +240,10 @@ fn ensure_rust_target(rustc: &Path, target: &str, log: &mut dyn FnMut(String)) -
     let downloads = sysroot.join("downloads");
     std::fs::create_dir_all(&downloads)?;
     let archive = downloads.join(format!("{name}.tar.gz"));
-    let curl = system_tool("curl");
-    let fetch = |url: &str, out: &Path| -> Result<(), BuildError> {
-        let st = Command::new(&curl).args(["--fail", "--location", "--retry", "3", "--silent", "--show-error", "--output"]).arg(out).arg(url).status()
-            .map_err(|e| BuildError(format!("Cannot run curl: {e}")))?;
-        if st.success() { Ok(()) } else { err(format!("Download failed: {url}. Check the internet connection and try again.")) }
-    };
-    let sum_file = downloads.join(format!("{name}.tar.gz.sha256"));
-    fetch(&format!("{url}.sha256"), &sum_file)?;
-    let expected = std::fs::read_to_string(&sum_file)?.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
-    fetch(&url, &archive)?;
+    let expected = mkds_builder::download::published_sha256(&url)?;
+    mkds_builder::download::file(&url, &archive, "Rust's Android standard library", log)?;
     let actual = mkds_builder::rom::hex(&<sha2::Sha256 as sha2::Digest>::digest(&std::fs::read(&archive)?));
-    if expected.len() != 64 || actual != expected {
+    if actual != expected {
         let _ = std::fs::remove_file(&archive);
         return err(format!("{name}.tar.gz does not match its published SHA-256; try again."));
     }
@@ -273,7 +265,7 @@ fn toml_string(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// curl and tar: Windows 10 and later ship both in System32 (used by full path, so no other copy on PATH is
+/// tar (or curl): Windows 10 and later ship both in System32 (used by full path, so no other copy on PATH is
 /// picked up); elsewhere the system's own.
 fn system_tool(name: &str) -> PathBuf {
     match std::env::var_os("SystemRoot") {
